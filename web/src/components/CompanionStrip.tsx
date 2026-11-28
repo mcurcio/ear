@@ -3,8 +3,7 @@
 // warning mark while its counter rose in the last minute; and the node panel's list of each one's detail. What each
 // shows is companions.ts's; every state is in text, never in colour alone.
 import type { CompanionBadge } from "../companions";
-import { Badge } from "@mcurcio/patchbay/primitives";
-import { WarningMark } from "./WarningMark";
+import { Badge, WarnMark } from "@mcurcio/patchbay/primitives";
 
 function Dot({ badge }: { badge: CompanionBadge }) {
   return (
@@ -18,7 +17,16 @@ function Dot({ badge }: { badge: CompanionBadge }) {
 }
 
 function Mark({ badge }: { badge: CompanionBadge }) {
-  return badge.warning ? <WarningMark words={badge.warningText} /> : null;
+  return badge.warning ? <WarnMark label={badge.warningText} /> : null;
+}
+
+/** The mark alone, where its words are already in the text beside it (the detail carries the last minute's count). */
+function Glyph() {
+  return (
+    <span aria-hidden="true">
+      <WarnMark label="" />
+    </span>
+  );
 }
 
 /** The strip in the box's footer; nothing when the node has no companions to draw. */
@@ -51,8 +59,7 @@ export function CompanionList({ badges }: { badges: CompanionBadge[] }) {
               {badge.ready ? "●" : "○"}
             </span>{" "}
             {badge.title}
-            {/* The mark alone: its words are already in the detail beside it (the last minute's count). */}
-            {badge.warning && <WarningMark />}
+            {badge.warning && <Glyph />}
           </li>
         ))}
       </ul>

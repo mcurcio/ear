@@ -339,14 +339,9 @@
   color: var(--pb-ok);
 }
 
-/* The recent mark (WarningMark.tsx, docs/editor.md#recent-marks): patchbay's warning icon in the warn tone, in an ok or
-   off badge and in plain text alike, set a little apart from the word or dot before it. */
-.warning-mark {
-  color: var(--pb-warn);
-}
-
-.companion-badge .warning-mark,
-.companion-list .warning-mark {
+/* patchbay's WarnMark (docs/editor.md#recent-marks), set a little apart from the word or dot before it. */
+.companion-badge .pb-warn-mark,
+.companion-list .pb-warn-mark {
   margin-left: 2px;
 }
 
