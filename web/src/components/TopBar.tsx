@@ -5,6 +5,7 @@
 // the narrow width the inspector's button (the end). The three buttons are patchbay's Button, so they stand as tall
 // as the theme switch beside them. The words are shell.ts's and drawer.ts's.
 import type { ThemeChoice } from "@mcurcio/patchbay/hooks";
+import { PanelBottomGlyph, SearchGlyph } from "@mcurcio/patchbay/icons";
 import { Badge, Button, Pill, ThemeSwitch } from "@mcurcio/patchbay/primitives";
 import type { AppShellTopBar } from "@mcurcio/patchbay/shell";
 import { drawerChip, type DrawerWord } from "../drawer";
@@ -67,10 +68,7 @@ export function topBar({
           onClick={onPalette}
         >
           {/* On a touch screen, with no keyboard to press it on, the key gives way to a search icon (editor.css). */}
-          <svg className="palette-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M10.5 10.5 14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
+          <SearchGlyph className="palette-icon" />
           <span className="palette-key">{paletteLabel}</span>
         </Button>
         <ThemeSwitch choice={theme} onChoose={onTheme} />
@@ -82,9 +80,7 @@ export function topBar({
             title={drawer.open ? "Hide ear.conf" : "Show ear.conf"}
             onClick={drawer.onToggle}
           >
-            <span className="topbar-drawer-glyph" aria-hidden="true">
-              ▤
-            </span>
+            <PanelBottomGlyph className="topbar-drawer-glyph" />
             ear.conf
             {chip !== undefined && <Badge tone={chip.tone}>{chip.text}</Badge>}
           </Button>

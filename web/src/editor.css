@@ -339,9 +339,14 @@
   color: var(--pb-ok);
 }
 
-/* patchbay's WarnMark (docs/editor.md#recent-marks), set a little apart from the word or dot before it. */
-.companion-badge .pb-warn-mark,
-.companion-list .pb-warn-mark {
+/* The recent mark (WarningMark.tsx, docs/editor.md#recent-marks): patchbay's warning icon in the warn tone, in an ok or
+   off badge and in plain text alike, set a little apart from the word or dot before it. */
+.warning-mark {
+  color: var(--pb-warn);
+}
+
+.companion-badge .warning-mark,
+.companion-list .warning-mark {
   margin-left: 2px;
 }
 
@@ -423,7 +428,7 @@
    (patchbay's theme switch drops its word itself, keeping its icon; its label says the choice). */
 @media (max-width: 599.98px) {
   .app .engine-chip,
-  .topbar-drawer-glyph {
+  .topbar-drawer .topbar-drawer-glyph {
     display: none;
   }
 }
@@ -431,7 +436,7 @@
 /* Phones and touch (docs/editor.md#phones-and-touch). A coarse pointer with no hover is a finger: text fields at 16 px
    (iOS Safari zooms the page on focusing a smaller one), controls at least 40 px tall (port handles' hit areas are
    patchbay's PortRow's), and the palette button a search icon, as there is no keyboard to press its key on. */
-.palette-icon {
+.topbar-palette .palette-icon {
   display: none;
 }
 
@@ -442,8 +447,8 @@
     font-size: 16px;
   }
 
-  .palette-icon {
-    display: block;
+  .topbar-palette .palette-icon {
+    display: inline-block;
   }
 
   .palette-key {

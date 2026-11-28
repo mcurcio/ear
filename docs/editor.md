@@ -150,14 +150,17 @@ to right in its four slots:
 - a `protocol N` badge in the warn tone while ear speaks a newer protocol than this editor's, its tooltip saying
   some of it is not shown;
 - the end: the palette button, its key (`⌘K` or `Ctrl+K`) as its text
-  ([below](#the-palette)), the theme switch and the `ear.conf` toggle with the drawer's status words as a
-  badge in the first word's tone;
+  ([below](#the-palette)), the theme switch and the `ear.conf` toggle, patchbay's `PanelBottomGlyph` before its word and
+  the drawer's status words as a badge in the first word's tone;
 - below 760 px, an Inspector button ([below](#narrow-windows)).
 
 `shell.ts` holds the words and their tones (`shell.test.ts`). The palette, `ear.conf` and Inspector buttons are
 patchbay's `Button`, as tall as the theme switch beside them. The pill is patchbay's `Pill` and the chips its
 `Badge` ([its docs](https://github.com/mcurcio/patchbay/blob/v0.13.0/docs/components.md#state)), which colour the word
-and the dot, or the text and the edge, in the tone.
+and the dot, or the text and the edge, in the tone. Every icon the editor draws is from patchbay's icon set
+([its docs](https://github.com/mcurcio/patchbay/blob/v0.13.0/docs/icons.md)), hidden from screen readers unless it is
+named: the palette button's search icon, the toggle's drawer icon and the recent mark ([below](#recent-marks)); ear
+draws no glyph of its own. *Why:* the owner's principle, patchbay's model where it has the concept (2026-11-26).
 
 ### The canvas
 
@@ -312,7 +315,7 @@ unfolding is a resize, so the layout follows it and the view fits itself again u
 - **Targets a finger finds.** The top bar's buttons are at least 36 px tall (patchbay's Button and ThemeSwitch under a coarse pointer), the canvas tools and the lifecycle bar
   40 px. A port handle's hit area grows under a coarse pointer (patchbay's PortRow,
   [above](#the-node-box)), so a wire starts from a fingertip; React Flow's pan and pinch zoom work as they do.
-- **No keyboard.** The palette button shows a search icon instead of its key. The palette, the inspector's buttons
+- **No keyboard.** The palette button shows a search icon (patchbay's `SearchGlyph`) instead of its key. The palette, the inspector's buttons
   and the drawer's Save do everything a shortcut does.
 - **The whole screen.** The page asks for `viewport-fit=cover`; AppShell fills `100dvh`, so Safari's toolbar never
   covers the drawer, and pads its top bar, sides and drawer by the safe-area insets, so a notch, the rounded corners
@@ -617,8 +620,7 @@ class (inside `:where()`, so they weigh no more), so patchbay's controls draw as
 - **Surfaces:** `--pb-surface` the canvas, `--pb-raised` boxes, panels and controls, `--pb-sunken` meter
   tracks, badges and read-only text; `--pb-line` and `--pb-line-strong` the borders and the dot grid.
 - **Text:** `--pb-text`, `--pb-muted` (type labels, the health line, counter labels), `--pb-accent`
-  (selection, focus, the reconfiguring pill) and `--pb-on-strong` (text on a filled badge: the "not realtime" badge,
-  the warning mark).
+  (selection, focus, the reconfiguring pill) and `--pb-on-strong` (text on a filled badge: the "not realtime" badge).
 - **States:** `--pb-ok` running, linked and ready; `--pb-warn` starting, stopping, an unknown
   state and the warning mark; `--pb-err` failed, refused and the diagnostics' errors; `--pb-quiet`
   stopped and a pending route; `--pb-off` disabled and a companion not ready. Asked-for silence is never `--pb-err`
@@ -865,8 +867,8 @@ for ready, its drop count on hover; never boxes or handles of their own. The rul
 - **Failed and disabled draw no strip** whatever list is held (their configuration was torn down,
   and ear's `[]` follows their `node.state`); a stopped node keeps its strip, as it keeps its
   companions.
-- **In text, not colour alone.** The dot and the mark are hidden from screen readers beside
-  visually hidden "ready", "not ready" and the mark's words ("dropped frames in the last minute",
+- **In text, not colour alone.** The dot is hidden from screen readers beside visually hidden
+  "ready" or "not ready", and the mark is named by its words ("dropped frames in the last minute",
   "played short in the last minute"); the strip is a list labelled "companions".
 - **Not part of editing.** A badge is no handle and no node: clicking it selects its node and
   dragging it moves the box, as any part of the box does; nothing in it sends a request.
@@ -909,16 +911,17 @@ happened in the last minute. The rules:
   closes), so a new node under the name, which comes with zeros, is a fall and its counts start
   fresh. Companions' entries are still forgotten when their list drops them, as their counters
   count per configuration.
-- **In text, not colour alone.** Each mark's glyph is hidden from screen readers beside its words
-  ("in the last minute: overran 1 time", "3 more in the last minute"); the badge's count is its
-  text. Nothing shows without the feature: an ear without it sends no counters.
+- **In text, not colour alone.** Each mark has its words: a box's mark is named by them ("in the
+  last minute: overran 1 time"), and a table row's is hidden beside them ("3 more in the last
+  minute"); the badge's count is its text. Nothing shows without the feature: an ear without it sends no counters.
 
 ## Recent marks
 
 `web/src/marks.ts` is the one rule both marks follow, companions' badges and the counters'
 (`marks.test.ts`): each reads its counters from the graph, and `GraphMoves` keeps their last values
-and rises. The mark is patchbay's `WarnMark`, an "!" in a circle
-([its docs](https://github.com/mcurcio/patchbay/blob/v0.13.0/docs/components.md#state)): named by its words where it
+and rises. The mark is patchbay's `WarningGlyph`, a "!" in a triangle
+([its docs](https://github.com/mcurcio/patchbay/blob/v0.13.0/docs/icons.md#state)), drawn by `WarningMark.tsx` always in
+`--pb-warn`, whatever the tone of the badge or text it sits in: an image named by its words (`aria-label`) where it
 stands alone (a box's counter mark, a companion badge), and hidden from screen readers where its words are already the
 text beside it (the dropouts badge, the panel's companion list and counter tables).
 
@@ -968,7 +971,7 @@ gzipped) and 77.12 KB. patchbay 0.9.0, with the inspector's one header row, made
 and 77.94 KB. patchbay 0.10.0, whose stylesheets carry its new connecting, adding and diagnostics parts before the
 editor uses them, made them 575.56 KB (184.36 KB gzipped) and 87.01 KB. Taking those parts (the diagnostics' list, the connect status
 line, the empty canvas's hint, "Connect to", the ghost node and the palette at a point) made them 582.82 KB
-(186.63 KB gzipped) and 86.74 KB. patchbay 0.11.0, with its slate `quiet` tone and empty-canvas slot, makes them 582.99 KB (186.70 KB gzipped) and 87.29 KB. patchbay 0.12.0, with its size tokens and the palette's keywords, makes them 583.53 KB (186.83 KB gzipped) and 88.52 KB. patchbay 0.13.0, whose own glyphs (the close, the theme switch's, the chevrons and the canvas tools') draw from its icon set on Lucide, makes them 588.60 KB (188.81 KB gzipped) and 88.59 KB; lucide-react comes in as patchbay's dependency, not ear's.
+(186.63 KB gzipped) and 86.74 KB. patchbay 0.11.0, with its slate `quiet` tone and empty-canvas slot, makes them 582.99 KB (186.70 KB gzipped) and 87.29 KB. patchbay 0.12.0, with its size tokens and the palette's keywords, makes them 583.53 KB (186.83 KB gzipped) and 88.52 KB. patchbay 0.13.0, whose own glyphs (the close, the theme switch's, the chevrons and the canvas tools') draw from its icon set on Lucide, makes them 588.60 KB (188.81 KB gzipped) and 88.59 KB; lucide-react comes in as patchbay's dependency, not ear's. Drawing ear's own glyphs (the palette's search icon, the toggle's and the recent mark) from that set made them 588.87 KB (188.92 KB gzipped) and 88.68 KB.
 
 React Flow (`@xyflow/react`) was chosen over Rete.js (its own editor framework) and LiteGraph
 (drawn on a canvas, which makes per-port meters custom work).
