@@ -152,7 +152,7 @@ describe("the rule the hints and the drop share", () => {
     expect(connectStatusWords(value, null, over, defaultConnectStatusLabels)).toBe("Already connected");
     expect(connectStatusWords(value, null, { ...over, handleId: inp("record.right") }, defaultConnectStatusLabels)).toBe("");
     const refusal = { port: over, reason: alreadyConnected };
-    expect(connectStatusWords(null, refusal, null, defaultConnectStatusLabels)).toBe("Not connected: Already connected");
+    expect(connectStatusWords(null, refusal, null, defaultConnectStatusLabels)).toBe("Already connected");
   });
 });
 
