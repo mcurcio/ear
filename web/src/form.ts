@@ -72,6 +72,11 @@ export interface FieldView {
   /** A live flag or select: a change of it is sent at once by node.set, with no draft and no Apply. */
   atOnce?: true;
   /**
+   * A text row marked valuesFrom "soundCards", with the feature: drawn as the card pick, a select of soundCards.get's
+   * cards beside free text (docs/editor.md#the-card-pick).
+   */
+  soundCards?: true;
+  /**
    * A live number (docs/editor.md#live-numbers-faders-and-knobs), with no draft: "fader", a live ramped decimal with
    * the gestures feature, dragged as a gesture with a number field beside it; "enter", any other live whole number or
    * decimal, steppers and a number field sent by node.set on Enter or a step.
@@ -200,9 +205,10 @@ function expandedRows(
   return expanded;
 }
 
-/** What the form draws by the features ear has: faders only with gestures. */
+/** What the form draws by the features ear has: faders only with gestures, the card pick only with sound-cards. */
 export interface FormOptions {
   gestures?: boolean;
+  soundCards?: boolean;
 }
 
 /**
@@ -254,6 +260,7 @@ export function fieldsOf(
       if (kept !== undefined) field.kept = kept;
     }
     if (commitsAtOnce(row)) field.atOnce = true;
+    if (control === "text" && row.valuesFrom === "soundCards" && options.soundCards === true) field.soundCards = true;
     const live = liveNumberOf(row, options);
     if (live !== undefined) {
       field.live = live;

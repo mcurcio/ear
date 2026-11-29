@@ -5,8 +5,8 @@
 // messages. Everything below runs on the control thread; start() and stop() hand their work to
 // it and wait for the answer.
 //
-// No timers: a connection stays until its peer or stop() ends it (the owner's "It's all event
-// driven"). A peer that stops reading holds its socket until it goes or the control thread
+// One kind of timer only, soundCards.get's bound (ControlTimers, below: the hub's, docs/control-port.md#sound-cards);
+// none on a connection: a connection stays until its peer or stop() ends it (the owner's "It's all event driven"). A peer that stops reading holds its socket until it goes or the control thread
 // stops; its queue is bounded, so it holds no more than that. stop() waits for every close
 // handshake, so a peer that never answers the close frame (nor goes) holds stop() too.
 #include "ear/server/control_port.hpp"
@@ -25,6 +25,7 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/posix/stream_descriptor.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
@@ -143,12 +144,56 @@ private:
 	std::promise<void> done_;
 };
 
+/// The control thread's timers, as the hub's soundCards.get bound runs on them: `due` runs on the control thread once,
+/// `delay` from now, unless its timer was destroyed first (on the control thread).
+class ControlTimers final : public Timers {
+public:
+	explicit ControlTimers(asio::io_context& context) : context_(context) {}
+	std::unique_ptr<Timer> after(std::chrono::milliseconds delay, std::move_only_function<void()> due) override {
+		return std::make_unique<Armed>(context_, delay, std::move(due));
+	}
+	std::chrono::steady_clock::time_point now() const override { return std::chrono::steady_clock::now(); }
+
+private:
+	/// Its state is shared with the wait, which may finish (cancelled) after the timer is destroyed.
+	struct State {
+		explicit State(asio::io_context& context) : timer(context) {}
+		asio::steady_timer timer;
+		std::move_only_function<void()> due;
+		bool cancelled = false;
+	};
+	class Armed final : public Timer {
+	public:
+		Armed(asio::io_context& context, std::chrono::milliseconds delay, std::move_only_function<void()> due)
+			: state_(std::make_shared<State>(context)) {
+			state_->due = std::move(due);
+			state_->timer.expires_after(delay);
+			state_->timer.async_wait([state = state_](error_code ec) {
+				if (ec || state->cancelled) return;
+				// Moved out first: destroying this timer inside `due` is allowed.
+				std::move_only_function<void()> due = std::exchange(state->due, nullptr);
+				due();
+			});
+		}
+		~Armed() override {
+			state_->cancelled = true;
+			state_->due = nullptr;
+			state_->timer.cancel();
+		}
+
+	private:
+		std::shared_ptr<State> state_;
+	};
+	asio::io_context& context_;
+};
+
 /// The port's state, shared with every connection: a connection's handlers may outlive the
 /// ControlPort (a peer that never reads), and they then find it stopped.
 struct Shared {
 	ControlPortSettings settings;
 	tcp::acceptor acceptor;
 	asio::posix::stream_descriptor bell;
+	ControlTimers timers;                     // the hub's; outlives it
 	std::unique_ptr<control::ControlHub> hub; // null once stopped
 	std::uint16_t port = 0;                   // the bound port
 	bool stopped = false;
@@ -161,7 +206,7 @@ struct Shared {
 	/// A descriptor kept in reserve for a full descriptor table (acceptNext).
 	int spare = openSpare();
 
-	Shared(ControlPortSettings s, asio::io_context& io) : settings(std::move(s)), acceptor(io), bell(io) {}
+	Shared(ControlPortSettings s, asio::io_context& io) : settings(std::move(s)), acceptor(io), bell(io), timers(io) {}
 	~Shared() {
 		if (bell.is_open()) bell.release(); // the LevelBell owns its descriptor
 		if (spare >= 0) ::close(spare);
@@ -467,7 +512,7 @@ using Opened = std::expected<std::shared_ptr<Shared>, ControlPortError>;
 
 /// On the control thread.
 Opened open(const ControlPortSettings& settings, control::GraphGateway& graph, LevelReader& levels, LevelBell& bell,
-            control::TypeSchemas types) {
+            control::TypeSchemas types, control::SoundCardLister* cards) {
 	auto shared = std::make_shared<Shared>(settings, currentControlContext());
 	const std::string where = settings.address + ":" + std::to_string(settings.port);
 	error_code ec;
@@ -481,7 +526,8 @@ Opened open(const ControlPortSettings& settings, control::GraphGateway& graph, L
 	if (ec) return std::unexpected(ControlPortError{"cannot listen on " + where + ": " + ec.message()});
 	shared->port = shared->acceptor.local_endpoint().port();
 	if (shared->bell.assign(bell.fd(), ec); ec) return std::unexpected(ControlPortError{"level bell: " + ec.message()});
-	shared->hub = std::make_unique<control::ControlHub>(graph, levels, std::move(types));
+	shared->hub = std::make_unique<control::ControlHub>(graph, levels, std::move(types),
+	                                                    control::SoundCardReads{cards, &shared->timers});
 	acceptNext(shared);
 	awaitBell(shared);
 	return shared;
@@ -516,17 +562,18 @@ struct ControlPort::Impl {
 
 std::expected<std::unique_ptr<ControlPort>, ControlPortError>
 ControlPort::start(const ControlPortSettings& settings, ControlThread& thread, control::GraphGateway& graph,
-                   LevelReader& levels, LevelBell& bell, control::TypeSchemas types) {
+                   LevelReader& levels, LevelBell& bell, control::TypeSchemas types, control::SoundCardLister* cards) {
 	// The promise lives only in the work: work the thread destroys unrun breaks it.
 	std::promise<Opened> promise;
 	auto opened = promise.get_future();
-	thread.post([promise = std::move(promise), &settings, &graph, &levels, &bell, types = std::move(types)]() mutable {
-		try {
-			promise.set_value(open(settings, graph, levels, bell, std::move(types)));
-		} catch (...) {
-			promise.set_exception(std::current_exception());
-		}
-	});
+	thread.post(
+		[promise = std::move(promise), &settings, &graph, &levels, &bell, types = std::move(types), cards]() mutable {
+			try {
+				promise.set_value(open(settings, graph, levels, bell, std::move(types), cards));
+			} catch (...) {
+				promise.set_exception(std::current_exception());
+			}
+		});
 	Opened result = [&]() -> Opened {
 		try {
 			return opened.get();

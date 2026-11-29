@@ -806,3 +806,22 @@
 .activity-error {
   color: var(--pb-err);
 }
+
+/* The card pick (docs/editor.md#the-card-pick): patchbay's Select of the listed cards with its Refresh, or the
+   TextInput a card not listed is typed in with its "Pick from list"; the list's state on a line of its own. */
+.card-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.card-pick > select,
+.card-pick > input {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.card-pick > .settings-hint {
+  flex-basis: 100%;
+}

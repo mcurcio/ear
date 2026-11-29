@@ -86,10 +86,10 @@ struct IoThread::Impl {
 	}
 };
 
-IoThread::IoThread(InternalErrorListener& faults) : impl_(std::make_unique<Impl>(faults)) {
+IoThread::IoThread(InternalErrorListener& faults, const char* name) : impl_(std::make_unique<Impl>(faults)) {
 	impl_->thread = std::thread([impl = impl_.get()] { impl->run(); });
 	// The name ps and a debugger show (at most 15 bytes); a failure only leaves the process's name.
-	::pthread_setname_np(impl_->thread.native_handle(), "ear-io");
+	::pthread_setname_np(impl_->thread.native_handle(), name);
 }
 
 IoThread::~IoThread() {

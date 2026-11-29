@@ -48,6 +48,10 @@ A `card` node names its card only by its ALSA card id: the name in brackets in
 `src/core/sound_card.cpp`), never an index or an ALSA device string. EAR opens
 `hw:CARD=<id>,DEV=0`. The MOTU 24Ao's id is `D24Ao` (seen on the owner's node 2026-10-31:
 `MOTU 24Ao at usb-0000:00:14.0-7, high speed`, 24 channels each way, 44.1 to 192 kHz).
+From the pod, `soundCards.get` on the control port lists the same ids with `reachable`: `false` means the kernel
+lists the card but the container's `/dev/snd` lacks its nodes (it came on after the pod started), so restart the pod
+(`docs/control-port.md#sound-cards`). Its `channels` and `rates` come from the card's `stream0`; the 24Ao's have not
+been recorded from it yet.
 
 ```conf
 node card motu { card <card id>; playback 24; }

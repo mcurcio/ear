@@ -504,6 +504,7 @@ TEST_CASE("The marks for the type schema keep each other and the row's own", "[s
 	STATIC_REQUIRE(hints.pattern.empty());
 	STATIC_REQUIRE(std::get<ear::TextRule>(labelRow.row().rule).hints.pattern == "^[a-z]+$");
 	STATIC_REQUIRE(std::get<ear::TextRule>(nameRow.row().rule).hints.values.empty()); // no hints: none given
+	STATIC_REQUIRE_FALSE(hints.valuesFrom.has_value());
 }
 
 TEST_CASE("A type's schema is its table's rows, its spec's banks and its deadline", "[settings-table][schema]") {

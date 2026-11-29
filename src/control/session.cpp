@@ -11,6 +11,8 @@
 // arrive before the reply, are in the snapshots too.
 #include "ear/control/session.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <deque>
 #include <optional>
 #include <stdexcept>
@@ -45,12 +47,27 @@ struct SessionState {
 	std::move_only_function<void()> resume;
 };
 
+/// soundCards.get's answer to one waiting request: the encoded list, or nothing once soundCardsBound passed.
+using CardsAnswer = std::move_only_function<void(const std::optional<json>&)>;
+
+/// A request waiting for the read in flight, with its own bound.
+struct CardsWaiter {
+	std::uint64_t id;
+	std::unique_ptr<Timer> bound; // destroyed with the waiter: its due never runs after
+	CardsAnswer answer;
+};
+
 struct Hub {
 	GraphGateway& graph;
 	LevelReader& levels;
 	TypeSchemas types;                                   // made at boot (docs/control-port.md#type-schemas)
+	SoundCardReads cards;                                // docs/control-port.md#sound-cards
 	std::vector<std::shared_ptr<SessionState>> sessions; // attach order
 	SessionToken nextToken = 1;
+	bool readingCards = false;             // a list() not yet answered
+	std::vector<CardsWaiter> cardsWaiters; // the requests it answers
+	std::uint64_t nextWaiter = 1;
+	std::shared_ptr<char> alive = std::make_shared<char>(); // a lister's late answer finds it gone with the hub
 
 	/// A copy: a send may close a connection and so detach its session.
 	std::vector<std::shared_ptr<SessionState>> attached() const { return sessions; }
@@ -66,9 +83,34 @@ Message share(std::string text) { return std::make_shared<const std::string>(std
 /// Out of its hub's list (below).
 void detach(const std::shared_ptr<SessionState>& state);
 
+/// soundCards.get (docs/control-port.md#sound-cards): `answer` gets the list of the read in flight, or of a new one
+/// when none is, or nothing soundCardsBound from now, whichever comes first. Reads are never cached: each answers only
+/// the requests taken while it was in flight.
+void readCards(Hub& hub, CardsAnswer answer) {
+	const std::uint64_t id = hub.nextWaiter++;
+	auto bound = hub.cards.timers->after(soundCardsBound, [&hub, id] {
+		const auto waiter = std::ranges::find(hub.cardsWaiters, id, &CardsWaiter::id);
+		if (waiter == hub.cardsWaiters.end()) return;
+		CardsAnswer late = std::move(waiter->answer);
+		hub.cardsWaiters.erase(waiter); // destroys this timer: allowed inside its due
+		late(std::nullopt);
+	});
+	hub.cardsWaiters.push_back({id, std::move(bound), std::move(answer)});
+	if (hub.readingCards) return;
+	hub.readingCards = true;
+	hub.cards.lister->list([&hub, alive = std::weak_ptr<char>(hub.alive)](SoundCardList list) {
+		if (alive.expired()) return; // the hub has gone: the port is stopping
+		hub.readingCards = false;
+		std::vector<CardsWaiter> waiters = std::exchange(hub.cardsWaiters, {});
+		const std::optional<json> encoded = encodeSoundCards(list);
+		// Moved out first: an answer may run the session's next message, which may start the next read.
+		for (CardsWaiter& waiter : waiters) waiter.answer(encoded);
+	});
+}
+
 /// One entry of a received message, in order: what its response will be.
 struct Slot {
-	enum class Kind { fixed, command, subscribe, fileSubscribe, levels } kind;
+	enum class Kind { fixed, command, subscribe, fileSubscribe, levels, soundCards } kind;
 	std::optional<RpcId> id; // none: a notification, no response
 	std::string text;        // Kind::fixed: the encoded error
 	std::size_t command = 0; // Kind::command and the subscribes: index into the results
@@ -164,6 +206,30 @@ std::optional<std::string> endingOf(const GestureCommand& command) {
 	return std::nullopt;
 }
 
+/// The message's answer once its soundCards.get slots have the list of one read (or their refusal), every one of them
+/// the same; at once when it has none.
+void withCards(const std::shared_ptr<SessionState>& state, bool batch, std::vector<Slot> slots,
+               std::vector<CommandResult> results, std::move_only_function<void()> done) {
+	const bool wants = std::ranges::any_of(slots, [](const Slot& slot) { return slot.kind == Slot::Kind::soundCards; });
+	if (!wants || state->hub == nullptr || state->out == nullptr) {
+		std::erase_if(slots, [](const Slot& slot) { return slot.kind == Slot::Kind::soundCards; }); // closed: dropped
+		answer(*state, batch, slots, results, done);
+		return;
+	}
+	readCards(*state->hub, [state, batch, slots = std::move(slots), results = std::move(results),
+	                        done = std::move(done)](const std::optional<json>& list) mutable {
+		for (Slot& slot : slots) {
+			if (slot.kind != Slot::Kind::soundCards) continue;
+			slot.kind = Slot::Kind::fixed;
+			slot.text = list ? encodeResult(*slot.id, *list)
+			                 : encodeError(*slot.id, RpcError{commandRefused,
+			                                                  std::string(soundCardsTimeoutCode),
+			                                                  {{"code", std::string(soundCardsTimeoutCode)}}});
+		}
+		answer(*state, batch, slots, results, done);
+	});
+}
+
 /// One message from the FIFO, whole: its commands to the gateway in one run(); `done` once every response to it is
 /// queued (or dropped, the session having closed).
 void run(const std::shared_ptr<SessionState>& state, std::string text, std::move_only_function<void()> done) {
@@ -210,6 +276,19 @@ void run(const std::shared_ptr<SessionState>& state, std::string text, std::move
 				                 encodeResult(*request.id, typesResult(state->hub->types, *ifNoneMatch))});
 			continue;
 		}
+		if (request.method == "soundCards.get") { // answered here from a read off the control thread
+			if (state->hub->cards.lister == nullptr) {
+				refuse({methodNotFound, "Method not found", nullptr});
+				continue;
+			}
+			if (!request.params.is_null())
+				if (auto checked = requireObject(request.params, JsonPointer{}, {}); !checked) {
+					refuse({invalidParams, checked.error().detail, {{"pointer", checked.error().pointer}}});
+					continue;
+				}
+			if (request.id) slots.push_back({Slot::Kind::soundCards, request.id, {}});
+			continue;
+		}
 		if (request.method == "levels.subscribe") { // answered here, without the main loop
 			if (!request.params.is_null())
 				if (auto checked = requireObject(request.params, JsonPointer{}, {}); !checked) {
@@ -240,7 +319,7 @@ void run(const std::shared_ptr<SessionState>& state, std::string text, std::move
 	}
 
 	if (commands.empty()) {
-		answer(*state, message.batch, slots, {}, done);
+		withCards(state, message.batch, std::move(slots), {}, std::move(done));
 		return;
 	}
 	// The state is kept, not watched: a session closed meanwhile still runs the rest of its FIFO in order, its replies
@@ -253,7 +332,7 @@ void run(const std::shared_ptr<SessionState>& state, std::string text, std::move
 		}
 		for (CommandResult& result : results)
 			if (auto* view = std::get_if<GraphView>(&result)) view->typeSchemaHash = state->hub->types.hash;
-		answer(*state, batch, slots, results, done);
+		withCards(state, batch, std::move(slots), std::move(results), std::move(done));
 	});
 }
 
@@ -325,8 +404,10 @@ struct ControlHub::Impl {
 	Hub hub;
 };
 
-ControlHub::ControlHub(GraphGateway& graph, LevelReader& levels, TypeSchemas types)
-	: impl_(std::make_unique<Impl>(Impl{Hub{graph, levels, std::move(types), {}}})) {
+ControlHub::ControlHub(GraphGateway& graph, LevelReader& levels, TypeSchemas types, SoundCardReads cards)
+	: impl_(std::make_unique<Impl>(Impl{Hub{graph, levels, std::move(types), cards, {}}})) {
+	if (cards.lister != nullptr && cards.timers == nullptr)
+		throw std::invalid_argument("ControlHub: a sound-card lister needs the control thread's timers");
 	hubs.emplace(this, &impl_->hub);
 	graph.watch(*this);
 }

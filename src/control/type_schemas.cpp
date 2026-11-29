@@ -31,6 +31,15 @@ std::string_view defaultFromName(setting::DefaultFrom from) noexcept {
 	return "nodeName";
 }
 
+/// Where a text row's picks come from at run time (docs/control-port.md#sound-cards).
+std::string_view valuesFromName(setting::ValuesFrom from) noexcept {
+	switch (from) {
+	case setting::ValuesFrom::soundCards:
+		return "soundCards";
+	}
+	return "soundCards";
+}
+
 std::string_view taperName(setting::Taper taper) noexcept {
 	switch (taper) {
 	case setting::Taper::linear:
@@ -94,6 +103,7 @@ json encodeRow(const SettingRow& row) {
 				}
 				if (!rule.hints.pattern.empty()) out["pattern"] = rule.hints.pattern;
 				if (rule.hints.maxLength > 0) out["maxLength"] = rule.hints.maxLength;
+				if (rule.hints.valuesFrom) out["valuesFrom"] = valuesFromName(*rule.hints.valuesFrom);
 			}
 		},
 		row.rule);

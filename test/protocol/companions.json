@@ -28,7 +28,8 @@
           "actions",
           "live",
           "gestures",
-          "meters"
+          "meters",
+          "sound-cards"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -728,7 +729,8 @@
       "actions",
       "live",
       "gestures",
-      "meters"
+      "meters",
+      "sound-cards"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,

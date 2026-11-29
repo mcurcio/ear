@@ -3,7 +3,8 @@
 # plain types of ear.conf's state on the wire (places, diagnostics, the file's state and its
 # refusals) and the interfaces at its edge to the graph file
 # keeper (requests.hpp, docs/graph-file.md); the one decoder and encoder of node and
-# route JSON; the JSON-RPC protocol (envelope, commands, events, sessions, subscriptions); and MainLoopGateway,
+# route JSON; the JSON-RPC protocol (envelope, commands, events, sessions, subscriptions, the sound-card list's wire and
+# the lister it is read through); and MainLoopGateway,
 # the one crossing between the main loop and the control thread. No sockets and no threads of
 # its own: ear_server carries its messages.
 add_library(ear_control STATIC
@@ -16,6 +17,7 @@ add_library(ear_control STATIC
 	graph_json.cpp
 	rpc.cpp
 	session.cpp
+	sound_cards.cpp
 	status_log.cpp
 	type_schemas.cpp)
 # Header set and its standalone compile check: see src/core/CMakeLists.txt.
@@ -30,6 +32,7 @@ target_sources(ear_control PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
 	include/ear/control/requests.hpp
 	include/ear/control/rpc.hpp
 	include/ear/control/session.hpp
+	include/ear/control/sound_cards.hpp
 	include/ear/control/status_log.hpp
 	include/ear/control/type_schemas.hpp)
 set_target_properties(ear_control PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)

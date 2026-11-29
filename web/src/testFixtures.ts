@@ -17,6 +17,7 @@ import status from "../../test/protocol/status.json";
 import diagnostics from "../../test/protocol/diagnostics.json";
 import actions from "../../test/protocol/actions.json";
 import gestures from "../../test/protocol/gestures.json";
+import soundCards from "../../test/protocol/sound-cards.json";
 import type { ProtocolFixture, ServerMessage, ServerText } from "./protocol";
 import type { SocketEvents, SocketLike } from "./rpc";
 
@@ -38,6 +39,7 @@ export const fixtures = {
   diagnostics,
   actions,
   gestures,
+  soundCards,
 } as unknown as {
   snapshot: ProtocolFixture;
   edits: ProtocolFixture;
@@ -55,6 +57,7 @@ export const fixtures = {
   diagnostics: ProtocolFixture;
   actions: ProtocolFixture;
   gestures: ProtocolFixture;
+  soundCards: ProtocolFixture;
 };
 
 /** A fixture's server texts as the messages the client hands on, a batch's in its order. */

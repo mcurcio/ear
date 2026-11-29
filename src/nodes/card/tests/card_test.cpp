@@ -53,6 +53,13 @@ std::vector<MadeCard> cardsOf(Harness& harness) {
 
 } // namespace
 
+TEST_CASE("Card's card row offers the sound cards ear lists as its picks, still a text row", "[card]") {
+	const auto& rule = std::get<ear::TextRule>(card::cardRow.row().rule);
+	STATIC_REQUIRE(std::get<ear::TextRule>(card::cardRow.row().rule).hints.valuesFrom ==
+	               ear::setting::ValuesFrom::soundCards);
+	CHECK(rule.hints.values.empty()); // a pick, never the set of every value it takes
+}
+
 TEST_CASE("Card accepts a card id with playback and capture channel counts", "[card]") {
 	// The type its library makes is the one the harness runs.
 	CHECK(ear::nodes::makeCardNodeType()->name() == "card");

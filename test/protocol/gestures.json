@@ -44,7 +44,8 @@
           "actions",
           "live",
           "gestures",
-          "meters"
+          "meters",
+          "sound-cards"
         ],
         "graphFrequency": 48000,
         "nodes": [
@@ -316,7 +317,8 @@
       "actions",
       "live",
       "gestures",
-      "meters"
+      "meters",
+      "sound-cards"
     ],
     "graphFrequency": 48000,
     "nodes": [

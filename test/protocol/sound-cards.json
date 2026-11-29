@@ -1,0 +1,284 @@
+{
+  "description": "soundCards.get (feature sound-cards, docs/control-port.md#sound-cards): the sound cards the kernel lists, read afresh on each request and never through the keeper, so two requests give two reads (here a host with four cards, then one with no ALSA); each card's index, id, driver, name, longName and reachable, settable only when false (an id CardId refuses), and playback and capture for device 0's directions with open, and channels and rates where a USB card's stream0 says them (the 24Ao's rates here are an example, not the card's own). In a batch it is answered in its place; it takes no params; a read that does not answer within 2 s is refused sound-cards-timeout and its late list is dropped. The graph holds a card node, desk, on D24Ao: a client says that card is used by desk from the Graph, through the card row's valuesFrom. None changes the graph.",
+  "requests": [
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"soundCards.get\"}",
+    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"soundCards.get\",\"params\":{}}",
+    "[{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"soundCards.get\"},{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}]",
+    "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"soundCards.get\",\"params\":{\"fresh\":true}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"soundCards.get\"}"
+  ],
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "blockSize": 256,
+        "counters": {
+          "cutCycles": 0,
+          "cycles": 0,
+          "lostMs": 0,
+          "stalls": 0
+        },
+        "features": [
+          "lifecycle",
+          "counters",
+          "companions",
+          "node-text",
+          "reshape",
+          "node.set",
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures",
+          "meters",
+          "sound-cards"
+        ],
+        "graphFrequency": 48000,
+        "nodes": [
+          {
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [
+              "play.1",
+              "play.2"
+            ],
+            "name": "desk",
+            "outputs": [],
+            "phase": "running",
+            "settings": {
+              "card": "D24Ao",
+              "playback": 2
+            },
+            "since": "2026-11-09T10:00:00.000000Z",
+            "state": "running",
+            "status": {},
+            "type": "card",
+            "wanted": "running"
+          }
+        ],
+        "protocol": 1,
+        "realtime": false,
+        "routes": [],
+        "scheduling": "SCHED_OTHER",
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
+        "types": [
+          "card"
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "alsa": true,
+        "cards": [
+          {
+            "index": 0,
+            "id": "PCH",
+            "driver": "HDA-Intel",
+            "name": "HDA Intel PCH",
+            "longName": "HDA Intel PCH at 0xf7f10000 irq 32",
+            "reachable": true,
+            "playback": {
+              "open": true
+            },
+            "capture": {
+              "open": false
+            }
+          },
+          {
+            "index": 1,
+            "id": "D24Ao",
+            "driver": "USB-Audio",
+            "name": "MOTU 24Ao",
+            "longName": "MOTU 24Ao at usb-0000:00:14.0-7, high speed",
+            "reachable": false,
+            "playback": {
+              "open": false,
+              "channels": 24,
+              "rates": [
+                44100,
+                48000,
+                88200,
+                96000
+              ]
+            },
+            "capture": {
+              "open": false,
+              "channels": 24,
+              "rates": [
+                44100,
+                48000,
+                88200,
+                96000
+              ]
+            }
+          },
+          {
+            "index": 2,
+            "id": "Out",
+            "driver": "USB-Audio",
+            "name": "USB Out",
+            "longName": "Generic USB Out at usb-0000:00:14.0-2, full speed",
+            "reachable": true,
+            "playback": {
+              "open": false,
+              "channels": 2,
+              "rates": [
+                48000
+              ]
+            }
+          },
+          {
+            "index": 3,
+            "id": "my.card",
+            "driver": "Dummy",
+            "name": "Dummy",
+            "longName": "Dummy 1",
+            "settable": false,
+            "reachable": false
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "alsa": false,
+        "cards": []
+      }
+    },
+    [
+      {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "result": {
+          "alsa": true,
+          "cards": [
+            {
+              "index": 0,
+              "id": "PCH",
+              "driver": "HDA-Intel",
+              "name": "HDA Intel PCH",
+              "longName": "HDA Intel PCH at 0xf7f10000 irq 32",
+              "reachable": true,
+              "playback": {
+                "open": false
+              },
+              "capture": {
+                "open": false
+              }
+            }
+          ]
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "result": {
+          "protocol": 1,
+          "hash": "fnv1a64:0123456789abcdef",
+          "notModified": true
+        }
+      }
+    ],
+    {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "error": {
+        "code": -32602,
+        "message": "/fresh: unknown key",
+        "data": {
+          "pointer": "/fresh"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "error": {
+        "code": -32000,
+        "message": "sound-cards-timeout",
+        "data": {
+          "code": "sound-cards-timeout"
+        }
+      }
+    }
+  ],
+  "graph": {
+    "blockSize": 256,
+    "counters": {
+      "cutCycles": 0,
+      "cycles": 0,
+      "lostMs": 0,
+      "stalls": 0
+    },
+    "features": [
+      "lifecycle",
+      "counters",
+      "companions",
+      "node-text",
+      "reshape",
+      "node.set",
+      "dryRun",
+      "types",
+      "status",
+      "actions",
+      "live",
+      "gestures",
+      "meters",
+      "sound-cards"
+    ],
+    "graphFrequency": 48000,
+    "nodes": [
+      {
+        "blockLost": false,
+        "companions": [],
+        "counters": {
+          "driverChanges": 0,
+          "missedCycles": 0,
+          "overruns": 0,
+          "repositions": 0
+        },
+        "diagnostics": [],
+        "gestures": [],
+        "inputs": [
+          "play.1",
+          "play.2"
+        ],
+        "name": "desk",
+        "outputs": [],
+        "phase": "running",
+        "settings": {
+          "card": "D24Ao",
+          "playback": 2
+        },
+        "since": "2026-11-09T10:00:00.000000Z",
+        "state": "running",
+        "status": {},
+        "type": "card",
+        "wanted": "running"
+      }
+    ],
+    "protocol": 1,
+    "realtime": false,
+    "routes": [],
+    "scheduling": "SCHED_OTHER",
+    "typeSchemaHash": "fnv1a64:0123456789abcdef",
+    "types": [
+      "card"
+    ]
+  }
+}
