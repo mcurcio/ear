@@ -152,7 +152,7 @@ A decimal row reads as `double`. Its range is two finite bounds, low not above h
 |---|---|---|
 | `decimals` | 2 | the places a control shows |
 | `taper` | `linear` | how a control maps its travel to the value: `linear`; `log`, on the value's logarithm (a frequency), which needs a low above 0; `db`, a level, which needs a range from -60 dB or lower to 0 dB or higher |
-| `minIsSilence` | `false` | the row's low end means silence: a control shows -inf there, and the code plays exact zeros there; on a family, each member silences its own share (`mix`'s `levelDb.N`, its input), so the family is silent with every member at its low end |
+| `minIsSilence` | `false` | the row's low end means silence: a control shows -inf there, and the code plays exact zeros there; on a family, each member silences its own share (`mix`'s `levelDb.N`, its input), so the family is silent with every member at its low end. A row whose low end silences only in some state is not marked (`gate`'s `rangeDb`, its closed gain: an open gate plays its input) |
 
 A bound that is not finite, low above high, a log taper with a low of 0 or less, a dB taper that
 does not reach from -60 to 0, and a default outside the range each do not compile. The walk takes
@@ -966,11 +966,15 @@ settings as a value with every call, so a code changes them whenever it likes an
   type's threshold, ratio, knee, hysteresis and link rows be steps: whatever moves the computed reduction, its output
   moves by at most (1 − pole) of the distance left each frame. A change of its times takes effect from the next frame
   with its value carried on. `compressor` keeps one per channel in its instance, following the linked reduction or
-  the channel's own ([node-types.md](node-types.md#compressor)).
+  the channel's own ([node-types.md](node-types.md#compressor)); `gate` one per channel on its gain's reduction, with
+  the poles crossed (its reduction rises as it closes, at the release, and falls as it opens, at the attack), and
+  takes it to a value at once by a frame with both poles 0, a start's closed gain and silence
+  ([node-types.md](node-types.md#gate)).
 - **`SlidingMin`** is the minimum of the last `window` values pushed, for any window from 1 to the length it was made
   with (frames, or a duration at the graph's rate rounded up), asked afresh each frame, so one of them serves windows
   of two lengths at once (a limiter's two taps while its lookahead fades). On −|x| it is a peak hold: the largest
-  |x| over the window, which over 20 ms never falls between a 50 Hz sine's peaks. It keeps, oldest first, each value
+  |x| over the window, which over 20 ms never falls between a 50 Hz sine's peaks (`gate`'s level,
+  [node-types.md](node-types.md#gate)). It keeps, oldest first, each value
   that no later one is at or below (each pushed once and dropped once, so a push costs constant time on average and
   at most its length), and a read is a binary search for the first within the window. A reset gives it a rest value
   that every window reaching before the reset reads there.

@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:26fafa6e80d59d1b\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:f98b611ddef6b672\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,7 +40,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:26fafa6e80d59d1b",
+        "typeSchemaHash": "fnv1a64:f98b611ddef6b672",
         "types": [
           "airplay",
           "card",
@@ -50,6 +50,7 @@
           "eq",
           "file",
           "gain",
+          "gate",
           "limiter",
           "mix",
           "rtp",
@@ -63,7 +64,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:26fafa6e80d59d1b",
+        "hash": "fnv1a64:f98b611ddef6b672",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -715,6 +716,164 @@
                 "name": "clipping"
               }
             ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in",
+              "key"
+            ],
+            "meters": [
+              {
+                "help": "the most the gain was below 0 dB in the window, in dB",
+                "kind": "reduction",
+                "max": 90,
+                "name": "reduction"
+              },
+              {
+                "help": "whether the gate was open in the window, its hold counted",
+                "kind": "light",
+                "name": "open"
+              }
+            ],
+            "name": "gate",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -60,
+                "help": "the level in dBFS above which it opens",
+                "key": "thresholdDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 3,
+                "help": "how far below the threshold the level must fall before it closes",
+                "key": "hysteresisDb",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 20,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -90,
+                "help": "the gain while closed in dB; -90 is silence",
+                "key": "rangeDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 1,
+                "help": "how fast it opens: 1 - 1/e of the way in this time",
+                "key": "attackMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 50,
+                "min": 0.1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 50,
+                "help": "how long it stays open once the level has fallen below the close level",
+                "key": "holdMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 200,
+                "help": "how fast it closes: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 5000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one gate for every channel, from the loudest, so the image never shifts",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              },
+              {
+                "change": "inPlace",
+                "default": false,
+                "help": "read the level from the key inputs instead of in, so another signal opens it",
+                "key": "key",
+                "kind": "flag",
+                "required": false,
+                "shapes": true
+              }
+            ],
+            "status": []
           },
           {
             "actions": [],
@@ -1412,7 +1571,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:26fafa6e80d59d1b",
+        "hash": "fnv1a64:f98b611ddef6b672",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -2064,6 +2223,164 @@
                 "name": "clipping"
               }
             ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in",
+              "key"
+            ],
+            "meters": [
+              {
+                "help": "the most the gain was below 0 dB in the window, in dB",
+                "kind": "reduction",
+                "max": 90,
+                "name": "reduction"
+              },
+              {
+                "help": "whether the gate was open in the window, its hold counted",
+                "kind": "light",
+                "name": "open"
+              }
+            ],
+            "name": "gate",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -60,
+                "help": "the level in dBFS above which it opens",
+                "key": "thresholdDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 3,
+                "help": "how far below the threshold the level must fall before it closes",
+                "key": "hysteresisDb",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 20,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -90,
+                "help": "the gain while closed in dB; -90 is silence",
+                "key": "rangeDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 1,
+                "help": "how fast it opens: 1 - 1/e of the way in this time",
+                "key": "attackMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 50,
+                "min": 0.1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 50,
+                "help": "how long it stays open once the level has fallen below the close level",
+                "key": "holdMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 200,
+                "help": "how fast it closes: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 5000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one gate for every channel, from the loudest, so the image never shifts",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              },
+              {
+                "change": "inPlace",
+                "default": false,
+                "help": "read the level from the key inputs instead of in, so another signal opens it",
+                "key": "key",
+                "kind": "flag",
+                "required": false,
+                "shapes": true
+              }
+            ],
+            "status": []
           },
           {
             "actions": [],
@@ -2762,7 +3079,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:26fafa6e80d59d1b",
+        "hash": "fnv1a64:f98b611ddef6b672",
         "notModified": true
       }
     },
@@ -2807,7 +3124,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:26fafa6e80d59d1b",
+    "typeSchemaHash": "fnv1a64:f98b611ddef6b672",
     "types": [
       "airplay",
       "card",
@@ -2817,6 +3134,7 @@
       "eq",
       "file",
       "gain",
+      "gate",
       "limiter",
       "mix",
       "rtp",

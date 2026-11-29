@@ -1,6 +1,6 @@
 # Node types
 
-ear has fourteen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has fifteen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -20,6 +20,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 | `delay` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `limiter` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `compressor` | `in.1`..`in.N`, and with `key` `key.1`..`key.N` | `out.1`..`out.N` | none |
+| `gate` | `in.1`..`in.N`, and with `key` `key.1`..`key.N` | `out.1`..`out.N` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
@@ -547,6 +548,85 @@ route duck:out.2 zone:in1.2;
   with `in`.
 - **A start begins from rest.** A stop and a start keep the configuration, and the start brings every follower to no
   reduction, so it plays as a new node does; the start's 5 ms fade-in is the framework's
+  ([architecture.md](architecture.md#fades)).
+- It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
+
+## `gate`
+
+A noise gate on every channel: it closes on near-silence, so hiss and hum between tracks and the noise of an idle RTP
+stream are not heard, and with its `key` input another signal opens it. Every adjustment is live but the channel count
+and `key`, which reshape it in place. Nothing restarts it.
+
+```conf
+node gate quiet { thresholdDb -55; hysteresisDb 6; holdMs 100; releaseMs 400; }
+route radio:stream.1 quiet:in.1;
+route radio:stream.2 quiet:in.2;
+route quiet:out.1 zone:in1.1;
+route quiet:out.2 zone:in1.2;
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `channels` | whole number | 1 to 64 | 2 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+| `thresholdDb` | decimal | -90 to 0 dBFS | -60 | live, a 20 ms ramp | `thresholdDb: must be a number of dB from -90 to 0` |
+| `hysteresisDb` | decimal | 0 to 20 dB | 3 | live, a step | `hysteresisDb: must be a number of dB from 0 to 20` |
+| `rangeDb` | decimal | -90 to 0 dB, -90 silence | -90 | live, a 20 ms ramp | `rangeDb: must be a number of dB from -90 to 0` |
+| `attackMs` | decimal | 0.1 to 50 ms | 1 | live, a step | `attackMs: must be a number of ms from 0.1 to 50` |
+| `holdMs` | decimal | 0 to 2000 ms | 50 | live, a step | `holdMs: must be a number of ms from 0 to 2000` |
+| `releaseMs` | decimal | 1 to 5000 ms | 200 | live, a step | `releaseMs: must be a number of ms from 1 to 5000` |
+| `link` | boolean | `true` or `false` | `true` | live, a step | `link: must be true or false` |
+| `key` | boolean | `true` or `false` | `false` | in place, changes the ports | `key: must be true or false` |
+
+| Meter | Kind | Reads |
+|---|---|---|
+| `reduction` | reduction, 0 to 90 dB | The most any channel's gain was below 0 dB in the window, as it moves: 0 while open, `−rangeDb` for a gate settled closed, 90 for a closed gate at `rangeDb -90` (silence) |
+| `open` | light | On for a window in which any channel's gate was open, its hold counted: what the threshold decided, while the bar says what the gain is doing |
+
+- **The level.** Each channel's level is a peak hold: the largest `|x|` of what it detects over the last 20 ms
+  (`ear_dsp`'s `SlidingMin` on `−|x|`, [writing-a-node-type.md](writing-a-node-type.md#dynamics)), so a sine of 50 Hz
+  or above never falls between its peaks and chatters, and a level stays up for 20 ms after the signal stops. With
+  `link` the gate's level is the largest of the channels' peak holds; with `key` each channel's peak hold reads
+  `key.c` instead of `in.c`, as `compressor`'s level does ([#compressor](#compressor)).
+- **The decision.** A gate opens on a frame whose level is above `thresholdDb`, and stays open while the level is at
+  or above `thresholdDb − hysteresisDb`; once it has been below that close level for more than `holdMs` (rounded to
+  whole frames) it closes, so with no hold it closes on the first frame below. A level between the two never changes
+  it, opening or closing. The decision runs on every frame, at the threshold's ramp where it ramps, so a ramping
+  threshold opens it on the frame it passes the level. A step of `hysteresisDb` or `holdMs` takes effect from the next
+  block, a hold in progress compared with the new `holdMs`.
+- **The gain.** Each channel's gain follows its gate's decision as a reduction in dB, after it (Giannoulis, Massberg
+  and Reiss's decoupled smoothing, as `compressor`'s), with `ear_dsp`'s `PeakFollower`: toward 0 dB while open, at
+  `attackMs` (1 − 1/e of the way in that time), and toward `rangeDb` while closed, at `releaseMs`. Channel `c`'s output
+  is `in.c × 10^(−r_c / 20)`, `r_c` its follower's value on that frame. So whatever moves the decision (a burst, the
+  threshold's ramp, a step of `hysteresisDb`, `holdMs` or `link` that opens or closes it) reaches the output at the
+  attack or the release, never at once, and a gate that has been open long enough plays its input exactly.
+  `rangeDb` ramps over 20 ms, a closed gain following it at the attack or the release.
+- **Silence.** `rangeDb -90` is silence: once a closing gain is within 0.1 dB of -90 it is taken there and the channel
+  plays exact zeros, its reduction reading 90, a last step of at most 10^(−89.9/20) of the signal (below -89 dBFS). At
+  any other range a closed gate plays its input at that gain. The row's low end is not marked `minIsSilence`, since an
+  open gate at -90 plays its input ([writing-a-node-type.md](writing-a-node-type.md#decimal-rows)).
+- **Link.** Every channel has its own peak hold, decision and follower at all times, and the linked decision runs on
+  every frame too. With `link` each channel's gain follows the linked decision, so a stereo image never shifts; without
+  it each follows its own. A step of `link` changes which decision each gain follows, and each moves to it at the
+  attack or the release: unlinked, a quiet channel a loud one held open closes as its own decision says (at once if
+  its own level never opened it); linked again, it opens at the attack.
+- **Key.** With `key` the level is read from the `key` bank (`key.c` for channel `c` unlinked, the loudest key channel
+  linked) instead of `in`, so another signal opens the gate; `in` is only played through at the gain. A change of
+  `key` is a [reshape in place](architecture.md#reshapes), never a stop: the change version gives a new code that reads
+  the new bank from its first block, and the peak holds, decisions and followers carry the switch on, so for 20 ms the
+  peak hold still holds the old bank's peaks. Turning `key` on, the new bank reads zeros until its routes link, so the
+  gate closes once the old peaks have left the hold.
+- **Latency.** Its configuration declares `in` to `out` and, with `key`, `key` to `out` paths with no delay
+  ([writing-a-node-type.md](writing-a-node-type.md#latency)), declared again as `compressor`'s are: a change of `key`
+  declares both again, or `in`'s alone; one of `channels` alone declares none and the paths stay. It holds no audio: a
+  sample leaves on the frame it came in.
+- **Channels in place.** A change of `channels` is a [reshape in place](architecture.md#reshapes): the kept channels'
+  state is the instance's (`ear_dsp`'s `ChannelStates`, with the linked decision in a block of its own,
+  [writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)), so they carry on sample for
+  sample, and unlinked their output is exactly that of a node not reshaped. A channel added starts closed at the
+  range, its peak hold silent. With `key` the `key` bank grows and shrinks with `in`.
+- **A start begins closed.** A stop and a start keep the configuration, and the start brings every channel to rest:
+  its peak hold silent, its decision closed and its gain at the range read on its first frame, so it plays as a new
+  node does and opens at the attack; the start's 5 ms fade-in is the framework's
   ([architecture.md](architecture.md#fades)).
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 

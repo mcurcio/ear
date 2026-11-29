@@ -518,6 +518,52 @@ TEST_CASE("Compressor's refusals, in order", "[nodes][settings]") {
 	CHECK(says("compressor", R"({"key":1,"zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Gate's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view thresholdText = "thresholdDb: must be a number of dB from -90 to 0";
+	constexpr std::string_view hysteresisText = "hysteresisDb: must be a number of dB from 0 to 20";
+	constexpr std::string_view rangeText = "rangeDb: must be a number of dB from -90 to 0";
+	constexpr std::string_view attackText = "attackMs: must be a number of ms from 0.1 to 50";
+	constexpr std::string_view holdText = "holdMs: must be a number of ms from 0 to 2000";
+	constexpr std::string_view releaseText = "releaseMs: must be a number of ms from 1 to 5000";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("gate", bad) == R"(settings: must be an object with optional "channels", "thresholdDb", )"
+		                           R"("hysteresisDb", "rangeDb", "attackMs", "holdMs", "releaseMs", "link" and "key")");
+	}
+	CHECK(says("gate", "{}") == accepted);
+	CHECK(says("gate", with("channels", "0")) == channelsText);
+	CHECK(says("gate", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("gate", with("channels", bad)) == channelsText);
+	CHECK(says("gate", with("thresholdDb", "-90.5")) == thresholdText);
+	CHECK(says("gate", with("thresholdDb", "0.1")) == thresholdText);
+	CHECK(says("gate", with("thresholdDb", R"("-60")")) == thresholdText);
+	CHECK(says("gate", with("thresholdDb", "-90")) == accepted);
+	CHECK(says("gate", with("thresholdDb", "0")) == accepted);
+	CHECK(says("gate", with("hysteresisDb", "-0.1")) == hysteresisText);
+	CHECK(says("gate", with("hysteresisDb", "20.1")) == hysteresisText);
+	CHECK(says("gate", with("hysteresisDb", "0")) == accepted);
+	CHECK(says("gate", with("rangeDb", "-91")) == rangeText);
+	CHECK(says("gate", with("rangeDb", "0.5")) == rangeText);
+	CHECK(says("gate", with("rangeDb", "-90")) == accepted);
+	CHECK(says("gate", with("attackMs", "0.05")) == attackText);
+	CHECK(says("gate", with("attackMs", "51")) == attackText);
+	CHECK(says("gate", with("attackMs", "50")) == accepted);
+	CHECK(says("gate", with("holdMs", "-1")) == holdText);
+	CHECK(says("gate", with("holdMs", "2001")) == holdText);
+	CHECK(says("gate", with("holdMs", "0")) == accepted);
+	CHECK(says("gate", with("releaseMs", "0.5")) == releaseText);
+	CHECK(says("gate", with("releaseMs", "5001")) == releaseText);
+	CHECK(says("gate", with("releaseMs", "5000")) == accepted);
+	CHECK(says("gate", with("link", "1")) == "link: must be true or false");
+	CHECK(says("gate", with("key", R"("on")")) == "key: must be true or false");
+	CHECK(says("gate", with("key", "true")) == accepted);
+	CHECK(says("gate", with("key.1", "true")) == "unknown key key.1");
+	// Several problems: the first in order is told.
+	CHECK(says("gate", R"({"key":1,"rangeDb":1})") == rangeText);
+	CHECK(says("gate", R"({"releaseMs":0,"attackMs":0})") == attackText);
+	CHECK(says("gate", R"({"key":1,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
@@ -525,7 +571,7 @@ TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][se
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
 	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover",
-	                                    "delay", "limiter", "compressor"}) {
+	                                    "delay", "limiter", "compressor", "gate"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }
