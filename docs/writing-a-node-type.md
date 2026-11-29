@@ -4,7 +4,7 @@ A node type is what a `node <type> <name> { ... }` line in `ear.conf` names: `wh
 `card`, `rtp`, `sendspin` and `airplay` are the built-in ones ([node-types.md](node-types.md)). This page is
 the type API as a library: how a type is laid out and registered, what it declares, the class the
 framework makes once per configuration, the rules the framework holds it to, and how it is tested.
-It ends with a complete worked example, a `tone` type.
+It ends with a complete worked example, the built-in `tone` type's own files.
 
 The framework owns everything around a type: the node's port block, its state, fades, barriers,
 teardown, failures and timing. A type declares its settings and ports, acquires resources, and
@@ -859,7 +859,8 @@ while the old code still plays, so it may not copy the old code's state ([the ch
 So a type whose code keeps signal state (filter states, envelopes, delay lines and their write positions, the weights
 of a fade) keeps it in its **instance**, and each code is a view of it. Only one code plays at a time (the swap is
 one invoke between two cycles), so the new code carries on from the last sample the old one wrote, and a change in
-place or a reshape is no discontinuity. `gain`'s clip latch is kept the same way ([node-types.md](node-types.md#gain)).
+place or a reshape is no discontinuity. `gain`'s clip latch is kept the same way ([node-types.md](node-types.md#gain)),
+and `tone`'s phase, a set of one block every channel shares ([the worked example](#worked-example-tone)).
 
 `ear_dsp`'s `ChannelStates<T>` (`ear/dsp/channel_states.hpp`) holds such state, one block of `T` per channel (and a
 `ChannelStates` of one block holds what the channels share, a linked detector), by these rules:
@@ -2046,20 +2047,38 @@ Delete its folder and its entry in `validSettings`, its cases in
 
 ## Worked example: `tone`
 
-A sine generator: `frequency` (Hz, default 440) and `channels` (default 1), the same tone on every
-channel at half scale. It refuses, at configure, a frequency at or above half the graph frequency,
-which parse cannot judge because it does not know the graph frequency.
+The built-in `tone` type ([node-types.md](node-types.md#tone)), its files as they are: the same sine on every channel
+at `freqHz` and `levelDb`, both [live](#live-rows) with 20 ms ramps (the frequency's on its logarithm, its `log`
+taper), and `channels`, which changes the ports, a [reshape in place](architecture.md#reshapes). What it shows:
 
-The tests compile this example as it stands on this page (`ear_doc_example_type` and
-`ear_doc_example_tests`, after `ear_doc_example_extract` takes each file from a level-3 heading
-naming its path under `src/nodes/tone/` and the one fenced block under it), so it cannot drift from
-the headers. Keep that shape when you edit it.
+- **Live rows read through `io.param`**, never the settings, so a change of either is a retune with no hook called
+  and no new code; `process` reads them per frame only while one ramps.
+- **The change version** answers a change of `channels` (its one row that is not live) with a new code on the same
+  state, so a reshape never stops it.
+- **State in the instance** ([state across a change and a start](#state-across-a-change-and-a-start)): the phase is
+  one block of a `ChannelStates` that every code views, so the sine plays on sample for sample across a swap and a
+  start begins at phase 0.
+- **A setting the type cannot honour is clamped, never refused.** Parse cannot judge a frequency against the graph
+  rate, which it does not know, and failing at configure would fail a file that a faster rate plays: a frequency at
+  or above half the rate plays just below it, and the status field `clamped` the code writes says so
+  ([reporting from the code](#reporting-from-the-code)).
+- **Rates through `FrameClock`**, never the rate's number by hand.
+- **Its tests read the audio**, frame for frame against a model of the documented sine, through `TypeHarness`
+  ([testing a type](#testing-a-type)).
+
+The page and the folder cannot drift: `ear_doc_example_extract` takes each file from a level-3 heading naming its path
+under `src/nodes/tone/` and the one fenced block under it, and fails unless each equals its file byte for byte and
+every file of the folder is shown. Keep that shape when you change the type, and change the page with it.
 
 ### `src/nodes/tone/CMakeLists.txt`
 
 ```cmake
-# ear_node_tone: the "tone" node type, a sine on every output channel.
+# ear_node_tone: the "tone" node type, the same sine on every output channel, its frequency and level live, its channel
+# count a reshape in place (docs/node-types.md#tone).
 ear_node_type(SOURCES tone.cpp TESTS tests/tone_test.cpp)
+# ear_dsp: its dB to factor conversion, the highest frequency a type plays and the phase the instance keeps across a
+# change and a start, in tone_spec.hpp.
+target_link_libraries(ear_node_tone PUBLIC ear_dsp)
 ```
 
 ### `src/nodes/tone/include/ear/nodes/tone.hpp`
@@ -2069,7 +2088,8 @@ ear_node_type(SOURCES tone.cpp TESTS tests/tone_test.cpp)
 #include <memory>
 #include "ear/core/node_type.hpp"
 namespace ear::nodes {
-/// "tone": outputs "out.1".."out.N", a sine at half scale; settings {"frequency"?, "channels"?}.
+/// "tone": outputs out.1..out.N, the same sine on each; settings {freqHz?, levelDb?, channels?}, `freqHz` and `levelDb`
+/// live, `channels` a reshape in place; status `clamped` (docs/node-types.md#tone).
 std::unique_ptr<const NodeType> makeToneNodeType();
 } // namespace ear::nodes
 ```
@@ -2077,52 +2097,126 @@ std::unique_ptr<const NodeType> makeToneNodeType();
 ### `src/nodes/tone/tone_spec.hpp`
 
 ```cpp
+// The "tone" node type's spec and class (docs/node-types.md#tone; docs/writing-a-node-type.md#the-class): the same sine
+// on every output channel, its frequency and level live, its channel count a reshape in place. Private to the type,
+// shared by tone.cpp and its tests, which run it through ear::testing::TypeHarness<spec, Tone> by the same handles. In
+// the type's own named namespace, never an unnamed one (type_spec.hpp says why).
 #pragma once
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numbers>
 #include <span>
-#include <string>
+#include <utility>
 
+#include "ear/core/latency.hpp"
 #include "ear/core/lifecycle.hpp"
+#include "ear/dsp/channel_states.hpp"
+#include "ear/dsp/level.hpp"
+#include "ear/dsp/svf.hpp"
 
 namespace ear::nodes::tone {
 
-// tone has no change version (docs/writing-a-node-type.md#the-change-version), so a change of either row restarts it.
-inline constexpr auto frequencyRow =
-	setting::defaulted("frequency", setting::number(1, 20000, "Hz"), 440).restarts("tone has no change in place yet");
-inline constexpr auto channelsRow = setting::defaulted("channels", setting::number(1, 8, "channels"), 1)
-                                        .shapesPorts()
-                                        .restarts("tone has no change in place yet");
+// A log taper ramps on the logarithm, so a change of frequency glides by equal musical steps
+// (docs/writing-a-node-type.md#live-rows).
+inline constexpr auto freqRow =
+	setting::defaulted("freqHz", setting::decimal(10.0, 24000.0, "Hz", {.decimals = 0, .taper = setting::Taper::log}),
+                       1000.0)
+		.live(setting::ramp(20))
+		.help("the sine's frequency, a change gliding over 20 ms; at or above half the graph rate it plays just below "
+              "it");
+inline constexpr auto levelRow =
+	setting::defaulted(
+		"levelDb",
+		setting::decimal(-90.0, 0.0, "dB", {.decimals = 1, .taper = setting::Taper::db, .minIsSilence = true}), -20.0)
+		.live(setting::ramp(20))
+		.help("the sine's peak in dB of full scale; -90 is silence");
+inline constexpr auto channelsRow =
+	setting::defaulted("channels", setting::number(1, 64, "channels"), 1u).shapesPorts().inPlace();
+
 inline constexpr auto out = bank::output<"out">;
-inline constexpr TypeSpec spec{.settings = SettingsTable<frequencyRow, channelsRow>{"tone"}, .banks = Banks<out>{}};
+
+inline constexpr auto clamped =
+	status::flag<"clamped">(writer::rt).help("the frequency is at or above half the graph rate: it plays below it");
+
+inline constexpr TypeSpec spec{.settings = SettingsTable<freqRow, levelRow, channelsRow>{"tone"},
+                               .banks = Banks<out>{},
+                               .status = StatusTable<clamped>{}};
 using Checked = CheckedOf<spec>;
 
+/// Where the sine is, in cycles from 0 up to 1: one block, every channel's, kept by the instance and viewed by each
+/// code, so a code a reshape swaps in carries the sine on sample for sample
+/// (docs/writing-a-node-type.md#state-across-a-change-and-a-start). A start brings it to 0.
+struct Phase {
+	double cycles = 0.0;
+	void reset() noexcept { cycles = 0.0; }
+};
+
+/// The most a frame moves the sine: just below half the graph rate, where it still has a frequency, as a filter's is
+/// (docs/writing-a-node-type.md#filters).
+inline double stepOf(const FrameClock& clock, double hertz) noexcept {
+	return std::min(clock.cyclesPerFrame(hertz), dsp::maxCycles);
+}
+
+/// The frequency plays above dsp::maxCycles of the rate: it plays just below half the rate instead.
+inline bool clampedAt(const FrameClock& clock, double hertz) noexcept {
+	return clock.cyclesPerFrame(hertz) > dsp::maxCycles;
+}
+
+/// levelDb's minimum is silence (its row's minIsSilence): exact zeros, never 10^(-90/20).
+inline float levelToFactor(float db) noexcept { return dsp::dbToFactorOrSilence(db, -90.0F); }
+
 /// Runs on the realtime thread: reads no clock, allocates nothing, writes every output sample.
-struct ToneCode {
-	double step = 0; // radians a frame
-	double phase = 0;
+class ToneCode {
+public:
+	ToneCode(dsp::ChannelStates<Phase>::View phase, FrameClock clock) noexcept
+		: phase_(std::move(phase)), clock_(clock) {}
+
+	void prepare(const AudioFormat&) noexcept { phase_.prepare(); }
+	void release() noexcept { phase_.release(); }
 
 	void process(Io<spec> io, const GraphCycle&) noexcept {
-		for (std::uint32_t frame = 0; frame < io.frames(); ++frame) {
-			const float sample = 0.5F * static_cast<float>(std::sin(phase));
-			for (const std::span<float> channel : io[out]) channel[frame] = sample;
-			phase += step;
-			if (phase >= 2 * std::numbers::pi) phase -= 2 * std::numbers::pi;
+		const Smoothed freq = io.param<freqRow>();
+		const Smoothed level = io.param<levelRow>();
+		// From the row's target, never its ramped frames, so it changes only when a value set crosses the bound.
+		io.set<clamped>(clampedAt(clock_, freq.target()));
+		const auto outs = io[out];
+		const std::span<float> first = outs[0];
+		double& at = phase_[0].cycles;
+		const bool steady = freq.steady() && level.steady();
+		const double steadyStep = stepOf(clock_, freq.value());
+		const float steadyFactor = levelToFactor(level.value());
+		for (std::uint32_t i = 0; i < io.frames(); ++i) {
+			const float factor = steady ? steadyFactor : levelToFactor(level[i]);
+			first[i] = factor * static_cast<float>(std::sin(2.0 * std::numbers::pi * at));
+			at += steady ? steadyStep : stepOf(clock_, freq[i]);
+			if (at >= 1.0) at -= 1.0;
 		}
+		for (std::size_t c = 1; c < outs.size(); ++c) std::ranges::copy(first, outs[c].begin());
 	}
+
+private:
+	dsp::ChannelStates<Phase>::View phase_;
+	FrameClock clock_;
 };
 
 struct Tone {
+	/// One block, what every channel shares: the sine's phase.
+	dsp::ChannelStates<Phase> phase;
+
 	static Members<spec> ports(const Checked& s) { return {out(members(s.get<channelsRow>()))}; }
 
-	Configured configure(CreateOf<spec>& cx, const Checked& s) {
-		const double rate = cx.format().rate.hz(); // its number, for the sine's step (engine.md#dating)
-		const double frequency = s.get<frequencyRow>();
-		if (frequency * 2 >= rate)
-			return Configured::failed("frequency " + std::to_string(s.get<frequencyRow>()) +
-			                          " Hz is not below half the graph frequency");
-		return cx.applied(ToneCode{.step = 2 * std::numbers::pi * frequency / rate});
+	/// It has no input, so it declares no latency path (docs/writing-a-node-type.md#latency).
+	Configured configure(CreateOf<spec>& cx, const Checked&) {
+		return cx.applied(ToneCode(phase.create(1, [](std::size_t) { return Phase{}; }), FrameClock(cx.format().rate)));
+	}
+	/// Called only for a change of channels, its one row that is not live: a code for the new ports on the same phase,
+	/// so the sine carries on across the swap and an added channel plays it from its first sample in step with the
+	/// others. The live rows' slots stay with the configuration, so a glide in flight goes on.
+	Changed configure(ChangeOf<spec>& cx, const Checked&, const Checked&) {
+		return cx.applied(
+			ToneCode(phase.change(1, 1, [](std::size_t) { return Phase{}; }), FrameClock(cx.format().rate)));
 	}
 };
 
@@ -2132,6 +2226,8 @@ struct Tone {
 ### `src/nodes/tone/tone.cpp`
 
 ```cpp
+// The "tone" node type: the same sine on every output channel (docs/node-types.md#tone, ear/nodes/tone.hpp; written
+// against its spec, tone_spec.hpp, docs/writing-a-node-type.md#the-spec).
 #include <memory>
 
 #include "ear/nodes/tone.hpp"
@@ -2147,7 +2243,15 @@ std::unique_ptr<const NodeType> makeToneNodeType() { return makeNodeType<tone::s
 ### `src/nodes/tone/tests/tone_test.cpp`
 
 ```cpp
+// The "tone" node type through its type harness, by the handles its spec declares (tone_spec.hpp;
+// docs/writing-a-node-type.md#testing-a-type: its class, run over a real NodeHost). Every claim is read from the audio
+// its code writes, frame for frame against a model of the sine docs/node-types.md#tone says it plays, its glides with
+// no click as a bounded step from one frame to the next. What holds for every type together is test/nodes/'s.
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <numbers>
 #include <vector>
 
 #include "catch2/catch.hpp"
@@ -2158,50 +2262,349 @@ std::unique_ptr<const NodeType> makeToneNodeType() { return makeNodeType<tone::s
 namespace {
 namespace tone = ear::nodes::tone;
 using Harness = ear::testing::TypeHarness<tone::spec, tone::Tone>;
-} // namespace
+using ear::NodeSettings;
+using Frames = std::vector<std::vector<float>>;
 
-TEST_CASE("Tone declares out.1 to out.N and no inputs", "[tone]") {
-	Harness harness;
-	REQUIRE_FALSE(harness.parse({{"channels", 3}}));
-	CHECK(harness->ports().inputs().empty());
-	CHECK(harness->ports().outputs() == std::vector<ear::PortName>{"out.1", "out.2", "out.3"});
+constexpr double pi = std::numbers::pi;
+constexpr ear::AudioFormat format{.rate = ear::SampleRate::fixed<48000>(), .maxBlock = 256};
+/// 20 ms at 48 kHz: a glide of either row.
+constexpr std::uint32_t glide = 960;
+/// The frames a running node has played before a test reads it: two blocks of 256, past the start's 5 ms fade-in.
+constexpr std::uint32_t settled = 512;
+
+/// A running node with `settings`, past the start's fade-in.
+void running(Harness& h, const NodeSettings& settings) {
+	REQUIRE_FALSE(h.parse(settings));
+	h.add();
+	h.blockReady();
+	if (h.phase() != "running") h->completeBarrier(); // autoComplete off: the start's drive
+	REQUIRE(h.phase() == "running");
+	h.process(256);
+	h.process(256);
+	REQUIRE(h.lastFadeGain(tone::out) == 1.0F);
 }
 
-TEST_CASE("Tone runs once its block is ready and writes a sine on every channel", "[tone]") {
-	Harness harness({.format = {.rate = ear::SampleRate::fixed<48000>(), .maxBlock = 256}, .node = "beep"});
-	REQUIRE_FALSE(harness.parse({{"frequency", 1000}, {"channels", 2}}));
-	harness.add();
-	CHECK(harness.phase() == "starting"); // nothing to acquire: configured, waiting for its block
-	harness.blockReady();
-	CHECK(harness.phase() == "running");
-	harness.process();
-	harness.process(); // past the 5 ms fade-in
-	CHECK(harness->unwritten() == 0);
-	const auto left = harness.output(tone::out, 0);
-	const auto right = harness.output(tone::out, 1);
-	for (std::size_t i = 0; i < left.size(); ++i) {
-		CHECK(left[i] == right[i]);
-		CHECK(std::abs(left[i]) <= 0.5F);
+/// Every output channel's next `total` frames, in blocks of `block`.
+Frames play(Harness& h, std::uint32_t total, std::uint32_t block = 120) {
+	Frames frames(h->ports().outputs().size());
+	for (std::uint32_t done = 0; done < total; done += block) {
+		const std::uint32_t size = std::min(block, total - done);
+		h.process(size);
+		for (std::size_t c = 0; c < frames.size(); ++c) {
+			const auto part = h.output(tone::out, c);
+			frames[c].insert(frames[c].end(), part.begin(), part.begin() + size);
+		}
+	}
+	return frames;
+}
+
+/// The sine as docs/node-types.md#tone says it plays: its phase from 0 at the start, moved each frame by that frame's
+/// frequency over the rate (at most 0.499 cycles), each frame its level's factor times the sine of its phase.
+class Model {
+public:
+	explicit Model(double rate) : rate_(rate) {}
+	float next(float hertz, float levelDb) {
+		const float sample = tone::levelToFactor(levelDb) * static_cast<float>(std::sin(2.0 * pi * cycles_));
+		cycles_ += std::min(static_cast<double>(hertz) / rate_, 0.499);
+		if (cycles_ >= 1.0) cycles_ -= 1.0;
+		return sample;
+	}
+	/// `frames` steady frames.
+	std::vector<float> steady(std::uint32_t frames, float hertz, float levelDb) {
+		std::vector<float> out(frames);
+		for (float& y : out) y = next(hertz, levelDb);
+		return out;
+	}
+
+private:
+	double rate_;
+	double cycles_ = 0.0;
+};
+
+/// Frame k of a 20 ms ramp from `from` to `to` (docs/writing-a-node-type.md#live-rows): on the logarithm for a log
+/// taper, else in the row's unit, computed in double and given as float.
+float ramped(double from, double to, std::uint32_t k, bool log) {
+	const double t = std::min(1.0, static_cast<double>(k + 1) / glide);
+	if (log) return static_cast<float>(std::exp(std::log(from) + (std::log(to) - std::log(from)) * t));
+	return static_cast<float>(from + (to - from) * t);
+}
+
+/// Frames `got` equal `want` within `margin`, frame by frame.
+void requireEqual(const std::vector<float>& got, const std::vector<float>& want, float margin = 1e-6F) {
+	REQUIRE(got.size() == want.size());
+	for (std::size_t i = 0; i < got.size(); ++i) {
+		INFO("frame " << i);
+		REQUIRE(std::abs(got[i] - want[i]) <= margin);
 	}
 }
 
-TEST_CASE("Tone fails a frequency at or above half the graph frequency", "[tone]") {
-	Harness harness({.format = {.rate = ear::SampleRate::fixed<16000>(), .maxBlock = 256}});
-	REQUIRE_FALSE(harness.parse({{"frequency", 8000}}));
-	harness.add();
-	CHECK(harness.phase() == "failed");
-	CHECK(harness.health().reason->detail == "frequency 8000 Hz is not below half the graph frequency");
+/// The largest step from one frame to the next.
+float largestStep(const std::vector<float>& frames) {
+	float largest = 0.0F;
+	for (std::size_t i = 1; i < frames.size(); ++i) largest = std::max(largest, std::abs(frames[i] - frames[i - 1]));
+	return largest;
 }
 
-TEST_CASE("Tone stops silent and starts again", "[tone]") {
-	Harness harness;
-	REQUIRE_FALSE(harness.parse(ear::NodeSettings::object())); // {} would be JSON null, which tone refuses
-	harness.add();
-	harness.blockReady();
-	harness.stop();
-	CHECK(harness.phase() == "stopped");
-	harness.start();
-	CHECK(harness.phase() == "running");
+/// The largest magnitude of any frame.
+float largestMagnitude(const std::vector<float>& frames) {
+	float largest = 0.0F;
+	for (const float y : frames) largest = std::max(largest, std::abs(y));
+	return largest;
+}
+
+/// The most a sine of peak `amplitude` at `hz` steps in a frame at 48 kHz.
+double sineStep(double hz, double amplitude) { return 2.0 * std::sin(pi * hz / 48000.0) * amplitude; }
+
+bool told(Harness& h, ear::NodePhase phase) {
+	return std::ranges::any_of(h->healths(), [&](const ear::NodeHealth& one) { return one.phase == phase; });
+}
+
+bool clampedNow(const Harness& h) { return std::get<bool>(h.status<tone::clamped>()); }
+
+std::size_t clampedChanges(const Harness& h) {
+	return static_cast<std::size_t>(std::ranges::count_if(
+		h.statusRecord(), [](const ear::testing::SeenStatus& seen) { return seen.field == "clamped" && !seen.reset; }));
+}
+
+} // namespace
+
+TEST_CASE("Tone declares out.1 to out.N by channels, one by default, no inputs and no latency path", "[tone]") {
+	CHECK(ear::nodes::makeToneNodeType()->name() == "tone");
+	Harness h;
+	REQUIRE_FALSE(h.parse(NodeSettings::object())); // {} would be JSON null, which tone refuses
+	CHECK(h->ports().inputs().empty());
+	CHECK(h->ports().outputs() == std::vector<ear::PortName>{"out.1"});
+	REQUIRE_FALSE(h.parse({{"channels", 64}}));
+	CHECK(h->ports().outputs().size() == 64);
+
+	const auto type = ear::nodes::makeToneNodeType();
+	CHECK(type->changeOf("freqHz") == ear::setting::Change::live);
+	CHECK(type->changeOf("levelDb") == ear::setting::Change::live);
+	CHECK(type->changeOf("channels") == ear::setting::Change::inPlace);
+
+	Harness node({.format = format});
+	running(node, NodeSettings::object());
+	CHECK(node->latencyPlan().pairs.empty());
+}
+
+TEST_CASE("Tone plays a sine at freqHz and levelDb from phase 0, the same on every channel", "[tone]") {
+	for (const double hz : {10.0, 440.0, 1000.0, 15000.0, 23900.0}) {
+		for (const double db : {-20.0, -6.0, 0.0}) {
+			INFO(hz << " Hz at " << db << " dB");
+			Harness h({.format = format});
+			running(h, {{"freqHz", hz}, {"levelDb", db}, {"channels", 2}});
+			Model model(48000.0);
+			model.steady(settled, static_cast<float>(hz), static_cast<float>(db));
+			const Frames frames = play(h, 4800);
+			CHECK(h.unwritten() == 0);
+			requireEqual(frames[0], model.steady(4800, static_cast<float>(hz), static_cast<float>(db)));
+			CHECK(frames[1] == frames[0]);
+			// Its peak is the level: a sine of 10^(db/20), never above it.
+			const float peak = largestMagnitude(frames[0]);
+			CHECK(peak <= static_cast<float>(std::pow(10.0, db / 20.0)) * (1.0F + 1e-6F));
+			if (hz <= 1000.0) CHECK(peak >= static_cast<float>(std::pow(10.0, db / 20.0)) * 0.999F);
+		}
+	}
+	// At 44.1 kHz too: the step is the frequency over that rate.
+	Harness h({.format = {.rate = ear::SampleRate::fixed<44100>(), .maxBlock = 256}});
+	running(h, NodeSettings::object());
+	Model model(44100.0);
+	model.steady(settled, 1000.0F, -20.0F);
+	requireEqual(play(h, 4410)[0], model.steady(4410, 1000.0F, -20.0F));
+}
+
+TEST_CASE("Tone at levelDb -90 is exact zeros, and a level ramped down to it is exact zeros once it lands", "[tone]") {
+	Harness silent({.format = format});
+	running(silent, {{"levelDb", -90.0}});
+	const Frames zeros = play(silent, 4800);
+	CHECK(std::ranges::all_of(zeros[0], [](float y) { return y == 0.0F; }));
+
+	Harness h({.format = format});
+	running(h, NodeSettings::object());
+	h.live<tone::levelRow>(-90.0);
+	const std::vector<float> down = play(h, glide + 4800)[0];
+	CHECK(std::ranges::any_of(down.begin(), down.begin() + glide - 1, [](float y) { return y != 0.0F; }));
+	CHECK(std::ranges::all_of(down.begin() + glide - 1, down.end(), [](float y) { return y == 0.0F; }));
+}
+
+TEST_CASE("A change of freqHz glides on its logarithm over 20 ms with no jump of the phase", "[tone]") {
+	Harness h({.format = format});
+	running(h, {{"levelDb", -6.0}});
+	Model model(48000.0);
+	model.steady(settled, 1000.0F, -6.0F);
+	requireEqual(play(h, 480)[0], model.steady(480, 1000.0F, -6.0F));
+
+	h.live<tone::freqRow>(4000.0);
+	const std::vector<float> up = play(h, glide + 960)[0];
+	std::vector<float> want;
+	Model linear = model; // the same sine glided in Hz rather than on the logarithm, to tell the two apart
+	float apart = 0.0F;
+	for (std::uint32_t k = 0; k < glide + 960; ++k) {
+		want.push_back(model.next(ramped(1000.0, 4000.0, k, true), -6.0F));
+		apart = std::max(apart, std::abs(want.back() - linear.next(ramped(1000.0, 4000.0, k, false), -6.0F)));
+	}
+	requireEqual(up, want);
+	CHECK(apart > 0.1F); // the frames above tell a glide on the logarithm from one in Hz
+	// No click: no step larger than the fastest sine's own.
+	CHECK(largestStep(up) <= sineStep(4000.0, 0.5012) * 1.0001);
+	// Halfway in time it is halfway in pitch: at frame 479 the step is that of 2 kHz.
+	CHECK(std::abs(ramped(1000.0, 4000.0, glide / 2 - 1, true) - 2000.0F) <= 0.01F);
+
+	// A change mid-glide restarts from where the frequency is, with a whole 20 ms.
+	h.live<tone::freqRow>(250.0);
+	const std::vector<float> partway = play(h, 240)[0];
+	std::vector<float> partwayWant;
+	for (std::uint32_t k = 0; k < 240; ++k) partwayWant.push_back(model.next(ramped(4000.0, 250.0, k, true), -6.0F));
+	requireEqual(partway, partwayWant);
+	const float reached = ramped(4000.0, 250.0, 239, true);
+	h.live<tone::freqRow>(8000.0);
+	const std::vector<float> turned = play(h, glide + 480)[0];
+	std::vector<float> turnedWant;
+	for (std::uint32_t k = 0; k < glide + 480; ++k)
+		turnedWant.push_back(model.next(ramped(reached, 8000.0, k, true), -6.0F));
+	requireEqual(turned, turnedWant);
+	CHECK(largestStep(turned) <= sineStep(8000.0, 0.5012) * 1.0001);
+}
+
+TEST_CASE("A change of levelDb ramps in dB over 20 ms, every step bounded", "[tone]") {
+	Harness h({.format = format});
+	running(h, {{"freqHz", 440.0}});
+	Model model(48000.0);
+	model.steady(settled, 440.0F, -20.0F);
+	play(h, 480);
+	model.steady(480, 440.0F, -20.0F);
+
+	h.live<tone::levelRow>(0.0);
+	const std::vector<float> up = play(h, glide + 480)[0];
+	std::vector<float> want;
+	float levelStep = 0.0F;
+	for (std::uint32_t k = 0; k < glide + 480; ++k) {
+		want.push_back(model.next(440.0F, ramped(-20.0, 0.0, k, false)));
+		levelStep = std::max(levelStep, tone::levelToFactor(ramped(-20.0, 0.0, k, false)) -
+		                                    tone::levelToFactor(ramped(-20.0, 0.0, k == 0 ? 0 : k - 1, false)));
+	}
+	requireEqual(up, want);
+	CHECK(levelStep < 0.0025F); // 0.9 over 960 frames, steepest at the top
+	CHECK(largestStep(up) <= sineStep(440.0, 1.0) + levelStep + 1e-6);
+	CHECK(std::ranges::all_of(up, [](float y) { return std::abs(y) <= 1.0F; }));
+}
+
+TEST_CASE("clamped changes once as a set frequency crosses half the graph rate, never during a glide, and a clamped "
+          "tone plays just below it",
+          "[tone]") {
+	Harness h({.format = format});
+	running(h, {{"freqHz", 20000.0}});
+	Model model(48000.0);
+	model.steady(settled, 20000.0F, -20.0F);
+	CHECK_FALSE(clampedNow(h));
+	const std::size_t changes = clampedChanges(h);
+
+	h.live<tone::freqRow>(24000.0); // half the rate: told from the change's block, once, while the glide runs on
+	const std::vector<float> high = play(h, glide + 4800)[0];
+	CHECK(clampedNow(h));
+	CHECK(clampedChanges(h) == changes + 1);
+	std::vector<float> want;
+	for (std::uint32_t k = 0; k < glide + 4800; ++k)
+		want.push_back(model.next(ramped(20000.0, 24000.0, k, true), -20.0F));
+	requireEqual(high, want);
+	// At 0.499 cycles a frame it is a sine of 23952 Hz, its level held: never silent, never above it.
+	const std::vector<float> tail(high.end() - 4800, high.end());
+	CHECK(largestMagnitude(tail) >= 0.099F);
+	CHECK(largestMagnitude(tail) <= tone::levelToFactor(-20.0F));
+
+	h.live<tone::freqRow>(23000.0);
+	play(h, 120);
+	CHECK_FALSE(clampedNow(h));
+	play(h, 4800);
+	CHECK(clampedChanges(h) == changes + 2);
+
+	// At 44.1 kHz the bound is 0.499 of 44.1 kHz.
+	Harness cd({.format = {.rate = ear::SampleRate::fixed<44100>(), .maxBlock = 256}});
+	running(cd, {{"freqHz", 22000.0}});
+	CHECK_FALSE(clampedNow(cd));
+	cd.live<tone::freqRow>(22050.0);
+	play(cd, 120);
+	CHECK(clampedNow(cd));
+}
+
+TEST_CASE("A change of freqHz and levelDb is a retune: no hook, no restart, no swap", "[tone]") {
+	Harness h({.format = format});
+	running(h, NodeSettings::object());
+	const std::size_t healths = h->healths().size();
+	CHECK(h.change({{"freqHz", 220.0}, {"levelDb", -3.0}}) == ear::NodeOutcome::retune);
+	h.process();
+	CHECK(h->healths().size() == healths);
+	CHECK(h.swaps() == 0);
+}
+
+TEST_CASE("A reshape of channels mid-glide plays the sine on sample for sample, an added channel in step from its "
+          "first frame, never stopping",
+          "[tone][reshape]") {
+	Harness plain({.format = format});
+	Harness shaped({.format = format, .autoComplete = false});
+	running(plain, NodeSettings::object());
+	running(shaped, NodeSettings::object());
+	REQUIRE(play(shaped, 480) == play(plain, 480));
+	plain.live<tone::freqRow>(3000.0);
+	shaped.live<tone::freqRow>(3000.0);
+	REQUIRE(play(shaped, 240) == play(plain, 240));
+
+	CHECK(shaped.change({{"channels", 3}, {"freqHz", 3000.0}}) == ear::NodeOutcome::reshape);
+	CHECK(shaped.phase() == "reconfiguring");
+	Frames reshaped = play(shaped, 120);
+	shaped->completeBarrier();
+	CHECK(shaped.phase() == "running");
+	const Frames more = play(shaped, glide + 480);
+	const Frames expected = play(plain, glide + 600);
+	REQUIRE(reshaped.size() == 3);
+	for (std::size_t c = 0; c < 3; ++c) {
+		reshaped[c].insert(reshaped[c].end(), more[c].begin(), more[c].end());
+		INFO(c);
+		CHECK(reshaped[c] == expected[0]);
+	}
+	CHECK(shaped.swaps() == 1);
+	CHECK_FALSE(told(shaped, ear::NodePhase::stopping));
+
+	CHECK(shaped.change({{"channels", 1}, {"freqHz", 3000.0}}) == ear::NodeOutcome::reshape);
+	shaped->completeBarrier();
+	CHECK(play(shaped, 2400)[0] == play(plain, 2400)[0]);
+	CHECK_FALSE(told(shaped, ear::NodePhase::stopping));
+}
+
+TEST_CASE("A start after a stop plays from phase 0, as a new node does, with a value changed while stopped", "[tone]") {
+	Harness h({.format = format});
+	running(h, NodeSettings::object());
+	play(h, 1000);
+	h.live<tone::freqRow>(2000.0); // a glide in flight when it stops
+	play(h, 240);
+	REQUIRE(h.stop().has_value());
+	REQUIRE(h.phase() == "stopped");
+	h.live<tone::freqRow>(500.0);
+	h.live<tone::levelRow>(-12.0);
+	REQUIRE(h.start().has_value());
+	if (h.phase() != "running") h->completeBarrier();
+	REQUIRE(h.phase() == "running");
+
+	Harness fresh({.format = format});
+	REQUIRE_FALSE(fresh.parse({{"freqHz", 500.0}, {"levelDb", -12.0}}));
+	fresh.add();
+	fresh.blockReady();
+	if (fresh.phase() != "running") fresh->completeBarrier();
+	REQUIRE(fresh.phase() == "running");
+	CHECK(play(h, 4800) == play(fresh, 4800));
+}
+
+TEST_CASE("Tone writes every output of 64 channels while both rows glide", "[tone]") {
+	Harness h({.format = format});
+	running(h, {{"channels", 64}});
+	h.live<tone::freqRow>(5000.0);
+	h.live<tone::levelRow>(-3.0);
+	const Frames frames = play(h, 256 * 8, 256);
+	CHECK(h.unwritten() == 0);
+	for (const std::vector<float>& channel : frames) {
+		CHECK(std::ranges::all_of(channel, [](float y) { return std::isfinite(y) && std::abs(y) <= 1.0F; }));
+		CHECK(channel == frames[0]);
+	}
 }
 ```
 
@@ -2210,24 +2613,28 @@ TEST_CASE("Tone stops silent and starts again", "[tone]") {
 In `test/nodes/all_types.hpp`'s `validSettings`:
 
 ```cpp
-{"tone", {{{"frequency", 440}, {"channels", 2}}}},
+{"tone", {{{"freqHz", 440.0}, {"levelDb", -12.0}, {"channels", 2}}}},
 ```
 
-In `test/nodes/settings_refusals_test.cpp`:
+Its name in `test/nodes/node_types_test.cpp`'s list and its declared kinds there, and in
+`test/nodes/settings_refusals_test.cpp` its refusals, in order:
 
 ```cpp
 TEST_CASE("Tone's refusals, in order", "[nodes][settings]") {
-	CHECK(says("tone", "3") == R"(settings: must be an object with optional "frequency" and "channels")");
+	constexpr std::string_view freqText = "freqHz: must be a number of Hz from 10 to 24000";
+	CHECK(says("tone", "3") == R"(settings: must be an object with optional "freqHz", "levelDb" and "channels")");
 	CHECK(says("tone", R"({"gain":1})") == "unknown key gain");
-	CHECK(says("tone", R"({"frequency":0})") == "frequency: must be a whole number of Hz, 1-20000");
-	CHECK(says("tone", R"({"channels":9})") == "channels: must be a whole number of channels, 1-8");
+	CHECK(says("tone", with("freqHz", "9.5")) == freqText);
+	CHECK(says("tone", with("levelDb", "0.1")) == "levelDb: must be a number of dB from -90 to 0");
+	CHECK(says("tone", with("channels", "65")) == "channels: must be a whole number of channels, 1-64");
+	CHECK(says("tone", R"({"channels":0,"freqHz":1})") == freqText); // the first in the table's order
 	CHECK(says("tone", "{}") == accepted);
 }
 ```
 
-Configure now prints `Node types: airplay, card, file, rtp, sendspin, tone, white`, and `ear.conf` takes:
+(an extract: the file's case tries every bound). `ear.conf` takes:
 
 ```conf
-node tone beep { frequency 1000; channels 2; }
+node tone beep { freqHz 1000; levelDb -20; channels 2; }
 route beep:out.1 desk:play.1;
 ```

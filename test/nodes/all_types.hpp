@@ -58,6 +58,7 @@ inline const std::vector<NodeSettings>& validSettings(std::string_view type) {
 	       {"releaseMs", 300.0},
 	       {"link", false},
 	       {"key", true}}}},
+		{"tone", {{{"freqHz", 440.0}, {"levelDb", -12.0}, {"channels", 2}}}},
 		{"airplay", {{{"name", "Kitchen"}, {"airplay2", true}}}},
 		{"file", {{{"path", "a.wav"}}}},
 		{"card", {{{"card", "Pro24"}, {"playback", 2}, {"capture", 2}}}},

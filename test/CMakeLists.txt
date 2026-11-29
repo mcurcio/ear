@@ -103,20 +103,12 @@ set_tests_properties(ear_help_lists_config PROPERTIES
 add_test(NAME ear_carried_patch_check COMMAND "${CMAKE_COMMAND}"
 	"-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/carried_patch_test" -P "${CMAKE_CURRENT_SOURCE_DIR}/carried_patch_test.cmake")
 
-# The worked example of docs/writing-a-node-type.md, the `tone` type, taken from the page and compiled (syntax only)
-# against today's headers, so the page cannot drift from them: the type, with the folder's name its table must carry,
-# and its tests (with the raw sleeps poisoned, as every test program). It is never a node type of this build: nothing
-# under src/nodes/ is made.
-set(doc_tone "${CMAKE_CURRENT_BINARY_DIR}/doc_example/tone")
+# The worked example of docs/writing-a-node-type.md is the `tone` type's own files: each fenced block of the page equal to
+# its file under src/nodes/tone, and every file there shown, so the page cannot drift from the type the build makes and
+# tests.
 add_test(NAME ear_doc_example_extract COMMAND "${CMAKE_COMMAND}"
-	"-DDOC=${PROJECT_SOURCE_DIR}/docs/writing-a-node-type.md" "-DOUT=${doc_tone}"
+	"-DDOC=${PROJECT_SOURCE_DIR}/docs/writing-a-node-type.md" "-DSRC=${PROJECT_SOURCE_DIR}/src/nodes/tone"
 	-P "${CMAKE_CURRENT_SOURCE_DIR}/doc_example.cmake")
-set_tests_properties(ear_doc_example_extract PROPERTIES FIXTURES_SETUP doc_example)
-ear_compile_check(ear_doc_example_type "${doc_tone}/tone.cpp" "-I${doc_tone}" "-I${doc_tone}/include"
-	"-DEAR_NODE_TYPE_NAME=\"tone\"")
-ear_compile_check(ear_doc_example_tests "${doc_tone}/tests/tone_test.cpp" "-I${doc_tone}" "-I${doc_tone}/include"
-	"-I${PROJECT_SOURCE_DIR}/vendor/catch/single_include" -include "${EAR_NO_RAW_SLEEPS}")
-set_tests_properties(ear_doc_example_type ear_doc_example_tests PROPERTIES FIXTURES_REQUIRED doc_example)
 
 # ear_ws_client: the tests' WebSocket client (test/support/ws_client.hpp, header-only, on
 # Boost.Beast), for the control port's tests (src/server/tests) and the system tests.

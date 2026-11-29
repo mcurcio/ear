@@ -564,6 +564,32 @@ TEST_CASE("Gate's refusals, in order", "[nodes][settings]") {
 	CHECK(says("gate", R"({"key":1,"zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Tone's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view freqText = "freqHz: must be a number of Hz from 10 to 24000";
+	constexpr std::string_view levelText = "levelDb: must be a number of dB from -90 to 0";
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"})
+		CHECK(says("tone", bad) == R"(settings: must be an object with optional "freqHz", "levelDb" and "channels")");
+	CHECK(says("tone", "{}") == accepted);
+	CHECK(says("tone", with("freqHz", "9.5")) == freqText);
+	CHECK(says("tone", with("freqHz", "24000.5")) == freqText);
+	CHECK(says("tone", with("freqHz", R"("440")")) == freqText);
+	CHECK(says("tone", with("freqHz", "10")) == accepted);
+	CHECK(says("tone", with("freqHz", "24000")) == accepted);
+	CHECK(says("tone", with("levelDb", "-90.5")) == levelText);
+	CHECK(says("tone", with("levelDb", "0.1")) == levelText);
+	CHECK(says("tone", with("levelDb", "true")) == levelText);
+	CHECK(says("tone", with("levelDb", "-90")) == accepted);
+	CHECK(says("tone", with("levelDb", "0")) == accepted);
+	CHECK(says("tone", with("channels", "0")) == channelsText);
+	CHECK(says("tone", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("tone", with("channels", bad)) == channelsText);
+	CHECK(says("tone", with("freqHz.1", "440")) == "unknown key freqHz.1");
+	// Several problems: the first in order is told.
+	CHECK(says("tone", R"({"channels":0,"freqHz":1})") == freqText);
+	CHECK(says("tone", R"({"levelDb":1,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
@@ -571,7 +597,7 @@ TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][se
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
 	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover",
-	                                    "delay", "limiter", "compressor", "gate"}) {
+	                                    "delay", "limiter", "compressor", "gate", "tone"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }

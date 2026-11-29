@@ -1,10 +1,11 @@
 # Processing nodes: level, dynamics, tone and speaker management
 
-Status: designed against what slices 3d, 5 and 6 built; not built but for `gain`, `mix`, `select`, `eq`, `crossover`,
-`delay`, `limiter`, `compressor` and `gate` ([node-types.md](../node-types.md#gain), [#mix](../node-types.md#mix),
+Status: designed against what slices 3d, 5 and 6 built; every type is built (`gain`, `mix`, `select`, `eq`,
+`crossover`, `delay`, `limiter`, `compressor`, `gate` and `tone`: [node-types.md](../node-types.md#gain), [#mix](../node-types.md#mix),
 [#select](../node-types.md#select), [#eq](../node-types.md#eq), [#crossover](../node-types.md#crossover),
 [#delay](../node-types.md#delay), [#limiter](../node-types.md#limiter), [#compressor](../node-types.md#compressor),
-[#gate](../node-types.md#gate)),
+[#gate](../node-types.md#gate), [#tone](../node-types.md#tone)), with `tone` the worked example
+([writing-a-node-type.md](../writing-a-node-type.md#worked-example-tone)), as are
 `ear_dsp`'s first blocks ([architecture.md](../architecture.md#packages)), its filters
 ([writing-a-node-type.md](../writing-a-node-type.md#filters)) and its dynamics blocks
 ([#dynamics](../writing-a-node-type.md#dynamics)), the type meters' framework and wire
@@ -59,12 +60,12 @@ Tiers are ordered by how much a router needs them. Each row's mark is chosen by 
 
 | Need | Mark | Rows here |
 |---|---|---|
-| A level, a frequency, a threshold | `.live(setting::ramp(20))` (decimal) | `tone`'s `freqHz` and `levelDb` (`limiter`'s `ceilingDb`, `compressor`'s `thresholdDb`, `ratio` and `makeupDb` and `gate`'s `thresholdDb` and `rangeDb` are built so: [node-types.md](../node-types.md#limiter), [#compressor](../node-types.md#compressor), [#gate](../node-types.md#gate)) |
+| A level, a frequency, a threshold | `.live(setting::ramp(20))` (decimal) | none left: `tone`'s `freqHz` and `levelDb`, `limiter`'s `ceilingDb`, `compressor`'s `thresholdDb`, `ratio` and `makeupDb` and `gate`'s `thresholdDb` and `rangeDb` are built so ([node-types.md](../node-types.md#tone), [#limiter](../node-types.md#limiter), [#compressor](../node-types.md#compressor), [#gate](../node-types.md#gate)) |
 | A toggle that would click | `.live(setting::ramp(10))` (boolean, a weight from 0 to 1) | none left: `mix`'s `mute.N` is built so ([node-types.md](../node-types.md#mix)) |
 | A time constant, a hysteresis, a link | `.live(setting::step)`: the dynamics types smooth their gain after the gain computer (D20), so a step of what feeds the computer is smoothed like any change of level | none left: `limiter`'s `releaseMs` and crossfaded `link`, `compressor`'s `kneeDb`, times and `link` and `gate`'s `hysteresisDb`, times and `link` are built so ([node-types.md](../node-types.md#limiter), [#compressor](../node-types.md#compressor), [#gate](../node-types.md#gate)) |
 | A choice the code crossfades | `.live(setting::step)` (choice or whole number); the code crossfades to it | none left: `select`'s `input`, `eq`'s `bands` and `type.N` and `crossover`'s `slope` are built ([node-types.md](../node-types.md#select), [#eq](../node-types.md#eq), [#crossover](../node-types.md#crossover)) |
 | A row that changes the declared latency | `.inPlace()`, a change version that swaps in a new code and declares the new latency (rule 3 of the change marks; D11) | none left: `delay`'s `ms.N` and `limiter`'s `lookaheadMs` are built so ([node-types.md](../node-types.md#delay), [#limiter](../node-types.md#limiter)) |
-| A row that changes the ports | `.shapesPorts().inPlace()`, a reshape in place: none of these types has a companion, so it is never a restart ([architecture.md](../architecture.md#reshapes)) | `tone`'s `channels` (every other type's `channels`, and `compressor`'s and `gate`'s `key`, are built so: [node-types.md](../node-types.md#compressor), [#gate](../node-types.md#gate)) |
+| A row that changes the ports | `.shapesPorts().inPlace()`, a reshape in place: none of these types has a companion, so it is never a restart ([architecture.md](../architecture.md#reshapes)) | none left: every type's `channels`, and `compressor`'s and `gate`'s `key`, are built so ([node-types.md](../node-types.md#tone), [#compressor](../node-types.md#compressor), [#gate](../node-types.md#gate)) |
 
 A **restart** (a 5 ms fade out, a gap while it reconfigures and a 5 ms fade in:
 [architecture.md](../architecture.md#restarts-and-changes-of-settings)) is used by no row here.
@@ -80,7 +81,7 @@ A **restart** (a 5 ms fade out, a gap while it reconfigures and a 5 ms fade in:
 | 3 Tone and speakers | `eq` | `in.*` → `out.*` | Parametric EQ, 1 to 8 bands, the same on every channel. Built ([node-types.md](../node-types.md#eq)) |
 | 3 Tone and speakers | `crossover` | `in.*` → `low.*`, `high.*` | A Linkwitz-Riley split for a sub and its satellites. Three-way is two of them chained. Built ([node-types.md](../node-types.md#crossover)) |
 | 3 Tone and speakers | `delay` | `in.*` → `out.*` | Per-channel delay in ms: lines up speakers at different distances, or sound with a screen. Built ([node-types.md](../node-types.md#delay)) |
-| 4 Utility | `tone` | → `out.*` | A sine at a set frequency and level, for checking speakers and levels. It becomes the worked example (D17) |
+| 4 Utility | `tone` | → `out.*` | A sine at a set frequency and level, for checking speakers and levels. Built, and the worked example ([node-types.md](../node-types.md#tone), [writing-a-node-type.md](../writing-a-node-type.md#worked-example-tone)) |
 
 **Not proposed, and why:**
 
@@ -115,7 +116,7 @@ taps, `eq`'s type fade and band weights and `crossover`'s slope weights are buil
 [#limiter](../node-types.md#limiter), [#eq](../node-types.md#eq), [#crossover](../node-types.md#crossover)).
 
 A dB row's taper is `db` when its range reaches from -60 or lower to 0 or higher (`mix`'s levels, every threshold,
-`rangeDb`, `tone`'s `levelDb`), else `linear` (`makeupDb`, and the built `ceilingDb`); a frequency's and a Q's is `log`. The
+`rangeDb`, the built `tone`'s `levelDb`), else `linear` (`makeupDb`, and the built `ceilingDb`); a frequency's and a Q's is `log`. The
 editor draws `db` on every such range, those that end at 0 dB included ([editor.md](../editor.md#faders-and-knobs)).
 
 No type here has a `check` across rows, so none can refuse a retune, and no gesture on one is ever aborted `crossed`.
@@ -171,17 +172,12 @@ Built, with its lines, write positions and tap fades in the instance, `ms.N` in 
 latency `{min, max}` declared at the commit point, a second change waiting for the fade in flight, its reshapes in
 place and a start from rest ([node-types.md](../node-types.md#delay)). Nothing is to be added.
 
-### 4.10 `tone`
+### 4.10 `tone` (built)
 
-| Row | Kind | Default | Change |
-|---|---|---|---|
-| `freqHz` | decimal, 10 to 24000 Hz, log taper | 1000 | live, ramp 20: a glide on the logarithm |
-| `levelDb` | decimal, -90 to 0 dBFS, `minIsSilence`, db taper | -20 | live, ramp 20 |
-| `channels` | whole number, 1 to 64 | 1 | reshape in place |
-
-The same sine on every channel, its phase the instance's, so a reshape or a glide never jumps it. A frequency at or
-above half the graph rate is clamped and flagged as `eq`'s is, where the worked example today fails at configure. It
-replaces the worked example (D17).
+Built, with its phase in the instance, its glides on the logarithm, `levelDb -90` silence, its `clamped` flag where the
+old worked example failed at configure, and its reshapes in place; its files are the worked example
+([node-types.md](../node-types.md#tone), [writing-a-node-type.md](../writing-a-node-type.md#worked-example-tone)).
+Nothing is to be added.
 
 ### 4.11 Type meters (a framework piece, not a type)
 
@@ -274,7 +270,6 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 | What | Proved by |
 |---|---|
 | Type meters: the editor | `levels.test.ts`: a snapshot without a node's reading reads "no reading", its listener told only when its row changed; the bar's fraction over 0 to `max`, its 1.5 s hold, the lamp's on and off, and a kind not known drawn as text, from `rows.json`'s `rows`; `layout.test.ts`: the box's height is `nodeBoxSize`'s plus one row per meter, with a case of more inputs than outputs (three inputs, one output, two meters) whose meter rows start below the last port row |
-| `tone` | Its sine at `freqHz` and `levelDb`, a glide with no phase jump, and the page's worked example equal to its files (D17) |
 | End to end | A system test (step P16) runs a chain from `ear.conf` through the real ear and checks the WAV, and a `levels.subscribe` client sees the limiter's `reduction` above 0 while the noise is over the ceiling |
 
 ## 7. What it changes in the built system
@@ -287,7 +282,8 @@ commit ([control-port.md](../control-port.md#type-schemas)). The wire does not c
 editor draws any type from its schema; it gains one thing nothing in `web/` names a type for, the type meters (D26);
 the `db` taper on ranges that end at 0 dB and the families that share a count row drawn as one table are built
 ([editor.md](../editor.md#faders-and-knobs), [#the-settings-form](../editor.md#the-settings-form)). A type folder registers itself ([writing-a-node-type.md](../writing-a-node-type.md#layout-and-registration)),
-so nothing else names it. The worked example becomes `tone`'s own files (D17).
+so nothing else names it. The worked example is `tone`'s own files, built
+([writing-a-node-type.md](../writing-a-node-type.md#worked-example-tone)).
 
 ## 8. Steps
 
@@ -323,9 +319,8 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 14. **P12, `compressor`**: built ([node-types.md](../node-types.md#compressor)).
 15. **P13, `gate`**: built ([node-types.md](../node-types.md#gate)).
 16. **P14, the editor's family tables**: built ([editor.md](../editor.md#the-settings-form)).
-17. **P15, `tone`** (P2, P5). 4.10 as `src/nodes/tone`, and D17: `writing-a-node-type.md#worked-example-tone` shows its
-    files, and `ear_doc_example_extract` (`test/doc_example.cmake`) checks each fenced block equal to its file rather
-    than compiling a copy; the example's prose about refusing at configure becomes the clamp.
+17. **P15, `tone`**: built ([node-types.md](../node-types.md#tone),
+    [writing-a-node-type.md](../writing-a-node-type.md#worked-example-tone)).
 18. **P16, a chain through the real ear** (P2a, P7, P8, P9, P11). A system test: `white` through `eq`, `crossover`,
     `delay` and `limiter` into a `file` node, retuned by `node.set` and a gesture, `ms.1` changed in place and
     `channels` reshaped while it records, the WAV checked continuous and under the ceiling, the records in order,
@@ -357,7 +352,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D14 | `select`'s `input` is a choice of `none` and the bank names; one above `inputs` plays as `none`, and the `playing` field says what sounds. Built ([node-types.md](../node-types.md#select)) | A choice reads as its bank in `ear.conf` and draws as a select. Refusing it would make lowering `inputs` refuse a file, which a family member above its count never does |
 | D15 | `eq`'s change of `type.N` seeds the new core with the old core's state and crossfades 20 ms; `crossover` runs all three slopes' cascades at all times and crossfades 50 ms between them, accepting a brief dip near the crossover frequency. Both are built ([node-types.md](../node-types.md#eq), [#crossover](../node-types.md#crossover), where the dip's bounds are measured) | A TPT band's responses share one core's state, so the seed is a warm start. Cascades of different orders share none: one started from rest would add a start-up transient (a period at 80 Hz is 12.5 ms), and running all three costs at most 8 sections per output per channel. Their phases differ near fc (up to 180°), so the mid-fade dip there is inherent to any crossfade; slope changes are rare, and a restart would be a gap of everything |
 | D16 | Revised 2026-11-29 (M4): `limiter`'s, `compressor`'s and `gate`'s gain reduction and `gate`'s open light are in this set, as type meters on the levels channel (4.11), never status fields. (It said first: none in v1, since a status field cannot carry them) | A value that moves every block would, as status, write a record each time it changes on standard output and to every client, and trip `ear.status-flapping` (10 changes in 10 s by default): status is for facts, not meters. The levels channel is already a meter's: a latest value per window, 30 a second, never queued, never on standard output |
-| D17 | `tone` replaces the worked example: `writing-a-node-type.md`'s example becomes `src/nodes/tone`'s files, and the doc check holds each fenced block equal to its file instead of compiling an extract | Two types named `tone` cannot share one build, and the example today teaches `.restarts("tone has no change in place yet")`, which M3 retires; the real type teaches live rows, a reshape's change version and D12 |
+| D17 | `tone` replaces the worked example: `writing-a-node-type.md`'s example becomes `src/nodes/tone`'s files, and the doc check holds each fenced block equal to its file instead of compiling an extract | Two types named `tone` cannot share one build, and the example today teaches `.restarts("tone has no change in place yet")`, which M3 retires; the real type teaches live rows, a reshape's change version and D12. Built ([writing-a-node-type.md](../writing-a-node-type.md#worked-example-tone)) |
 | D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | Built ([editor.md](../editor.md#faders-and-knobs)) |
 | D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert). Built ([editor.md](../editor.md#the-settings-form)) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
 | D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold. The follower and the sliding minimum are built ([writing-a-node-type.md](../writing-a-node-type.md#dynamics)), and `compressor` and `gate` are built so ([node-types.md](../node-types.md#compressor), [#gate](../node-types.md#gate)) | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |

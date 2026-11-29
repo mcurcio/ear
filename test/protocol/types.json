@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:f98b611ddef6b672\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:b439737a1dff1a53\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,7 +40,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:f98b611ddef6b672",
+        "typeSchemaHash": "fnv1a64:b439737a1dff1a53",
         "types": [
           "airplay",
           "card",
@@ -56,6 +56,7 @@
           "rtp",
           "select",
           "sendspin",
+          "tone",
           "white"
         ]
       }
@@ -64,7 +65,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:f98b611ddef6b672",
+        "hash": "fnv1a64:b439737a1dff1a53",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -1548,6 +1549,78 @@
                 "min": 0,
                 "name": "sendingRate",
                 "unit": "Hz"
+              }
+            ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [],
+            "meters": [],
+            "name": "tone",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 1000,
+                "help": "the sine's frequency, a change gliding over 20 ms; at or above half the graph rate it plays just below it",
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24000,
+                "min": 10,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -20,
+                "help": "the sine's peak in dB of full scale; -90 is silence",
+                "key": "levelDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "inPlace",
+                "default": 1,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
               }
             ]
           },
@@ -1571,7 +1644,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:f98b611ddef6b672",
+        "hash": "fnv1a64:b439737a1dff1a53",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -3055,6 +3128,78 @@
                 "min": 0,
                 "name": "sendingRate",
                 "unit": "Hz"
+              }
+            ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [],
+            "meters": [],
+            "name": "tone",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 1000,
+                "help": "the sine's frequency, a change gliding over 20 ms; at or above half the graph rate it plays just below it",
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24000,
+                "min": 10,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -20,
+                "help": "the sine's peak in dB of full scale; -90 is silence",
+                "key": "levelDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "inPlace",
+                "default": 1,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
               }
             ]
           },
@@ -3079,7 +3224,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:f98b611ddef6b672",
+        "hash": "fnv1a64:b439737a1dff1a53",
         "notModified": true
       }
     },
@@ -3124,7 +3269,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:f98b611ddef6b672",
+    "typeSchemaHash": "fnv1a64:b439737a1dff1a53",
     "types": [
       "airplay",
       "card",
@@ -3140,6 +3285,7 @@
       "rtp",
       "select",
       "sendspin",
+      "tone",
       "white"
     ]
   }

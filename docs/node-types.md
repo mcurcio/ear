@@ -1,6 +1,6 @@
 # Node types
 
-ear has fifteen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has sixteen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -12,6 +12,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 | Type | Inputs | Outputs | Inside banks (no route can name them) |
 |---|---|---|---|
 | `white` | none | `noise.mono` | none |
+| `tone` | none | `out.1`..`out.N` | none |
 | `gain` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `mix` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
 | `select` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
@@ -45,6 +46,52 @@ block is ready.
 ```conf
 node white noise;
 ```
+
+## `tone`
+
+The same sine on every output, for checking speakers and levels: `out.1` to `out.N` each play it at `freqHz` and
+`levelDb`, from one phase, so every channel is the same sample. Its frequency and level are live; its channel count
+reshapes it in place. Its files are [writing-a-node-type.md](writing-a-node-type.md#worked-example-tone)'s worked
+example.
+
+```conf
+node tone beep { freqHz 1000; levelDb -20; channels 2; }
+route beep:out.1 desk:play.1;
+route beep:out.2 desk:play.2;
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `freqHz` | decimal | 10 to 24000 Hz | 1000 | live, ramped over 20 ms on its logarithm | `freqHz: must be a number of Hz from 10 to 24000` |
+| `levelDb` | decimal | -90 to 0 dB of full scale, the sine's peak; -90 is silence | -20 | live, ramped over 20 ms | `levelDb: must be a number of dB from -90 to 0` |
+| `channels` | whole number | 1 to 64 | 1 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+
+| Status field | Writer | Values | Shown |
+|---|---|---|---|
+| `clamped` | the code | `true` while the frequency is at or above half the graph rate | in the node's panel |
+
+- **The sine.** Frame n plays `level × sin(2π × phase)`, then the phase moves on by that frame's frequency over the
+  graph rate, in cycles kept from 0 to 1 in double precision; the level is `10^(levelDb/20)`, and `levelDb -90` is
+  exact zeros (its row's `minIsSilence`). A start begins at phase 0, and the start's 5 ms fade-in is the framework's
+  ([architecture.md](architecture.md#fades)).
+- **Glides.** A change of `freqHz` or `levelDb` is a [retune](architecture.md#retunes): no hook, no restart, no `node`
+  record. The frequency ramps over 20 ms on its logarithm, so a glide moves by equal musical steps (halfway through
+  1 kHz to 4 kHz it plays 2 kHz), and the level over 20 ms in dB ([writing-a-node-type.md](writing-a-node-type.md#live-rows)).
+  The phase only ever moves on by a frame's frequency, so a glide never jumps it: no step from one frame to the next
+  is larger than the fastest sine's own and the level's.
+- **Clamping.** A frequency at or above half the graph rate (above 0.499 of it, `ear_dsp`'s `maxCycles`; at 48 kHz
+  only the top of the range, above 23952 Hz) plays at 0.499 cycles a frame, just below it, where it is still a sine
+  at its level, and the status flag `clamped` says so, as [`eq`](#eq)'s does: worked out each block from the row's
+  target, so it changes only when a value set crosses the bound, never during a glide. No rate is refused: the
+  setting is kept, and plays as it can.
+- **Channels in place.** A change of `channels` is a [reshape in place](architecture.md#reshapes), never a stop. The
+  phase is the instance's ([writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)), so the
+  sine plays on sample for sample across the swap, a glide in flight included, and a channel added plays it in step
+  with the others from its first frame.
+- **A start begins from rest.** A start after a stop plays as a new node does, at phase 0 with the values it reads
+  then, nothing left from before the stop.
+- It has no input, so it declares no latency path. It acquires nothing, so it runs as soon as its block is ready. It
+  has no restart row.
 
 ## `gain`
 
