@@ -1,23 +1,37 @@
 // The inspector's Node subject (docs/editor.md#the-inspector), under the heading the shell draws (the node's name and
 // type): its state pill as the box draws it and its line (health.ts, docs/editor.md#a-nodes-health), the lifecycle bar
-// (Start, Stop, Restart, Disable and Enable when ear has the lifecycle feature, each enabled by health.ts), its text in
-// knobly (with the node-text feature, docs/editor.md#the-node-panels-text; else its settings as JSON), its ports with
-// a "Connect to" choice each (PortConnect), its counters,
-// its companions in words and Delete. Every change is a request to ear; the canvas changes only when ear announces it.
-// A lifecycle button is busy while its own request is on its way, and a refusal shows under the bar as well as in a
-// toast (docs/editor.md#where-a-refusal-lands).
-import { Button, Field } from "@mcurcio/patchbay/primitives";
+// (Start, Stop, Restart, Disable and Enable when ear has the lifecycle feature, each enabled by health.ts), its type's
+// actions after it (with the actions feature and the type's schema held: ActionBar, docs/editor.md#actions), its
+// settings form (with the types and node.set features and the type's schema held, docs/editor.md#the-settings-form) or,
+// by the Form/Text choice, its text in knobly (with the node-text feature, docs/editor.md#the-node-panels-text; else
+// its settings as JSON), its status, its ports with a "Connect to" choice each (PortConnect), its counters, its
+// companions in words, its diagnostics and activity (docs/editor.md#status-events-and-diagnostics) and Delete. Every
+// change is a request to ear; the canvas changes only when ear announces it. A lifecycle button is busy while its own
+// request is on its way, and a refusal shows under the bar as well as in a toast (docs/editor.md#where-a-refusal-lands).
+import { Button, Field, RadioGroup } from "@mcurcio/patchbay/primitives";
 import { useEffect, useState } from "react";
 import { describeHealth, type ActionAvailability, type HealthView } from "../health";
 import { refusalParts, type RefusalParts } from "../notices";
-import { lifecycleFeature, nodeTextFeature, type Graph, type GraphNode } from "../protocol";
+import {
+  actionsFeature,
+  dryRunFeature,
+  lifecycleFeature,
+  nodeSetFeature,
+  nodeTextFeature,
+  type Graph,
+  type GraphNode,
+  type TypeSchema,
+} from "../protocol";
 import { lifecycleAsked, lifecycleLabels, type LifecycleMethod } from "../requests";
 import { parseSettings } from "../settings";
+import { ActionBar } from "./ActionBar";
 import { CompanionList } from "./CompanionStrip";
+import { NodeActivity, NodeDiagnostics, NodeStatus } from "./NodeActivity";
 import { CounterTable } from "./Counters";
 import { useCompanionBadges, useEditor, useGraphFile, useNodeCounters, useRequests } from "./hooks";
 import { NodeTextBox } from "./NodeTextBox";
 import { PortConnect } from "./PortConnect";
+import { SettingsForm } from "./SettingsForm";
 import { StatePill } from "./StatePill";
 
 /** The lifecycle bar's buttons, in order, each enabled by its action in health.ts. */
@@ -53,11 +67,14 @@ export function NodePanel({
   graph,
   node,
   features,
+  schema,
   onRemove,
 }: {
   graph: Graph;
   node: GraphNode;
   features: string[];
+  /** The node's type's schema, when ear has the types feature and the editor holds the set the Graph names. */
+  schema?: TypeSchema;
   onRemove: (name: string) => void;
 }) {
   const editor = useEditor();
@@ -71,6 +88,9 @@ export function NodePanel({
   const file = useGraphFile();
   // A person edits knobly; JSON is the machine API: the JSON box is only for an ear without node-text.
   const knobly = features.includes(nodeTextFeature) && file !== null;
+  // The form needs node.set; the toggle shows the node's text instead (docs/editor.md#the-settings-form).
+  const formable = schema !== undefined && features.includes(nodeSetFeature);
+  const [asText, setAsText] = useState(false);
   const shown = JSON.stringify(node.settings, null, 2);
   const [settings, setSettings] = useState(shown);
   // A new node selected, or its settings changed on the server: show what the server has.
@@ -116,9 +136,26 @@ export function NodePanel({
           {refusal.parts.detail !== "" && ` ${refusal.parts.detail}`}
         </p>
       )}
-      {/* Slice 5's settings form and status list go here, under the lifecycle bar and its refusal line
-          (docs/editor.md#the-inspector). */}
-      {knobly ? (
+      {features.includes(actionsFeature) && schema?.actions !== undefined && (
+        <ActionBar node={node} actions={schema.actions} />
+      )}
+      {formable && (
+        <RadioGroup
+          className="settings-toggle"
+          legend="Settings as"
+          legendHidden
+          layout="inline"
+          options={[
+            { value: "form", label: "Form" },
+            { value: "text", label: knobly ? "Text" : "JSON" },
+          ]}
+          value={asText ? "text" : "form"}
+          onChange={(value) => setAsText(value === "text")}
+        />
+      )}
+      {formable && !asText && schema !== undefined ? (
+        <SettingsForm key={node.name} node={node} schema={schema} dryRun={features.includes(dryRunFeature)} />
+      ) : knobly ? (
         <NodeTextBox key={node.name} node={node.name} file={file.file} />
       ) : (
         <>
@@ -130,9 +167,12 @@ export function NodePanel({
           </Button>
         </>
       )}
+      <NodeStatus node={node} schema={schema} />
       <PortConnect graph={graph} node={node} />
       <CounterTable heading="Counters since it was added" rows={counters.rows} />
       <CompanionList badges={companions} />
+      <NodeDiagnostics node={node} />
+      <NodeActivity node={node.name} />
       <Button tone="danger" className="inspector-delete" onClick={() => onRemove(node.name)}>
         Delete node
       </Button>

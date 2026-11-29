@@ -9,6 +9,7 @@ import { subjectTitle, type InspectorSubject, type Selection } from "../selectio
 import { wireEnds } from "../wires";
 import { AddNodePanel } from "./AddNodePanel";
 import { EngineFactsSection } from "./EngineFacts";
+import { useEditor, useTypeSchemas } from "./hooks";
 import { NodePanel } from "./NodePanel";
 import { RoutePanel } from "./RoutePanel";
 
@@ -31,6 +32,8 @@ function Subject({
   onSelect: (selection: Selection) => void;
   onRemove: (nodes: readonly string[], routes: readonly RouteEnds[]) => void;
 }) {
+  const { types } = useEditor();
+  useTypeSchemas(); // a new set of schemas draws the form
   switch (subject.kind) {
     case "graph":
       return (
@@ -51,6 +54,7 @@ function Subject({
           graph={graph}
           node={subject.node}
           features={graph.features ?? []}
+          schema={types.schemaOf(graph, subject.node.type)}
           onRemove={(name) => onRemove([name], [])}
         />
       );

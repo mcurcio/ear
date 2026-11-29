@@ -1,21 +1,24 @@
 // A node box (docs/editor.md#the-node-box): patchbay's NodeBox, its stripe and its state pill in the state's tone
 // (health.ts's stateTone), with the counters' mark after the pill while a loss counter of its own rose in the last
 // minute (counters.ts, docs/editor.md#counters); its name with its type under it, as sent; the line that says why it is
-// silent or what it waits for (health.ts, docs/editor.md#a-nodes-health); then its ports stacked (layout.ts's
+// silent or what it waits for (health.ts, docs/editor.md#a-nodes-health), its box status fields after it (activity.ts,
+// docs/editor.md#status-events-and-diagnostics); then its ports stacked (layout.ts's
 // nodePorts), the inputs' rows with their handles on the left and then the outputs' on the right, each a PortRow with its handle (connect.ts's handle id) and its level meter in the
-// trailing slot, in every phase; and in the footer the strip of its companions' badges (companions.ts,
-// docs/editor.md#companions), outside every handle. While a wire is drawn each PortRow takes its hint from the canvas's
+// trailing slot, in every phase; and in the footer its callouts' badges (a pairing code), its active diagnostics'
+// badges and the strip of its companions' badges (companions.ts, docs/editor.md#companions), outside every handle. While a wire is drawn each PortRow takes its hint from the canvas's
 // ConnectHints (patchbay's useConnectHints over connect.ts's connectRule, the drop rule itself).
 import { NodeBox, type PortSpec } from "@mcurcio/patchbay/graph";
+import { Badge, WarnMark } from "@mcurcio/patchbay/primitives";
 import type { Node, NodeProps } from "@xyflow/react";
 import { useEffect, useState } from "react";
+import { boxLine, boxStatus, diagnosticBadges, type BoxStatus, type DiagnosticBadge } from "../activity";
 import { handleId, type Direction } from "../connect";
 import { describeHealth, startingLineDelayMs, stateTone } from "../health";
 import { nodePorts } from "../layout";
 import type { GraphNode } from "../protocol";
 import { CompanionStrip } from "./CompanionStrip";
 import { NodeCounterMark } from "./Counters";
-import { useCompanionBadges, useNodeCounters } from "./hooks";
+import { useCompanionBadges, useNodeCounters, useNodeSchema } from "./hooks";
 import { PortMeter } from "./Meter";
 import { StatePill } from "./StatePill";
 
@@ -51,10 +54,48 @@ function ports(node: GraphNode, direction: Direction): PortSpec[] {
   });
 }
 
+/** A badge per callout field while it is not at its initial value (a pairing code), first in the footer; polite, so a
+ * reader hears it change. */
+function Callouts({ callouts }: { callouts: BoxStatus["callouts"] }) {
+  if (callouts.length === 0) return null;
+  return (
+    <div className="box-callouts" role="status">
+      {callouts.map((callout) => (
+        <Badge key={callout.name} tone="accent" variant="filled" title={`${callout.name}: ${callout.text}`}>
+          <span className="box-callout-name">{callout.name}</span> {callout.text}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+/** A warn badge per active diagnostic, its words from its code and subject; the mark is hidden, the list labelled. */
+function DiagnosticBadges({ badges }: { badges: DiagnosticBadge[] }) {
+  if (badges.length === 0) return null;
+  return (
+    <ul className="box-diagnostics" aria-label="diagnostics">
+      {badges.map((badge) => (
+        <li key={badge.key}>
+          <Badge tone="warn" title={badge.title}>
+            <span aria-hidden="true">
+              <WarnMark label="" />
+            </span>{" "}
+            {badge.label}
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
   const health = describeHealth(node, usePhaseSeen(node.phase, node.since));
   const companions = useCompanionBadges(node);
   const { mark } = useNodeCounters(node);
+  const status = boxStatus(node, useNodeSchema(node));
+  const badges = diagnosticBadges(node);
+  const line = boxLine(health.line, status.line);
+  const footer = status.callouts.length > 0 || badges.length > 0 || companions.length > 0;
   // A change of ports redraws the same box (docs/editor.md#the-node-box): NodeBox has React Flow measure its handles
   // again, so a surviving port's wires stay on it and a new port's handle takes wires.
   return (
@@ -70,11 +111,19 @@ export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
           <NodeCounterMark mark={mark} />
         </>
       }
-      line={health.line === "" ? undefined : health.line}
+      line={line === "" ? undefined : line}
       inputs={ports(node, "in")}
       outputs={ports(node, "out")}
       ports={nodePorts}
-      footer={companions.length === 0 ? undefined : <CompanionStrip badges={companions} />}
+      footer={
+        footer ? (
+          <>
+            <Callouts callouts={status.callouts} />
+            <DiagnosticBadges badges={badges} />
+            <CompanionStrip badges={companions} />
+          </>
+        ) : undefined
+      }
       selected={selected}
     />
   );

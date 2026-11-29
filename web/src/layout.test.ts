@@ -43,6 +43,15 @@ describe("a box's size", () => {
     expect(nodeSize(node(1, 0, { companions: [companion] })).height).toBe(
       NODE_HEADER + 2 * NODE_PAD + NODE_ROW + NODE_FOOTER,
     );
+    const flapping = { code: "ear.status-flapping", subject: "connection", active: true } as NonNullable<
+      GraphNode["diagnostics"]
+    >[number];
+    expect(nodeSize(node(1, 0, { diagnostics: [flapping] })).height).toBe(
+      NODE_HEADER + 2 * NODE_PAD + NODE_ROW + NODE_FOOTER,
+    );
+    expect(nodeSize(node(1, 0, { diagnostics: [{ ...flapping, active: false }] })).height).toBe(
+      NODE_HEADER + 2 * NODE_PAD + NODE_ROW,
+    );
   });
 });
 

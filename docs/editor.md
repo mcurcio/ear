@@ -102,8 +102,8 @@ model; nothing of ear's look was kept for its own sake.
 | patchbay's (drawn from props) | ear's |
 |---|---|
 | Colours, radii, shadows, durations, faces and type sizes ([below](#tokens-and-themes)) | The words: `shell.ts`, `drawer.ts`, `pane.ts`, `notices.ts`'s refusal wording, `health.ts`'s, `meters.ts`'s tooltip |
-| The shell's layout, sheets, splitters and bounds; buttons, pills, badges, facts, fields, banners, status words, the palette, the shortcut sheet, the toasts, the code editor and its diagnostics' list | The rules: `health.ts`, `companions.ts`, `counters.ts`, `marks.ts`, `selection.ts`, `requests.ts`, `wires.ts` (as the adapter onto Wire's props), `connect.ts`'s `connectRule` |
-| The node box, port rows, wires, ghost wires, connect hints and the connect status line, meters, the canvas tools, the empty canvas's hint, `useAddAt`, `useFollowFit` | The protocol, the session and its stores: `protocol.ts`, `rpc.ts`, `editor.ts`, `graph.ts`, `graphFile.ts`, `levels.ts` |
+| The shell's layout, sheets, splitters and bounds; buttons, pills, badges, facts, fields, banners, status words, the palette, the shortcut sheet, the toasts, the code editor and its diagnostics' list | The rules: `health.ts`, `companions.ts`, `counters.ts`, `marks.ts`, `selection.ts`, `requests.ts`, `wires.ts` (as the adapter onto Wire's props), `connect.ts`'s `connectRule`, `activity.ts`, `form.ts`, `actions.ts` |
+| The node box, port rows, wires, ghost wires, connect hints and the connect status line, meters, the canvas tools, the empty canvas's hint, `useAddAt`, `useFollowFit` | The protocol, the session and its stores: `protocol.ts`, `rpc.ts`, `editor.ts`, `graph.ts`, `graphFile.ts`, `levels.ts`, `types.ts` |
 | Kept values and the theme (`usePersistentState`, `useTheme`), key labels and matching (`useShortcuts`), palette ranking, the toast queue's mechanics, knobly highlighting | Storage keys and checks (`prefs.ts`), the command catalogue (`palette.ts`), the key bindings (`keys.ts`), first placement (`layout.ts`, dagre), the subject the inspector shows, Escape's order among ear's own surfaces |
 
 - **ear's own `<ReactFlow>`.** There is no canvas wrapper: `Canvas.tsx` renders React Flow's `<ReactFlow>` and adds
@@ -115,8 +115,10 @@ model; nothing of ear's look was kept for its own sake.
 - **The pin.** `web/package.json` pins `@mcurcio/patchbay` exactly, and every bump is its own `build(deps)` change
   (a patch release of ear). Its links here name the release pinned.
 - **What ear still draws itself,** each because patchbay has no matching concept: the counters' tables
-  (`Counters.tsx`, a plain table), the lifecycle bar's segmented row (patchbay's Buttons in ear's row), the route panel's `node:port` buttons, the JSON settings textareas for an ear without `node-text` (a schema
-  form waits for slice 5's type schema; the owner deferred patchbay's), the inspector's several-selected list, the
+  (`Counters.tsx`, a plain table), the lifecycle bar's segmented row (patchbay's Buttons in ear's row), the route panel's `node:port` buttons, the JSON settings textareas for an ear without `node-text`, the
+  settings form's and an action's argument form's layout from the type schema (each row patchbay's `Field` around its
+  `Select`, `TextInput` or `Checkbox`; the owner deferred a schema form of patchbay's), the node panel's diagnostics
+  and activity lists, the inspector's several-selected list, the
   companions' list in the node panel, the minimap's state colours and the wordmark. `editor.css` gives these plain
   controls ear's base rules, which pass by every `pb-` element.
 - **Tests.** Component behaviour is tested in patchbay (jsdom and Storybook); ear keeps logic tests, plus the tests
@@ -228,8 +230,11 @@ subject, chosen by the selection (`selection.ts`, `selection.test.ts`):
 - nothing selected: **Graph**: the engine facts in full (patchbay's `KeyValue`, a wrong or newer fact in the err
   or warn tone), the graph's counters and the add-node form;
 - one node: **Node**: its name and type, its state pill as the box draws it, its line, the
-  lifecycle bar (one segmented row; a refusal shown under it as well as in a toast), its knobly box (or JSON settings), its ports
-  with a "Connect to" choice each ([below](#connecting-from-the-keyboard)), its counters, its companions and Delete;
+  lifecycle bar (one segmented row; a refusal shown under it as well as in a toast), its type's
+  actions ([below](#actions)), its settings form ([below](#the-settings-form)) or, by the Form/Text
+  choice, its knobly box (or JSON settings), its status, its ports with a "Connect to" choice each
+  ([below](#connecting-from-the-keyboard)), its counters, its companions, its diagnostics and activity
+  ([below](#status-events-and-diagnostics)) and Delete;
 - one route: **Route**: from and to as `node:port` buttons that select that node, its status in
   words, its level meter (a `KeyValue` too) and Remove;
 - several: a count ("3 nodes, 2 routes") and Delete for them all.
@@ -237,9 +242,8 @@ subject, chosen by the selection (`selection.ts`, `selection.test.ts`):
 A name or route the graph does not hold is ignored, so the inspector shows only what ear announced.
 Delete asks `node.remove` for each node and `route.remove` only for routes between kept nodes, as
 the delete key does. The add-node form lives only in the Graph subject, so selecting something
-drops a half-typed statement; a new template is written when it shows again. Slice 5's settings
-form and status list are designed to land in the Node subject, under the lifecycle bar and its refusal line
-([control-plane.md](design/control-plane.md#8-the-editor)).
+drops a half-typed statement; a new template is written when it shows again. The Node subject's status list,
+diagnostics and activity follow its settings ([status, events and diagnostics](#status-events-and-diagnostics)).
 
 #### Connecting from the keyboard
 
@@ -393,9 +397,8 @@ owner chose patchbay's toast model (2026-11-26); ear keeps the words, the key an
 
 A change in place that could not finish raises a warning toast of its own, about its node, from the `node.state` that
 begins its fallback (`fpp could not apply port in place, so it restarted: fell-back deadline 10s passed`): the node
-restarts with the new settings, which `ear.conf` holds, so the panel keeps the new value. Slice 5's node events are
-designed to feed this queue
-([control-plane.md](design/control-plane.md#84-status-events-diagnostics-and-actions)).
+restarts with the new settings, which `ear.conf` holds, so the panel keeps the new value. A node's `warn` and `error`
+events feed this queue too ([status, events and diagnostics](#status-events-and-diagnostics)).
 
 ### Where a refusal lands
 
@@ -547,6 +550,52 @@ only that statement. The rules:
   edits it; while `ear.conf` has errors there are no `nodeTexts` and the box says to fix them in
   the pane. Neither offers Save. The text keeps its full contrast: it is never dimmed.
 
+## The settings form
+
+With the `types` and `node.set` features the inspector's Node subject draws the node's settings
+as a form made from its type's schema (`types.get`, [control-port.md](control-port.md#type-schemas)):
+`web/src/form.ts` is its logic (`form.test.ts`, against a fake client and the fixtures),
+`components/SettingsForm.tsx` draws it, each row patchbay's `Field` (its label, its hint and its error) around
+patchbay's `Select`, `TextInput` (in the code face) or `Checkbox`, and nothing in `web/` names a node type. A Form/Text
+choice above it (patchbay's `RadioGroup`, inline, its legend "Settings as" for screen readers only) shows the node's
+knobly box instead ([above](#the-node-panels-text); JSON for an ear
+without `node-text`), for what the form cannot say. *Why:* the owner chose knobly as the person's raw
+text over JSON, so the toggle's other side is the node's own statement.
+
+- **Schemas once per hash.** `web/src/types.ts` (`types.test.ts`) holds the set the Graph's
+  `typeSchemaHash` names, fetched with the held hash as `ifNoneMatch`, and kept per ear
+  ([above](#what-the-browser-keeps)). Until it holds that set the panel shows the text box.
+- **One field per row**, in the table's order: a select for a text with `values` (an optional one
+  starts with its absent choice), a text field (checked against `pattern` and `maxLength` as typed),
+  a number field with the range for a whole number (a rate in Hz), a checkbox for a flag, and a JSON
+  field for a kind the editor does not know. An empty field's placeholder says what absent means: the
+  default (`default 0 channels`), where it comes from (`the graph's frequency`, `the node's name`), or
+  `absent`; a row's `help` and its unit are beside it, and a row that is `onlyWithout` a given key
+  (a draft included) is disabled, saying so.
+- **Hints from the schema alone**, beside each field: "applies in place" for `change: inPlace`,
+  "restarts the node" for `restart`, "changes the ports" for `shapes`; a `change` it does not know says
+  nothing. A drafted key that a node changing in place is applying (`keys`) or will take next (`next`)
+  also says "applies after this change".
+- **Drafts.** A field keeps what the person typed until Apply is answered or Discard; typing the
+  node's value back drops its draft. When ear's value changes under a draft (another editor, a hand
+  edit), the field says "changed on ear" with "Take ear's value"; a change elsewhere leaves it
+  alone. The fields without a draft follow ear.
+- **Apply asks first** (feature `dryRun`). Apply (patchbay's primary `Button`, busy with "Checking…" or
+  "Applying…" while its request is on its way) sends the drafted keys as one `node.set` merge
+  patch (an emptied optional field removes its key) with `dryRun: true`. `reconfigure`, `unchanged`
+  and `stored` are then sent at once, since nothing stops; `restart`, `reshape`, an answer naming
+  routes, or an outcome the editor does not know show what will happen first, on a warning `Banner` (which
+  announces itself) ("Restarts desk: its audio stops for a moment.", "Restarts desk and removes 1 route:
+  kitchen:from.left → desk:play.2", "Changes fpp's ports.") with Apply and Cancel as its actions. The confirmed send carries `dropRoutes: true` exactly
+  when the dry run named routes, so the routes and the change are one save of `ear.conf` or neither; if
+  it is refused `ports-in-use` anyway (another edit landed between), the question is asked again with
+  the refusal's routes. Without `dryRun` Apply sends at once. *Why:* the owner, asked what happens to a
+  change that removes wired ports: the editor lists the wires that would go before applying, and Apply
+  removes them and changes the setting in one step, or neither.
+- **Refusals in place.** A value outside the hints is refused before sending, under its field. ear's
+  refusal is shown under the field its `data.key` names, in `data.detail`'s words, or at the form's
+  top when it names none; it raises no toast (a lost answer still does).
+
 ## Highlighting
 
 The pane, the node panel's box and the add-node form are patchbay's `CodeEditor` with `language="knobly"`
@@ -686,7 +735,7 @@ default; a value is written only when the person changes it. `main.tsx` makes on
 
 - **Per ear**, keyed by the page's `location.host` (`ear-editor/1/<host>/…`): node places, the inspector's width
   (clamped to AppShell's bounds), the drawer's height (as set: AppShell draws it within the window as it is) and
-  whether it is open, and the minimap.
+  whether it is open, the minimap, and the type schemas (below).
 - **Per browser** (`ear-editor/1/theme`): the theme, kept by patchbay's `useTheme` as JSON (as `prefs.ts` kept it
   before, so a choice made then still holds) and applied by `index.html`'s inline script before the first paint, so
   a kept dark choice never flashes light ([Tokens and themes](#tokens-and-themes)).
@@ -696,8 +745,9 @@ default; a value is written only when the person changes it. `main.tsx` makes on
   removed and added back finds it; at most 500 are kept, the most recently seen. They are never sent to ear
   ([above](#its-rules)). *Why:* the owner wanted node places kept across reloads in the browser, per ear, so a
   reload no longer scatters a hand-placed graph and places stay the browser's own.
-
-Slice 5's type-schema cache is designed to use this module too ([control-plane.md](design/control-plane.md#81-stores)).
+- **Type schemas**, per ear (`types`): the last set `types.get` answered and its hash (`types.ts`,
+  [above](#the-settings-form)), read and written by `prefs.ts` with patchbay's `readKept` and `writeKept`, so a reload draws the settings forms before ear answers. A kept set
+  is drawn only while the Graph names its hash; a kept value that fails the check is ignored whole.
 
 ## The node box, wires and meters
 
@@ -720,14 +770,15 @@ may not change).
 - **The name and the type.** The name is the box's title, cut with an ellipsis and whole in its tooltip; the type is
   its subtitle, the type's word as sent, in `--pb-muted`. Nothing in `web/` names a node type, so there are no
   per-type icons or colours.
-- **The line** under the header is `health.ts`'s ([below](#a-nodes-health)), and the box has none while there is
-  nothing to say.
+- **The line** under the header is `health.ts`'s ([below](#a-nodes-health)), then the type's box status fields
+  after it ([below](#status-events-and-diagnostics)), and the box has none while there is nothing to say.
 - **The ports are stacked:** the inputs' rows, their handles on the left edge, then the outputs', theirs on the right,
   each row the box's width with the port's name toward its handle and its meter ([below](#meters)) in PortRow's
   trailing slot. Side by side, a name and a meter (at least 48 px) do not fit in half the box.
 - **Its size is patchbay's.** The box is NodeBox's default width, `NODE_WIDTH` (240 px); `layout.ts`'s `nodeSize` is
   patchbay's `nodeBoxSize` for its ports, its line (as `health.ts` would show it) and its footer (while it has a
-  companion strip), which dagre places by, and quick add places by `NODE_HEADER`, `NODE_PAD` and `NODE_ROW`.
+  companion strip or an active diagnostic; the box fields and callouts need the type's schema and are not counted),
+  which dagre places by, and quick add places by `NODE_HEADER`, `NODE_PAD` and `NODE_ROW`.
   `layout.test.ts` checks both against those exports. A line or strip that comes or goes later changes the box's
   height, not its place.
 - **Handles** are PortRow's: a dot with a larger hit area, both patchbay's sizes (`HANDLE_SIZE`, `HANDLE_HIT`; the hit
@@ -872,6 +923,56 @@ for ready, its drop count on hover; never boxes or handles of their own. The rul
   "played short in the last minute"); the strip is a list labelled "companions".
 - **Not part of editing.** A badge is no handle and no node: clicking it selects its node and
   dragging it moves the box, as any part of the box does; nothing in it sends a request.
+
+## Status, events and diagnostics
+
+`web/src/activity.ts` is the one place that turns a node's status, events and diagnostics
+([control-port.md](control-port.md#status), [#node-diagnostics](control-port.md#node-diagnostics))
+into what the editor draws; `activity.test.ts` replays the `status` and `diagnostics` fixtures
+through it. Nothing in it names a type or a code: where a field shows is its schema's `display`, and
+a diagnostic is drawn by its own words.
+
+- **The box** shows its `box` fields on NodeBox's one line, after the health line ([the node box](#the-node-box)),
+  their values joined by ` · ` ("connected · 48000"; with a health line, "no input routed · connected · 48000",
+  `activity.ts`'s `boxLine`), and a badge per `callout` field while it is not at its initial value (a pairing code),
+  only while the node is `running`, `reconfiguring` or `stopped` and never for a `null`; without the type's schema
+  held, none. A callout is patchbay's filled `Badge` in the accent, its field's name and value, first in NodeBox's
+  footer (before the diagnostics and the companions, since the footer is one row and cuts what does not fit), in a
+  polite live region, so a screen reader hears it change.
+- **A badge per active diagnostic** in the box's footer, after the callouts and before the companions: patchbay's
+  `Badge` in the warn tone with its `WarnMark`, its words from its code and subject ("flapping: connection"; an
+  unknown code by its own name with the `ear.` dropped), its tooltip the diagnostic's sentence, how often, and for
+  flapping its threshold. An observation is never badged. The warning sign is hidden from screen readers; the list is
+  labelled "diagnostics", so flapping is never shown by colour alone.
+- **The node panel** lists every status field in words (a flag yes or no, `null` unknown) in the
+  schema's order (patchbay's `KeyValue`, a field's `help` its key's tooltip), every diagnostic the node was told with
+  its count, and the node's **activity**:
+  its events and diagnostics since this page connected, newest first, at most 100.
+- **Toasts.** A `warn` or `error` event is also a notice in the toast queue ([toasts](#toasts)),
+  `<node> says: <code> <sentence>`, coalesced by node and code as every notice is, and at most one
+  new notice per node per 5 s; the toast queue's own live region announces it.
+
+## Actions
+
+With the feature `actions` and the node's type schema held, the Node subject draws one button per
+type action after the lifecycle bar ([control-port.md](control-port.md#actions)), labelled by its
+name in words (`reset-clip`: "Reset clip"), its tooltip the action's `help`. `web/src/actions.ts`
+holds the rules, `actions.test.ts` tests them; `components/ActionBar.tsx` draws them.
+
+- **Enabled by the phase**, as ear judges it: a trigger only while the code drives (`running`,
+  `reconfiguring`), a call while the node has a configuration that is configured and not tearing
+  down (`configured`, `starting`, `running`, `stopped`, `reconfiguring`); otherwise disabled, its
+  tooltip saying why. ear stays the judge: `not-running` is still shown as a refusal.
+- **A trigger** is sent at once. **A call with arguments** opens a small form under the bar, each
+  argument drawn and checked as the settings form draws a field ([the settings form](#the-settings-form)): a
+  problem disables the send, an empty optional argument is left out, and Cancel closes it.
+- **Its buttons** are patchbay's small `Button`s, wrapping; an argument form's rows are patchbay's `Field`s as the
+  settings form's are (a flag a `Checkbox` with its help and problem under it, as there), and its send and Cancel
+  small Buttons too.
+- **While in flight** its button is busy (patchbay's spinner over its words, presses ignored); its answer can take up
+  to 10 s.
+- **A refusal** shows under the bar as well as in a toast, as a lifecycle refusal does
+  ([where a refusal lands](#where-a-refusal-lands)).
 
 ## Counters
 

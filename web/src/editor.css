@@ -305,6 +305,27 @@
   border-left: 1px solid var(--pb-line);
 }
 
+/* A node's type actions after the lifecycle bar: patchbay's small Buttons that wrap, and a call's small form under them
+   (docs/editor.md#actions). */
+.action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.action-args {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+
+.action-args-buttons {
+  display: flex;
+  gap: 4px;
+}
+
 /* A lifecycle refusal under the bar, beside the button that asked (docs/editor.md#where-a-refusal-lands). */
 .lifecycle-refusal {
   margin: 4px 0 0;
@@ -405,6 +426,56 @@
   font-family: var(--pb-font-code);
 }
 
+/* The inspector's settings form (docs/editor.md#the-settings-form): the Form/Text choice (patchbay's RadioGroup), one
+   patchbay Field per row of the type's schema with its hints and a refusal under it; a drafted field's edge marks it;
+   Apply's question on a warning Banner. */
+.settings-toggle {
+  margin: 8px 0 4px;
+}
+
+.settings-form {
+  margin: 4px 0;
+}
+
+.settings-field {
+  margin-bottom: 8px;
+  padding-left: 6px;
+  border-left: 2px solid transparent;
+}
+
+.settings-field-drafted {
+  border-left-color: var(--pb-warn);
+}
+
+.settings-unit,
+.settings-required {
+  font-size: var(--pb-text-sm);
+  color: var(--pb-muted);
+}
+
+.settings-hint {
+  display: block;
+}
+
+.settings-changed {
+  color: var(--pb-warn);
+}
+
+.settings-problem {
+  margin: 2px 0 0;
+  font-size: var(--pb-text-sm);
+  color: var(--pb-err);
+}
+
+.settings-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.settings-none {
+  color: var(--pb-muted);
+}
+
 /* The inspector's Node subject's knobly box (docs/editor.md#the-node-panels-text): a read-only one (a snippet's node, a
    file with errors) is on CodeEditor's read-only surface at full contrast, its label saying "(read-only)" and the note
    why. */
@@ -453,4 +524,54 @@
   .lifecycle-buttons button {
     height: 40px;
   }
+}
+
+/* A node's status on its box: a callout's name in its badge, and the diagnostics' badges in the footer
+   (docs/editor.md#status-events-and-diagnostics). */
+.box-callouts,
+.box-diagnostics {
+  display: flex;
+  gap: var(--pb-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: none;
+}
+
+.box-callout-name {
+  font-weight: 600;
+}
+
+/* The node panel's status, diagnostics and activity (docs/editor.md#status-events-and-diagnostics). */
+.node-status h3,
+.node-diagnostics h3,
+.node-activity h3 {
+  font-size: var(--pb-text-sm);
+  margin: 6px 0 2px;
+}
+
+.node-diagnostics .active strong {
+  color: var(--pb-warn);
+}
+
+.node-activity ol,
+.node-diagnostics ul {
+  margin: 0;
+  padding-left: 1.25rem;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.node-activity time {
+  font-family: var(--pb-font-code);
+  color: var(--pb-muted);
+}
+
+.activity-warn,
+.activity-active {
+  color: var(--pb-warn);
+}
+
+.activity-error {
+  color: var(--pb-err);
 }

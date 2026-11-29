@@ -21,13 +21,14 @@ if (root === null) {
   throw new Error("index.html has no #root element");
 }
 
-const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-const editor = new Editor({ url: `${scheme}://${window.location.host}/rpc` });
-editor.client.start();
-
-// What the browser keeps (docs/editor.md#what-the-browser-keeps): places and sizes per ear (this page's host). The
-// theme is kept per browser by App's useTheme, and index.html's inline script applies it before the first paint.
+// What the browser keeps (docs/editor.md#what-the-browser-keeps): places, sizes and the type schemas per ear (this page's
+// host). The theme is kept per browser by App's useTheme, and index.html's inline script applies it before the first
+// paint.
 const prefs = new Prefs(browserStorage(), window.location.host);
+
+const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+const editor = new Editor({ url: `${scheme}://${window.location.host}/rpc`, typeKeeper: prefs.typeSchemaKeeper() });
+editor.client.start();
 
 createRoot(root).render(
   <StrictMode>

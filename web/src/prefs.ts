@@ -8,12 +8,13 @@
 import { readKept, writeKept, type StorageLike } from "@mcurcio/patchbay/hooks";
 import { clampInspectorWidth } from "@mcurcio/patchbay/shell";
 import type { PlaceKeeper, Position } from "./layout";
+import type { TypeSchemaKeeper, TypeSchemaSet } from "./types";
 
 /** Every key's start; the number moves if a value's shape ever changes. */
 export const prefsPrefix = "ear-editor/1";
 
 /** What is kept per ear. */
-export type EarPref = "places" | "inspector-width" | "drawer" | "minimap";
+export type EarPref = "places" | "inspector-width" | "drawer" | "minimap" | "types";
 
 /** The theme's key: one per browser. App's useTheme (patchbay's) keeps the choice under it, and index.html's inline
  * script reads it (docs/editor.md#tokens-and-themes). */
@@ -62,6 +63,24 @@ export function checkDrawer(value: unknown): { open: boolean; height: number } |
 
 export function checkFlag(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
+}
+
+/**
+ * Kept type schemas (types.ts): a non-empty hash and a list of objects each with a string name and a settings list. A
+ * schema's members are ear's, taken as kept; a set that fails the check is ignored whole, and the next Graph fetches.
+ */
+export function checkTypeSchemas(value: unknown): TypeSchemaSet | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const { hash, typeSchemas } = value;
+  if (typeof hash !== "string" || hash === "" || !Array.isArray(typeSchemas)) return undefined;
+  const good = typeSchemas.every(
+    (schema: unknown) =>
+      isPlainObject(schema) &&
+      typeof schema.name === "string" &&
+      Array.isArray(schema.settings) &&
+      schema.settings.every((row: unknown) => isPlainObject(row) && typeof row.key === "string"),
+  );
+  return good ? ({ hash, typeSchemas } as TypeSchemaSet) : undefined;
 }
 
 /** The most recently seen `maxPlaces` of `places`. */
@@ -120,6 +139,20 @@ export class Prefs {
   /** This ear's key for `pref`, for usePersistentState with its check (checkWidth, checkDrawer, checkFlag). */
   key(pref: EarPref): string {
     return earKey(this.host, pref);
+  }
+
+  /** The kept type schemas, checked (checkTypeSchemas); none while storage holds no good set. */
+  typeSchemas(): TypeSchemaSet | undefined {
+    return readKept(this.storage, this.key("types"), checkTypeSchemas);
+  }
+
+  setTypeSchemas(set: TypeSchemaSet): void {
+    writeKept(this.storage, this.key("types"), { hash: set.hash, typeSchemas: set.typeSchemas });
+  }
+
+  /** types.ts's TypeStore keeps its set through this. */
+  typeSchemaKeeper(): TypeSchemaKeeper {
+    return { load: () => this.typeSchemas(), save: (set) => this.setTypeSchemas(set) };
   }
 
   private keptPlaces(): Map<string, KeptPlace> {
