@@ -471,14 +471,61 @@ TEST_CASE("Limiter's refusals, in order", "[nodes][settings]") {
 	CHECK(says("limiter", R"({"link":1,"zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Compressor's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view thresholdText = "thresholdDb: must be a number of dB from -60 to 0";
+	constexpr std::string_view ratioText = "ratio: must be a number from 1 to 20";
+	constexpr std::string_view kneeText = "kneeDb: must be a number of dB from 0 to 24";
+	constexpr std::string_view attackText = "attackMs: must be a number of ms from 0.1 to 200";
+	constexpr std::string_view releaseText = "releaseMs: must be a number of ms from 1 to 5000";
+	constexpr std::string_view makeupText = "makeupDb: must be a number of dB from -24 to 24";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("compressor", bad) == R"(settings: must be an object with optional "channels", "thresholdDb", )"
+		                                 R"("ratio", "kneeDb", "attackMs", "releaseMs", "makeupDb", "link" and "key")");
+	}
+	CHECK(says("compressor", "{}") == accepted);
+	CHECK(says("compressor", with("channels", "0")) == channelsText);
+	CHECK(says("compressor", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("compressor", with("channels", bad)) == channelsText);
+	CHECK(says("compressor", with("thresholdDb", "-60.5")) == thresholdText);
+	CHECK(says("compressor", with("thresholdDb", "0.1")) == thresholdText);
+	CHECK(says("compressor", with("thresholdDb", R"("-20")")) == thresholdText);
+	CHECK(says("compressor", with("thresholdDb", "-60")) == accepted);
+	CHECK(says("compressor", with("thresholdDb", "0")) == accepted);
+	CHECK(says("compressor", with("ratio", "0.99")) == ratioText);
+	CHECK(says("compressor", with("ratio", "20.5")) == ratioText);
+	CHECK(says("compressor", with("ratio", "1")) == accepted);
+	CHECK(says("compressor", with("ratio", "20")) == accepted);
+	CHECK(says("compressor", with("kneeDb", "-0.1")) == kneeText);
+	CHECK(says("compressor", with("kneeDb", "24.1")) == kneeText);
+	CHECK(says("compressor", with("kneeDb", "0")) == accepted);
+	CHECK(says("compressor", with("attackMs", "0.05")) == attackText);
+	CHECK(says("compressor", with("attackMs", "201")) == attackText);
+	CHECK(says("compressor", with("attackMs", "0.1")) == accepted);
+	CHECK(says("compressor", with("releaseMs", "0.5")) == releaseText);
+	CHECK(says("compressor", with("releaseMs", "5001")) == releaseText);
+	CHECK(says("compressor", with("releaseMs", "5000")) == accepted);
+	CHECK(says("compressor", with("makeupDb", "-24.5")) == makeupText);
+	CHECK(says("compressor", with("makeupDb", "24.5")) == makeupText);
+	CHECK(says("compressor", with("makeupDb", "24")) == accepted);
+	CHECK(says("compressor", with("link", "1")) == "link: must be true or false");
+	CHECK(says("compressor", with("key", R"("on")")) == "key: must be true or false");
+	CHECK(says("compressor", with("key", "true")) == accepted);
+	CHECK(says("compressor", with("key.1", "true")) == "unknown key key.1");
+	// Several problems: the first in order is told.
+	CHECK(says("compressor", R"({"key":1,"ratio":0})") == ratioText);
+	CHECK(says("compressor", R"({"makeupDb":30,"attackMs":0})") == attackText);
+	CHECK(says("compressor", R"({"key":1,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
 }
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
-	for (const std::string_view type :
-	     {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover", "delay", "limiter"}) {
+	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover",
+	                                    "delay", "limiter", "compressor"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }

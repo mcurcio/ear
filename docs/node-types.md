@@ -1,6 +1,6 @@
 # Node types
 
-ear has thirteen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has fourteen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -19,6 +19,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 | `crossover` | `in.1`..`in.N` | `low.1`..`low.N`, `high.1`..`high.N` | none |
 | `delay` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `limiter` | `in.1`..`in.N` | `out.1`..`out.N` | none |
+| `compressor` | `in.1`..`in.N`, and with `key` `key.1`..`key.N` | `out.1`..`out.N` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
@@ -473,6 +474,80 @@ route guard:out.2 speakers:play.2;
 - **Cost and memory.** Every channel has its own detector beside the linked one, each a sliding minimum and two
   envelopes over 20 ms at the graph rate, with its line: about 27 kB a channel at 48 kHz, 108 kB at 192 kHz, made on
   the main loop and kept by the instance; the code never allocates.
+- It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
+
+## `compressor`
+
+A feed-forward compressor on every channel: it evens out level, and with its `key` input it ducks, so music drops
+under an announcement. Every adjustment is live but the channel count and `key`, which reshape it in place. Nothing
+restarts it.
+
+```conf
+node compressor duck { key true; thresholdDb -40; ratio 10; attackMs 5; releaseMs 400; }
+route music:out.1 duck:in.1;
+route music:out.2 duck:in.2;
+route doorbell:out.1 duck:key.1;      # the announcement drives the duck
+route doorbell:out.1 zone:in2.1;      # and is mixed in over the ducked music
+route duck:out.1 zone:in1.1;
+route duck:out.2 zone:in1.2;
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `channels` | whole number | 1 to 64 | 2 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+| `thresholdDb` | decimal | -60 to 0 dBFS | -20 | live, a 20 ms ramp | `thresholdDb: must be a number of dB from -60 to 0` |
+| `ratio` | decimal | 1 to 20 | 4 | live, a 20 ms ramp on its logarithm | `ratio: must be a number from 1 to 20` |
+| `kneeDb` | decimal | 0 to 24 dB | 6 | live, a step | `kneeDb: must be a number of dB from 0 to 24` |
+| `attackMs` | decimal | 0.1 to 200 ms | 10 | live, a step | `attackMs: must be a number of ms from 0.1 to 200` |
+| `releaseMs` | decimal | 1 to 5000 ms | 150 | live, a step | `releaseMs: must be a number of ms from 1 to 5000` |
+| `makeupDb` | decimal | -24 to 24 dB | 0 | live, a 20 ms ramp | `makeupDb: must be a number of dB from -24 to 24` |
+| `link` | boolean | `true` or `false` | `true` | live, a step | `link: must be true or false` |
+| `key` | boolean | `true` or `false` | `false` | in place, changes the ports | `key: must be true or false` |
+
+| Meter | Kind | Reads |
+|---|---|---|
+| `reduction` | reduction, 0 to 40 dB | The most smoothed gain reduction of any channel in the window, before makeup (makeup is not reduction): a duck shows its depth here ([writing-a-node-type.md](writing-a-node-type.md#meters)); 0 for a signal under the threshold |
+
+- **The gain.** Each frame the level is the sample's `20·log10|x|` (a sample peak, no average), with `link` the
+  largest across the channels. `ear_dsp`'s `GainComputer` maps it through `thresholdDb`, `ratio` and the soft knee
+  `kneeDb` wide centred on the threshold to a gain reduction in dB
+  ([writing-a-node-type.md](writing-a-node-type.md#dynamics)), and a `PeakFollower` per channel smooths that reduction,
+  `1 − 1/e` of the way in `attackMs` while it rises and in `releaseMs` while it falls. Channel `c`'s output is
+  `in.c × 10^((makeupDb − r_c) / 20)`, `r_c` its follower's value on that frame. So a steady level comes out on the
+  curve, a 0 dBFS level at threshold -20 and ratio 4 down 15 dB, and a signal under the threshold whose follower is at
+  rest comes out exactly.
+- **Smoothed after the gain computer.** The follower runs on the computed reduction, not on the level (Giannoulis,
+  Massberg and Reiss's decoupled peak smoothing of the gain reduction), so whatever moves the computed reduction (the
+  level, a threshold or ratio that ramps, a step of `kneeDb` or `link`) reaches the output no faster than the attack
+  and release allow: a step of the knee at a level on it moves the gain at the attack or the release, never at once.
+  The threshold's and ratio's ramps are kept anyway, as cheap. A step of `attackMs` or `releaseMs` takes the new pole
+  from the next block, the value carried on. `makeupDb` is a plain gain after the reduction, ramped over 20 ms in dB.
+- **Link.** Every channel has its own follower at all times. With `link` each follows the one reduction computed from
+  the loudest channel, so a stereo image never shifts; without it each follows its own channel's. A step of `link`
+  changes what each follower follows, and each moves to it at the attack or the release: unlinked, a quiet channel that
+  was pulled down by a loud one releases; linked again, it is taken down at the attack. A channel a reshape adds joins
+  from no reduction, at the attack, so for its first `attackMs` or so it is under the others' reduction.
+- **Key.** With `key` the level is read from the `key` bank (`key.c` for channel `c` unlinked, the loudest key channel
+  linked) instead of `in`, so another signal ducks this one; `in` is only played through at the gain. A change of
+  `key` is a [reshape in place](architecture.md#reshapes), never a stop: the change version gives a new code that reads
+  the level from the new bank from its first block, and the followers carry the switch on. There is no crossfade of
+  the detector's input, since turning `key` off removes the `key` bank at the swap and the new code has none to fade
+  from: the level becomes `in`'s and the gain moves to it at the attack or release. Turning `key` on, the new bank
+  reads zeros until its routes link, so the level falls to silence and the gain releases toward no reduction at
+  `releaseMs` until the key's signal arrives and the attack takes it down again.
+- **Latency.** Its configuration declares `in` to `out` and, with `key`, `key` to `out` paths with no delay
+  ([writing-a-node-type.md](writing-a-node-type.md#latency)), so the key's source is told the playback latency behind
+  `out` too, and a sink downstream hears the paths through `in` and `key` side by side. A change version that declares
+  any path replaces the plan, so a change of `key` declares both again, or `in`'s alone; one of `channels` alone
+  declares none and the paths stay. It holds no audio: a sample leaves on the frame it came in.
+- **Channels in place.** A change of `channels` is a [reshape in place](architecture.md#reshapes): the kept channels'
+  followers are the instance's (`ear_dsp`'s `ChannelStates`,
+  [writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)), so they carry on sample for
+  sample, and unlinked their output is exactly that of a node not reshaped. With `key` the `key` bank grows and shrinks
+  with `in`.
+- **A start begins from rest.** A stop and a start keep the configuration, and the start brings every follower to no
+  reduction, so it plays as a new node does; the start's 5 ms fade-in is the framework's
+  ([architecture.md](architecture.md#fades)).
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 
 ## `file`

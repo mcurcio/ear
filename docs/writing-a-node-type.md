@@ -965,7 +965,8 @@ settings as a value with every call, so a code changes them whenever it likes an
   5 s at 192 kHz keeps all but a millionth of it each frame. Smoothing the reduction, not the level, is what lets a
   type's threshold, ratio, knee, hysteresis and link rows be steps: whatever moves the computed reduction, its output
   moves by at most (1 − pole) of the distance left each frame. A change of its times takes effect from the next frame
-  with its value carried on.
+  with its value carried on. `compressor` keeps one per channel in its instance, following the linked reduction or
+  the channel's own ([node-types.md](node-types.md#compressor)).
 - **`SlidingMin`** is the minimum of the last `window` values pushed, for any window from 1 to the length it was made
   with (frames, or a duration at the graph's rate rounded up), asked afresh each frame, so one of them serves windows
   of two lengths at once (a limiter's two taps while its lookahead fades). On −|x| it is a peak hold: the largest

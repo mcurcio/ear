@@ -1,9 +1,9 @@
 # Processing nodes: level, dynamics, tone and speaker management
 
 Status: designed against what slices 3d, 5 and 6 built; not built but for `gain`, `mix`, `select`, `eq`, `crossover`,
-`delay` and `limiter` ([node-types.md](../node-types.md#gain), [#mix](../node-types.md#mix),
+`delay`, `limiter` and `compressor` ([node-types.md](../node-types.md#gain), [#mix](../node-types.md#mix),
 [#select](../node-types.md#select), [#eq](../node-types.md#eq), [#crossover](../node-types.md#crossover),
-[#delay](../node-types.md#delay), [#limiter](../node-types.md#limiter)),
+[#delay](../node-types.md#delay), [#limiter](../node-types.md#limiter), [#compressor](../node-types.md#compressor)),
 `ear_dsp`'s first blocks ([architecture.md](../architecture.md#packages)), its filters
 ([writing-a-node-type.md](../writing-a-node-type.md#filters)) and its dynamics blocks
 ([#dynamics](../writing-a-node-type.md#dynamics)), the type meters' framework and wire
@@ -57,12 +57,12 @@ Tiers are ordered by how much a router needs them. Each row's mark is chosen by 
 
 | Need | Mark | Rows here |
 |---|---|---|
-| A level, a frequency, a Q, a threshold, a ratio | `.live(setting::ramp(20))` (decimal) | `levelDb.N`, `masterDb`, `freqHz`, `thresholdDb`, `ratio`, `makeupDb`, `rangeDb`, `levelDb` (`limiter`'s `ceilingDb` is built so: [node-types.md](../node-types.md#limiter)) |
+| A level, a frequency, a threshold | `.live(setting::ramp(20))` (decimal) | `freqHz`, `thresholdDb`, `rangeDb`, `levelDb` (`limiter`'s `ceilingDb` and `compressor`'s `thresholdDb`, `ratio` and `makeupDb` are built so: [node-types.md](../node-types.md#limiter), [#compressor](../node-types.md#compressor)) |
 | A toggle that would click | `.live(setting::ramp(10))` (boolean, a weight from 0 to 1) | `mute.N` |
-| A time constant, a knee, a hysteresis, a link | `.live(setting::step)`: the dynamics types smooth their gain after the gain computer (D20), so a step of what feeds the computer is smoothed like any change of level (`limiter`'s `releaseMs` and crossfaded `link` are built: [node-types.md](../node-types.md#limiter)) | `attackMs`, `holdMs`, `releaseMs`, `kneeDb`, `hysteresisDb`, `link`, `fadeMs` |
+| A time constant, a hysteresis, a link | `.live(setting::step)`: the dynamics types smooth their gain after the gain computer (D20), so a step of what feeds the computer is smoothed like any change of level (`limiter`'s `releaseMs` and crossfaded `link`, and `compressor`'s `kneeDb`, times and `link` are built: [node-types.md](../node-types.md#limiter), [#compressor](../node-types.md#compressor)) | `attackMs`, `holdMs`, `releaseMs`, `hysteresisDb`, `link` |
 | A choice the code crossfades | `.live(setting::step)` (choice or whole number); the code crossfades to it | none left: `select`'s `input`, `eq`'s `bands` and `type.N` and `crossover`'s `slope` are built ([node-types.md](../node-types.md#select), [#eq](../node-types.md#eq), [#crossover](../node-types.md#crossover)) |
 | A row that changes the declared latency | `.inPlace()`, a change version that swaps in a new code and declares the new latency (rule 3 of the change marks; D11) | none left: `delay`'s `ms.N` and `limiter`'s `lookaheadMs` are built so ([node-types.md](../node-types.md#delay), [#limiter](../node-types.md#limiter)) |
-| A row that changes the ports | `.shapesPorts().inPlace()`, a reshape in place: none of these types has a companion, so it is never a restart ([architecture.md](../architecture.md#reshapes)) | `channels`, `inputs`, `key` |
+| A row that changes the ports | `.shapesPorts().inPlace()`, a reshape in place: none of these types has a companion, so it is never a restart ([architecture.md](../architecture.md#reshapes)) | `channels`, `key` (`compressor`'s `key` is built so: [node-types.md](../node-types.md#compressor)) |
 
 A **restart** (a 5 ms fade out, a gap while it reconfigures and a 5 ms fade in:
 [architecture.md](../architecture.md#restarts-and-changes-of-settings)) is used by no row here.
@@ -73,7 +73,7 @@ A **restart** (a 5 ms fade out, a gap while it reconfigures and a 5 ms fade in:
 | 1 Level | `mix` | `in1.1..C` … `in8.1..C` → `out.1..C` | A console: up to 8 C-channel inputs, each with its own level and mute, plus a master level. Built ([node-types.md](../node-types.md#mix)) |
 | 1 Level | `select` | `in1.1..C` … `in8.1..C` → `out.1..C` | A source selector that crossfades: radio, AirPlay or Sendspin into one zone. Built ([node-types.md](../node-types.md#select)) |
 | 2 Dynamics | `limiter` | `in.*` → `out.*` | A brickwall ceiling with lookahead: protects speakers and keeps a summed bus out of clipping. Built ([node-types.md](../node-types.md#limiter)) |
-| 2 Dynamics | `compressor` | `in.*` (+ `key.*`) → `out.*` | Evens out level. With its `key` input it ducks: music drops under an announcement |
+| 2 Dynamics | `compressor` | `in.*` (+ `key.*`) → `out.*` | Evens out level. With its `key` input it ducks: music drops under an announcement. Built ([node-types.md](../node-types.md#compressor)) |
 | 2 Dynamics | `gate` | `in.*` (+ `key.*`) → `out.*` | Closes on near-silence: hiss and hum between tracks, noise from an idle RTP stream |
 | 3 Tone and speakers | `eq` | `in.*` → `out.*` | Parametric EQ, 1 to 8 bands, the same on every channel. Built ([node-types.md](../node-types.md#eq)) |
 | 3 Tone and speakers | `crossover` | `in.*` → `low.*`, `high.*` | A Linkwitz-Riley split for a sub and its satellites. Three-way is two of them chained. Built ([node-types.md](../node-types.md#crossover)) |
@@ -140,48 +140,11 @@ primed from the sliding minimum, the ceiling's lower of current and target and t
 ceiling of their own frame, `link`'s 20 ms gain crossfade, `lookaheadMs` in place with its latency and its `reduction`
 meter ([node-types.md](../node-types.md#limiter)). Nothing is to be added.
 
-### 4.5 `compressor`
+### 4.5 `compressor` (built)
 
-| Row | Kind | Default | Change |
-|---|---|---|---|
-| `thresholdDb` | decimal, -60 to 0, db taper | -20 | live, ramp 20 |
-| `ratio` | decimal, 1 to 20, log taper | 4 | live, ramp 20 |
-| `kneeDb` | decimal, 0 to 24 | 6 | live, step |
-| `attackMs` | decimal, 0.1 to 200 | 10 | live, step |
-| `releaseMs` | decimal, 1 to 5000 | 150 | live, step |
-| `makeupDb` | decimal, -24 to +24 | 0 | live, ramp 20 |
-| `link` | boolean | `true` | live, step |
-| `key` | boolean | `false` | reshape in place: adds the `key` bank, `channels` members (D8) |
-
-It is a feed-forward compressor in dB with its smoothing in the gain domain, after the gain computer (D20; Giannoulis,
-Massberg and Reiss's decoupled peak smoothing of the gain reduction): the level is the sample's `20·log10|x|` (with
-`link`, of the largest across the channels), the gain computer maps it through the threshold, ratio and soft knee to a
-gain reduction, and a peak follower with separate attack and release smooths that reduction before makeup. So a step
-of `kneeDb` or `link`, or a threshold or ratio that moves, moves the computed reduction, and the follower takes it at
-the attack and release like any change of level: no step reaches the output. The threshold's and ratio's ramps are
-kept anyway, as cheap. The follower's state is the instance's (D12). Its type meter `reduction` (4.11, max 40 dB) is
-the follower's smoothed reduction, what the output gets before makeup (makeup is not reduction), the block's largest
-across its channels; a duck shows its depth there.
-
-With `key`, the level is read from the `key` bank instead of `in`. A change of `key` gives a new code, which reads
-the level from the new bank from its first block; there is no crossfade of the detector's input, since turning `key`
-off removes the `key` bank at the swap and the new code has no key ports to fade from. The gain follower carries the
-switch: the reduction moves no faster than the attack and release allow. Turning `key` on, the new bank reads zeros
-until its routes link, so the level falls to silence first and the gain releases toward no reduction at `releaseMs`,
-until the key's signal arrives and the attack takes it down again. That is a duck:
-
-```conf
-node compressor duck { key true; thresholdDb -40; ratio 10; attackMs 5; releaseMs 400; }
-route music:out.1 duck:in.1;
-route music:out.2 duck:in.2;
-route doorbell:out.1 duck:key.1;      # the announcement drives the duck
-route doorbell:out.1 zone:in2.1;      # and is mixed in over the ducked music
-route duck:out.1 zone:in1.1;
-route duck:out.2 zone:in1.2;
-```
-
-The code declares paths of no delay from `in` and, with `key`, from `key` to `out`, so the key's source is told the
-latency downstream; the change version of `key` declares both again, or `in` alone.
+Built, with its follower per channel on the computed reduction (D20), `link` choosing what each follows, `key` a
+reshape in place adding the `key` bank and its path with the level read from the new bank from the new code's first
+block, and its `reduction` meter ([node-types.md](../node-types.md#compressor)). Nothing is to be added.
 
 ### 4.6 `gate`
 
@@ -191,9 +154,9 @@ latency downstream; the change version of `key` declares both again, or `in` alo
 | `hysteresisDb` | decimal, 0 to 20 | 3 | live, step: it closes at `thresholdDb - hysteresisDb` |
 | `rangeDb` | decimal, -90 to 0, `minIsSilence`, db taper | -90 | live, ramp 20 |
 | `attackMs`, `holdMs`, `releaseMs` | decimal, 0.1 to 50, 0 to 2000 and 1 to 5000 | 1, 50, 200 | live, step |
-| `link`, `key` | as `compressor`'s | `true`, `false` | as `compressor`'s |
+| `link`, `key` | as `compressor`'s ([node-types.md](../node-types.md#compressor)) | `true`, `false` | as `compressor`'s |
 
-It reads its level as `compressor` does (`link`, `key`), but through a fixed peak hold: the largest `|x|` over the last
+It reads its level as `compressor` does (`link`, `key`: [node-types.md](../node-types.md#compressor)), but through a fixed peak hold: the largest `|x|` over the last
 20 ms (`SlidingMin` run on `−|x|`), so a sine of 50 Hz or above never falls between its peaks and chatters. That level
 opens it above `thresholdDb` and closes it below `thresholdDb - hysteresisDb`, and the hold keeps it open for
 `holdMs` after the level falls. `attackMs` and `releaseMs` are the gain's, not the detector's: the gain moves between
@@ -323,9 +286,8 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 | What | Proved by |
 |---|---|
 | Type meters: the editor | `levels.test.ts`: a snapshot without a node's reading reads "no reading", its listener told only when its row changed; the bar's fraction over 0 to `max`, its 1.5 s hold, the lamp's on and off, and a kind not known drawn as text, from `rows.json`'s `rows`; `layout.test.ts`: the box's height is `nodeBoxSize`'s plus one row per meter, with a case of more inputs than outputs (three inputs, one output, two meters) whose meter rows start below the last port row |
-| `compressor`: static curve | Steady sines at levels across the knee come out on the computed curve within 0.1 dB. The `key` bank drives it while `in` is constant; steps of `kneeDb` and `link` at a level on the knee move the gain no faster than the attack and release allow. `key` turned off while playing moves the gain no faster than the attack and release allow; turned on, the gain releases at `releaseMs` while the new bank is unlinked, then the key's signal takes it down at the attack. Its `reduction` on a steady sine reads the curve's reduction within 0.1 dB, makeup not counted |
 | `gate`: open, hold, close, hysteresis | A burst opens it, the hold keeps it open, silence closes it. A level between the two thresholds doesn't chatter, nor does a 50 Hz sine just above the threshold. A step of `hysteresisDb` that closes it moves the gain at `releaseMs`, not at once. `open` is on for the blocks of the burst and its hold and off after, while `reduction` moves at the attack and release to `−rangeDb`, and reads 90 at `rangeDb -90` |
-| Reshapes in place | `compressor` from 2 channels to 4 and back, and `compressor`'s `key`: the inputs and channels that stay play on sample for sample (their filter and envelope state carried, D12), never `stopping` |
+| Reshapes in place | `gate`'s `channels` and `key` as `compressor`'s are ([node-types.md](../node-types.md#compressor)): the channels that stay play on sample for sample (their envelope state carried, D12), never `stopping` |
 | `tone` | Its sine at `freqHz` and `levelDb`, a glide with no phase jump, and the page's worked example equal to its files (D17) |
 | End to end | A system test (step P16) runs a chain from `ear.conf` through the real ear and checks the WAV, and a `levels.subscribe` client sees the limiter's `reduction` above 0 while the noise is over the ceiling |
 
@@ -372,10 +334,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 11. **P9, `delay`**: built ([node-types.md](../node-types.md#delay)).
 12. **P10, `ear_dsp`'s dynamics**: built ([writing-a-node-type.md](../writing-a-node-type.md#dynamics)).
 13. **P11, `limiter`**: built ([node-types.md](../node-types.md#limiter)).
-14. **P12, `compressor`** (P2a, P5, P10). 4.5: smoothing after the gain computer (D20), `key` a reshape in place
-    adding the `key` bank and its path, the level read from the new bank from the new code's first block, its
-    `reduction` meter from the follower; the tests of section 6 for the knee, `link`, `key` both ways and the
-    reading.
+14. **P12, `compressor`**: built ([node-types.md](../node-types.md#compressor)).
 15. **P13, `gate`** (P2a, P5, P12). 4.6: the level as `compressor`'s through a 20 ms peak hold, the gain's attack
     and release, hold and hysteresis, `rangeDb` to silence, its `reduction` meter and `open` light.
 16. **P14, the editor's family tables** (none: built against `gain`, whose `trimDb.N` and `invert.N` share
@@ -403,10 +362,10 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D2 | Mute is a row of `gain` and `mix`, not a type. "Boost" is `gain`'s and `mix`'s range and `eq`'s shelf | One type per job. Each would be a `gain` with one row |
 | D3 | `mix` and `select` declare a fixed `in1` to `in8`, and the unused ones have no members. Built ([node-types.md](../node-types.md#mix), [#select](../node-types.md#select)) | A spec's banks are fixed at compile time. Banks with no members are already legal. One bank per input keeps routes readable (`zone:in2.1`) |
 | D4 | Shared DSP lives in a new `ear_dsp` package below the node types. Built ([architecture.md](../architecture.md#packages)) | No type links another. `ear_mdns` already sets the precedent |
-| D5 | Dynamics are linked across channels by default. Built for `limiter` ([node-types.md](../node-types.md#limiter)) | A stereo image must not shift when one side peaks |
+| D5 | Dynamics are linked across channels by default. Built for `limiter` and `compressor` ([node-types.md](../node-types.md#limiter), [#compressor](../node-types.md#compressor)) | A stereo image must not shift when one side peaks |
 | D6 | A limiter's lookahead and a delay's delay are declared latency on `in` to `out`. Built ([node-types.md](../node-types.md#delay), [#limiter](../node-types.md#limiter)) | Both really hold audio, and sinks and sources downstream stamp and buffer by declared latency ([engine.md](../engine.md#latency-per-bank-pair)) |
 | D7 | A live boolean ramps from 0 to 1 over its ramp, and the code multiplies by it. Built in slice 6 ([writing-a-node-type.md](../writing-a-node-type.md#live-rows)) | Mute and polarity must be click-free toggles, and a toggle is a boolean in the editor, not a fader |
-| D8 | A sidechain is a `key` input bank that a boolean row adds, a reshape in place | A key needs its own routes, and a bank is what routes name. A live row never changes the ports, so `key` is in place, not live |
+| D8 | A sidechain is a `key` input bank that a boolean row adds, a reshape in place. Built for `compressor` ([node-types.md](../node-types.md#compressor)) | A key needs its own routes, and a bank is what routes name. A live row never changes the ports, so `key` is in place, not live |
 | D9 | No row restarts its node: each is live, in place, or a reshape in place | M3. A restart stops the audio for a change the code can make while it plays. None of these types has a companion, the one reason a reshape still restarts |
 | D10 | Filters (`eq`, `crossover`) are TPT state-variable filters with the cookbook's responses, retuned per piece of at most 32 frames while a parameter ramps (`forSegments`). The filter, `eq` and `crossover` are built ([writing-a-node-type.md](../writing-a-node-type.md#filters), [node-types.md](../node-types.md#eq), [#crossover](../node-types.md#crossover)) | A direct-form biquad whose coefficients move can burst; a TPT filter stays stable and smooth under modulation, with the same steady response |
 | D11 | A change of delay (`delay`'s `ms.N`, `limiter`'s `lookaheadMs`) is in place: a line sized for the maximum, kept by the instance, read by a new code from a new tap that crossfades from the old over 20 ms, the new latency declared at the commit point. Built ([node-types.md](../node-types.md#delay), [#limiter](../node-types.md#limiter)) | Only a change version declares latency (the built rule 3 of the change marks); the crossfade avoids the click a jumping tap makes |
@@ -418,7 +377,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D17 | `tone` replaces the worked example: `writing-a-node-type.md`'s example becomes `src/nodes/tone`'s files, and the doc check holds each fenced block equal to its file instead of compiling an extract | Two types named `tone` cannot share one build, and the example today teaches `.restarts("tone has no change in place yet")`, which M3 retires; the real type teaches live rows, a reshape's change version and D12 |
 | D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | Built ([editor.md](../editor.md#faders-and-knobs)) |
 | D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
-| D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold. The follower and the sliding minimum are built ([writing-a-node-type.md](../writing-a-node-type.md#dynamics)) | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
+| D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold. The follower and the sliding minimum are built ([writing-a-node-type.md](../writing-a-node-type.md#dynamics)), and `compressor` is built so ([node-types.md](../node-types.md#compressor)) | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
 | D21 | A fade whose progress is the instance's finishes before a newer target starts (`delay`'s and `limiter`'s taps, `eq`'s type), or turns around from where it is when its weights are the state (`select`, `eq`'s bands, `crossover`'s slopes); never from `Stepped`'s `before` and `framesSince`. The rule, the two fades `TapCrossfade` and `EqualPowerFade`, and `delay`'s, `limiter`'s, `eq`'s and `crossover`'s are built ([writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)) | Those restart on a second edge, and a second commit can land within a fade; finishing first bounds what sounds at once to two taps or two cores, so the limiter's ceiling can be proved over two envelopes |
 | D22 | `crossover`'s `high` is inverted at `lr2`. Built in `ear_dsp`'s `LinkwitzRiley` ([writing-a-node-type.md](../writing-a-node-type.md#filters)) | Only `low − high` of LR2 is allpass; the in-phase sum notches at fc. Inverting keeps the page's promise, a flat sum at every slope, and is what LR2 crossovers do |
 | D23 | A type meter is one of two kinds: `reduction` (dB, 0 to a declared `max`, the window's largest) and `light` (on when on in any block of the window); the kind is open on the wire. Built ([writing-a-node-type.md](../writing-a-node-type.md#meters)) | The set's readouts are a gain reduction and an open state. A window's largest reduction and any block's light keep a 2 ms limit or a brief opening visible at 30 windows a second, as a level meter's peak does; an average would hide them |
