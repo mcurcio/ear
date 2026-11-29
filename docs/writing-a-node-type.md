@@ -944,6 +944,35 @@ and passes to every call, so a code retunes a filter whenever it likes and its s
   would lag every edit, and the overshoot of a fast one is the filter's, not a burst
   ([node-types.md](node-types.md#eq)).
 
+### Dynamics
+
+`ear_dsp`'s dynamics blocks (`ear/dsp/dynamics.hpp`) are what a limiter, a compressor and a gate share. Like the
+filters, each holds only its state, kept in the instance ([above](#state-across-a-change-and-a-start)), and takes its
+settings as a value with every call, so a code changes them whenever it likes and the state carries on.
+
+- **`GainComputer`** is a compressor's static curve in dB: `reductionDb(level)` is how far a level is brought down,
+  0 or more. With T the threshold, R the ratio (1 or more) and W the knee's width (0 or more), and o = level − T, it
+  is 0 where 2o ≤ −W, o × (1 − 1/R) where 2o ≥ W, and (1 − 1/R) × (o + W/2)² / (2W) between: the quadratic knee
+  centred on the threshold that meets both lines with their slopes, never below the hard knee's line (Giannoulis,
+  Massberg and Reiss). A ratio of 1 reduces nothing; silence (minus infinity, a zero sample's `factorToDb`) and NaN
+  read 0.
+- **`PeakFollower`** smooths a gain reduction in dB, after the gain computer: a one-pole follower whose pole is the
+  attack's while what it follows is above its value and the release's otherwise (level: it stays). The poles come
+  from milliseconds at the graph's rate, `peakFollower(clock, attackMs, releaseMs)`, each e^(−1 / (ms × rate /
+  1000)), so frame n of a step of D from rest holds D × (1 − e^(−n / (ms × rate / 1000))): it is 1 − 1/e of the way in
+  the row's milliseconds, at any rate, and 0 ms or less follows at once. Its value is a double, since a release of
+  5 s at 192 kHz keeps all but a millionth of it each frame. Smoothing the reduction, not the level, is what lets a
+  type's threshold, ratio, knee, hysteresis and link rows be steps: whatever moves the computed reduction, its output
+  moves by at most (1 − pole) of the distance left each frame. A change of its times takes effect from the next frame
+  with its value carried on.
+- **`SlidingMin`** is the minimum of the last `window` values pushed, for any window from 1 to the length it was made
+  with (frames, or a duration at the graph's rate rounded up), asked afresh each frame, so one of them serves windows
+  of two lengths at once (a limiter's two taps while its lookahead fades). On −|x| it is a peak hold: the largest
+  |x| over the window, which over 20 ms never falls between a 50 Hz sine's peaks. It keeps, oldest first, each value
+  that no later one is at or below (each pushed once and dropped once, so a push costs constant time on average and
+  at most its length), and a read is a binary search for the first within the window. A reset gives it a rest value
+  that every window reaching before the reset reads there.
+
 ## Actions
 
 What a client may ask a node to do now, which nothing redoes after a restart: a request that

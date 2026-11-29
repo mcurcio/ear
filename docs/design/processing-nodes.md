@@ -3,8 +3,9 @@
 Status: designed against what slices 3d, 5 and 6 built; not built but for `gain`, `mix`, `select`, `eq`, `crossover` and
 `delay` ([node-types.md](../node-types.md#gain), [#mix](../node-types.md#mix), [#select](../node-types.md#select),
 [#eq](../node-types.md#eq), [#crossover](../node-types.md#crossover), [#delay](../node-types.md#delay)),
-`ear_dsp`'s first blocks ([architecture.md](../architecture.md#packages)) and its filters
-([writing-a-node-type.md](../writing-a-node-type.md#filters)), the type meters' framework and wire
+`ear_dsp`'s first blocks ([architecture.md](../architecture.md#packages)), its filters
+([writing-a-node-type.md](../writing-a-node-type.md#filters)) and its dynamics blocks
+([#dynamics](../writing-a-node-type.md#dynamics)), the type meters' framework and wire
 ([writing-a-node-type.md](../writing-a-node-type.md#meters)) and the editor's `db` taper on a range that ends at 0 dB
 ([editor.md](../editor.md#faders-and-knobs)). The owner answered its
 questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
@@ -328,13 +329,14 @@ patchbay release that has all four, and takes it by the `build(deps)` bump that 
 
 ## 5. Shared DSP: the `ear_dsp` package
 
-Built with its first blocks (dB and factor conversion, `DelayLine`, `TapCrossfade`, `EqualPowerFade` and
-`ChannelStates<T>`), its filters (`Svf` with the eight RBJ responses, `OnePole`, `Cascade` and `LinkwitzRiley`), its
-rules and its place below the node types ([architecture.md](../architecture.md#packages),
+Built: its first blocks (dB and factor conversion, `DelayLine`, `TapCrossfade`, `EqualPowerFade` and
+`ChannelStates<T>`), its filters (`Svf` with the eight RBJ responses, `OnePole`, `Cascade` and `LinkwitzRiley`) and
+its dynamics blocks (`GainComputer` with its soft knee, `PeakFollower` on a gain reduction in dB and `SlidingMin` over
+any window up to its length), with its rules and its place below the node types
+([architecture.md](../architecture.md#packages),
 [writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start),
-[#filters](../writing-a-node-type.md#filters)). Still to add, under the same rules: `SlidingMin` (the limiter's lookahead, and on `−|x|`
-the gate's peak hold), `PeakFollower` (attack and release coefficients from milliseconds at a `SampleRate`, run on a
-gain reduction in dB: D20) and `GainComputer` (threshold, ratio, soft knee) (P10).
+[#filters](../writing-a-node-type.md#filters), [#dynamics](../writing-a-node-type.md#dynamics)). The types below use
+them as they are.
 
 ## 6. Tests
 
@@ -396,9 +398,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 9. **P7, `eq`**: built ([node-types.md](../node-types.md#eq)).
 10. **P8, `crossover`**: built ([node-types.md](../node-types.md#crossover)).
 11. **P9, `delay`**: built ([node-types.md](../node-types.md#delay)).
-12. **P10, `ear_dsp`'s dynamics** (P2). `PeakFollower` on a gain reduction in dB (D20), `GainComputer` with its soft
-    knee, and `SlidingMin` over a lookahead of any length up to its size, with tests of the static curve and of
-    attack and release times.
+12. **P10, `ear_dsp`'s dynamics**: built ([writing-a-node-type.md](../writing-a-node-type.md#dynamics)).
 13. **P11, `limiter`** (P2, P2a, P10). 4.4: the lookahead line and its tap fade on P2's `DelayLine` and
     `TapCrossfade` (no type links another, so nothing of `delay`'s), one envelope per sounding tap with the lower applied, the new tap's
     envelope primed from the line, the ceiling's lower of current and target, `link`'s gain crossfade, `lookaheadMs`
@@ -450,7 +450,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D17 | `tone` replaces the worked example: `writing-a-node-type.md`'s example becomes `src/nodes/tone`'s files, and the doc check holds each fenced block equal to its file instead of compiling an extract | Two types named `tone` cannot share one build, and the example today teaches `.restarts("tone has no change in place yet")`, which M3 retires; the real type teaches live rows, a reshape's change version and D12 |
 | D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | Built ([editor.md](../editor.md#faders-and-knobs)) |
 | D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
-| D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
+| D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold. The follower and the sliding minimum are built ([writing-a-node-type.md](../writing-a-node-type.md#dynamics)) | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
 | D21 | A fade whose progress is the instance's finishes before a newer target starts (`delay`'s and `limiter`'s taps, `eq`'s type), or turns around from where it is when its weights are the state (`select`, `eq`'s bands, `crossover`'s slopes); never from `Stepped`'s `before` and `framesSince`. The rule, the two fades `TapCrossfade` and `EqualPowerFade`, and `delay`'s, `eq`'s and `crossover`'s are built ([writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)) | Those restart on a second edge, and a second commit can land within a fade; finishing first bounds what sounds at once to two taps or two cores, so the limiter's ceiling can be proved over two envelopes |
 | D22 | `crossover`'s `high` is inverted at `lr2`. Built in `ear_dsp`'s `LinkwitzRiley` ([writing-a-node-type.md](../writing-a-node-type.md#filters)) | Only `low − high` of LR2 is allpass; the in-phase sum notches at fc. Inverting keeps the page's promise, a flat sum at every slope, and is what LR2 crossovers do |
 | D23 | A type meter is one of two kinds: `reduction` (dB, 0 to a declared `max`, the window's largest) and `light` (on when on in any block of the window); the kind is open on the wire. Built ([writing-a-node-type.md](../writing-a-node-type.md#meters)) | The set's readouts are a gain reduction and an open state. A window's largest reduction and any block's light keep a 2 ms limit or a brief opening visible at 30 windows a second, as a level meter's peak does; an average would hide them |
