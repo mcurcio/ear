@@ -44,7 +44,9 @@ Rules for the docs:
 EAR builds and runs on Linux only (it links PipeWire); configure stops on any other platform. Build
 and test in the project's image, `docker/Dockerfile` (Debian 13 "trixie": PipeWire 1.4.2, GCC 14,
 CMake 3.31), through `scripts/dev.sh`, which builds the image when the Dockerfile changed, mounts
-the checkout at the same path and runs the command as you (its header says how). On a Mac this is
+the checkout at the same path and runs the command as you (its header says how). Its container ends
+with its docker client, however the client dies, and a second `make` in one checkout is refused while
+one runs, naming the container to stop (the header says why). On a Mac this is
 the only way to build; it needs Docker.
 
 ```bash
