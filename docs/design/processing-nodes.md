@@ -3,7 +3,7 @@
 Status: designed against what slices 3d, 5 and 6 built; not built but for `gain` (section 4.1). The owner answered its
 questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
 justified, and the dynamics types' readouts (gain reduction, a gate's open light) are in this set, as the type meters
-of section 4.11. It sets out the catalogue of processing node types (transforms, in [the timing
+of section 4.11, which patchbay draws (P5a waits on the patchbay release that has them, 4.11). It sets out the catalogue of processing node types (transforms, in [the timing
 model](../architecture.md#the-timing-model)'s words) a graph needs besides its sources and sinks, the shared DSP code
 under them, and the steps that build them (section 8). Every framework piece they ride on is built: decimal, choice
 and boolean rows, indexed families with count rows ([writing-a-node-type.md](../writing-a-node-type.md#decimal-rows),
@@ -22,6 +22,7 @@ latency per bank pair ([engine.md](../engine.md#latency-per-bank-pair)). This pa
 | M2 | Asked whether `gain` should be built restart-only now or wait for slice 6: "I can wait til slice 6" | 2026-11-24 | `gain` came with slice 6 and is built ([node-types.md](../node-types.md#gain)) |
 | M3 | Asked whether `eq`'s frequency, gain and Q should be live: "Ideally all adjustments are live. Node restarts should be justified." | 2026-11-25 | Every row of every type here changes without a restart: live, in place or a reshape in place (decision D9). None restarts |
 | M4 | Asked whether the gain-reduction readout for `limiter` and `compressor`, and the open light for `gate`, are in this set or a later slice: "In this set" | 2026-11-29 | The type meters (4.11): computed by the code on the realtime thread and carried with the port levels, never as status (D16, D23 to D26), built by P2a and P5a and shown by each dynamics type's step |
+| M5 | Asked who draws the type meters' bar and lamp in the editor, patchbay or ear: "Patchbay adds them" | 2026-11-29 | Patchbay gains the reduction meter, the lamp, a meter row in the node box and its size (4.11's request to patchbay); P5a uses the patchbay release that has them and waits for it, and ear draws neither itself (D26) |
 
 ## 2. What a graph can already do, and what it cannot
 
@@ -497,9 +498,52 @@ as the level meter's peak is; a `light` is a lamp, `--pb-ok` while on, `--pb-qui
 reading draws its row empty and muted. The tooltip and the inspector say the reading in words ("reduction 4.2 dB",
 "open", "closed", "no reading"). `layout.ts`'s box size counts the meter rows. The level store keeps the readings
 with the levels, its listeners per node and meter as per port, so a reading redraws its row alone, and a closed
-connection clears them with the levels. The box's height is patchbay's `nodeBoxSize` for its ports, line and footer
-plus one port row's height per meter (or `nodeBoxSize` given the meter count, if patchbay draws them). Whether the bar
-and the lamp are patchbay's or ear's is owner question 1.
+connection clears them with the levels. Patchbay draws the bar, the lamp and the meter rows (M5): `EarNode.tsx` hands
+NodeBox a meter row per declared meter, and the box's height is patchbay's `nodeBoxSize` given the meter count, so
+`layout.ts` adds nothing of its own. ear gives the words (the tooltip's and the inspector's, as `meters.ts` does for
+the level meter) and the readings through the level store; nothing of the drawing is ear's.
+
+*What patchbay must provide (the request to patchbay's maintainer, M5).* None of it exists in patchbay 0.14.0, whose
+`Meter` draws only a dBFS level from a floor up to 0 and whose NodeBox has no row but its ports'. P5a waits on the
+patchbay release that has all four, and takes it by the `build(deps)` bump that pins it:
+
+> **Type meters for `@mcurcio/patchbay/graph`** (asked by ear, 2026-11-29). ear's processing types report a value
+> per node, 30 times a second, beside the port levels: a gain reduction in dB and an on/off light. ear wants patchbay
+> to draw them, from patchbay's tokens, painted outside React as `Meter` is. Four additions:
+>
+> 1. **`ReductionMeter`**, a bar that fills from its right end (0 dB of reduction) toward the left over a linear dB
+>    scale from 0 to `max`. Props, as `Meter`'s where they share a name: `subscribe: LiveSubscribe`; `read: () =>
+>    number | null`, the reduction in dB, or `null` for no reading (patchbay draws a value clamped to 0 to `max`; ear
+>    sends none outside it);
+>    `max: number`, dB at the bar's full end (1 to 120); `holdMs?: number`, how long a tick holds the largest
+>    reduction (1500 by default, as `Meter`'s peak), `fallDbPerS?: number`, how fast it then falls toward the current
+>    reading (20 by default); `label?: string`, the accessible name, the numbers never announced; `labels?:
+>    Partial<ReductionMeterLabels>` with `name` ("Reduction") and `title: (db: number | null) => string` (by default
+>    "reduction 4.2 dB" with `formatMeterDb`'s decimal, and "no reading" for `null`), the tooltip refreshed at most
+>    every `meterTitleEveryMs`; `ref?: Ref<MeterHandle>`, whose `reset()` empties the bar and forgets the hold.
+>    Drawn on `--pb-sunken` (the track), a new token `--pb-meter-reduction` (the bar; light and dark values and
+>    contrast held by patchbay's tokens test, as the other meter tokens) and `--pb-meter-peak` (the hold tick); with
+>    no reading the track alone, muted (as a disabled box's words). The same height and track as `Meter`'s, so the
+>    two line up in one box. `orientation` as `Meter`'s if it costs nothing; ear uses horizontal only.
+> 2. **`Lamp`**, a round light. Props: `subscribe: LiveSubscribe`; `read: () => boolean | null` (`null` is no
+>    reading); `label?: string`; `labels?: Partial<LampLabels>` with `name` ("Light") and `title: (on: boolean |
+>    null) => string` (by default "on", "off", "no reading"; ear passes "open", "closed", "no reading");
+>    `ref?: Ref<MeterHandle>`, whose `reset()` draws no reading. On is `--pb-ok`, off `--pb-quiet`, no reading an
+>    empty `--pb-line` outline, muted. Its state is never colour alone: the tooltip says it, and the accessible name
+>    with `aria-` state says on, off or no reading (a lamp is a state, not a number, so its state is announced).
+>    Sized to sit in the same slot as a `Meter`, aligned to the slot's end.
+> 3. **`MeterRow`**, a row of a node box that is not a port: no handle, the box's width, `NODE_ROW` high, its label
+>    toward the left (as an input's port name sits) and a `trailing` slot at exactly the place and width of
+>    `PortRow`'s trailing slot, so a `ReductionMeter` or `Lamp` there lines up with the port meters above it. Props:
+>    `id: string`, `label: ReactNode`, `trailing?: ReactNode`, `muted?: boolean`.
+> 4. **NodeBox's meter rows and their size.** `NodeBoxProps` gains `meters?: readonly MeterRowSpec[]` (`MeterRow`'s
+>    props, keyed by `id`), drawn after every port row (after the outputs when `stacked`, after both columns when
+>    `side-by-side`) and before the footer, inside the ports' padding (`NODE_PAD` above the first row and below the
+>    last, ports and meter rows together). `NodeBoxShape` gains `meters?: number` (0 by default), and `nodeBoxSize`
+>    adds `NODE_ROW` per meter row, with the padding when there are ports or meter rows, so layout code sizes a box
+>    with meters by the one formula; its geometry test covers a box with meter rows and no ports.
+>
+> Each documented on patchbay's graph page beside `Meter` and `NodeBox`, and the new token on its tokens page.
 
 ## 5. Shared DSP: the `ear_dsp` package
 
@@ -656,8 +700,10 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
    branch through `claude/slice-6`). 4.11's editor part (D26): a meter row per declared meter below every port row
    (after the stacked outputs, before the line and footer), a `reduction` bar from 0 dB to `max` with its 1.5 s hold,
    a `light` lamp, "no reading" empty and muted, the tooltip's and the inspector's words, `layout.ts`'s `nodeSize` as
-   `nodeBoxSize` plus a row per meter; drawn by patchbay's components or ear's as owner question 1 decides. Section 6's
-   editor row of the type meters, from `rows.json`'s `rows`; `editor.md#meters` and `#the-node-box` say it.
+   `nodeBoxSize` given the meter count; drawn by patchbay's `ReductionMeter`, `Lamp` and `MeterRow` in NodeBox's
+   `meters` (M5). **Waits on the patchbay release that has them** (4.11's request to patchbay), taken by its
+   `build(deps)` bump in this step; nothing of it is drawn by ear meanwhile, and no other step waits on it. Section
+   6's editor row of the type meters, from `rows.json`'s `rows`; `editor.md#meters` and `#the-node-box` say it.
 8. **P6, `ear_dsp`'s filter** (P2). `Svf` in TPT form with the eight RBJ responses (`bandPass` the constant 0 dB peak
    form), its state read, seeded and reset (D15), cascades, and Linkwitz-Riley 2, 4 and 8 with LR2's `high`
    inverted (D22); tests of the analytic magnitude within 0.01 dB, of a sweep under modulation per 32-frame piece with
@@ -700,8 +746,8 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
     and the limiter's `reduction` read from `levels` above 0 while the noise is over the ceiling (P2a's meters through
     the real ear).
 19. **P17, delete this page** (all). With its row in `docs/design/README.md`, once every type is built and its
-    lasting parts are in the library docs; an owner question still open moves to the design page of what it holds
-    (owner question 1, if open then, to a page for the editor's meters).
+    lasting parts are in the library docs; a step still waiting then (P5a, if patchbay's release has not come) moves
+    with its part of 4.11 and the request to patchbay to a design page for the editor's meters.
 
 ## 9. Decisions taken, and the owner's answers
 
@@ -734,7 +780,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D23 | A type meter is one of two kinds: `reduction` (dB, 0 to a declared `max`, the window's largest) and `light` (on when on in any block of the window); the kind is open on the wire | The set's readouts are a gain reduction and an open state. A window's largest reduction and any block's light keep a 2 ms limit or a brief opening visible at 30 windows a second, as a level meter's peak does; an average would hide them |
 | D24 | A type meter is the node's, not a channel's: the most reduction of any channel, a light on when any channel's is | A linked type has one gain; an unlinked one's readout is what the most-reduced channel does, the one a listener hears change. A per-channel meter is an indexed meter, which waits for a user |
 | D25 | Type meters are folded in the configuration's realtime channels, cleared by each drive's snap, read by the port block in its level window through the code in it at the window's end, carried through the level mailbox's previous window with the levels, and sent in the same `levels` notification, under the feature `meters` (each schema's `meters`, the notification's `meters`) | One window for a node's ports and meters, so a GR bar and its port's level never disagree, also when a snapshot takes a block's previous window; the fold and its read are on the one data loop in one callback, so it is wait-free with no atomic; a code swapped in carries it on, and a start never shows a reading from before its stop. Additive wire, gated as slices 5 and 6 gated theirs ([control-port.md](../control-port.md#protocol-and-features)) |
-| D26 | The editor draws each declared meter as a row below every port row (after the stacked outputs): a `reduction` as a bar hanging from 0 dB over 0 to `max`, a `light` as a lamp, "no reading" muted, from the schema alone | Beside the level meters, on their rows' geometry, so the box grows by a row per meter and nothing in `web/` names a type; below every port row, so no meter sits beside an input whatever the counts; whose components draw it is owner question 1 |
+| D26 | The editor draws each declared meter as a row below every port row (after the stacked outputs): a `reduction` as a bar hanging from 0 dB over 0 to `max`, a `light` as a lamp, "no reading" muted, from the schema alone | Beside the level meters, on their rows' geometry, so the box grows by a row per meter and nothing in `web/` names a type; below every port row, so no meter sits beside an input whatever the counts. Settled 2026-11-29 (M5, Q7): patchbay's components draw them, so ear keeps taking patchbay's model where it has the concept |
 
 **The owner's answers (2026-11-24, 2026-11-25 and 2026-11-29):**
 
@@ -746,12 +792,6 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | Q4 | Should `eq`'s `freqHz`, `gainDb` and `q` be live? | All of them, and every other adjustment too: restarts must be justified (M3, D9, D10) |
 | Q5 | Should `crossover` be three-way natively? | No, as recommended. Chaining two is exact for Linkwitz-Riley once the low band gets the second crossover's phase from allpass `eq` bands: one `allPass` band for `lr4`, two (Q 0.541 and 1.307) for `lr8`; `lr2` would need a first-order allpass `eq` doesn't have (4.8) |
 | Q6 | A gain-reduction readout for `limiter` and `compressor`, and an open light for `gate`: in this set, or a later slice? | "In this set" (M4, 2026-11-29). The type meters of 4.11, D16 revised and D23 to D26, built by P2a and P5a and shown by P11, P12 and P13 |
+| Q7 | Who draws the type meters' bar and lamp (P5a), patchbay or ear? The owner had chosen that patchbay's `Meter` owns the dB scale and that ear takes patchbay's model where it has the concept (2026-11-26, [editor.md](../editor.md#meters)); patchbay had no gain-reduction bar or lamp | "Patchbay adds them" (M5, 2026-11-29), the recommendation: patchbay gains a reduction meter drawn from its right end over a declared range, a lamp, a meter row and its size, all on its tokens (4.11's request to patchbay); it settles D26's components, and P5a waits on that release |
 
-**Open for the owner:**
-
-1. Who draws the type meters' bar and lamp (P5a)? The owner chose that patchbay's `Meter` owns the dB scale, and that
-   ear takes patchbay's model where it has the concept (2026-11-26, [editor.md](../editor.md#meters)); patchbay has no
-   gain-reduction bar or lamp. Recommendation: patchbay gains them (a `Meter` drawn from its right end over a declared
-   range, and a lamp, both on its tokens), and P5a takes the release that has them; if the owner would rather keep them
-   out of patchbay, ear draws both in its own component on patchbay's tokens, and nothing else in 4.11 changes. P2a
-   and every type's step need no answer.
+**Open for the owner:** none.
