@@ -5,11 +5,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "catch2/catch.hpp"
+#include "ear/core/latency.hpp"
 #include "ear/nodes/gain.hpp"
 #include "ear/testing/type_harness.hpp"
 #include "gain_spec.hpp"
@@ -277,4 +279,92 @@ TEST_CASE("A change of channels and gainDb together reshapes in place with gainD
 	h.process();
 	CHECK(plays(h, 0, gain::dbToFactor(-6.0F)));
 	CHECK_FALSE(told(h, ear::NodePhase::stopping));
+}
+
+TEST_CASE("Gain's in to out is a path with no delay: what lies beyond out is told on in, and beyond in on out",
+          "[gain][latency]") {
+	Harness h({.format = format});
+	running(h, NodeSettings::object());
+	const ear::LatencyPlan& plan = h->latencyPlan();
+	CHECK(plan.pairs == std::vector<ear::BankPair>{{"in", "out"}});
+	REQUIRE(plan.onPair.size() == 1);
+	CHECK(plan.onPair[0].first == ear::BankPair{"in", "out"});
+	CHECK(plan.onPair[0].second == ear::Delay{ear::Latency{0, 0}});
+	CHECK(plan.onBank.empty());
+	CHECK(plan.beyond.empty());
+
+	// A card behind out.1 (one quantum plus headroom) and a receiver's 480 frames ahead of in.2, as the engine's peers
+	// report them: a source upstream of in hears the card's playback latency, a sink downstream of out the receiver's.
+	const ear::Ports& ports = h->ports();
+	std::vector<std::optional<ear::Latency>> inputPeers(ports.inputs().size());
+	std::vector<std::optional<ear::Latency>> outputPeers(ports.outputs().size());
+	inputPeers[1] = ear::Latency{480, 480};
+	outputPeers[0] = ear::Latency{256, 512};
+	const ear::LatencyFacts facts = ear::workOut(ports, plan, inputPeers, outputPeers);
+	REQUIRE(facts.told.size() == 4);
+	CHECK(facts.told[0] == ear::Latency{256, 512}); // in.1, playback
+	CHECK(facts.told[1] == ear::Latency{256, 512}); // in.2
+	CHECK(facts.told[2] == ear::Latency{480, 480}); // out.1, capture
+	CHECK(facts.told[3] == ear::Latency{480, 480}); // out.2
+
+	// And it holds no audio: an impulse at frame 100 of a block leaves at frame 100.
+	feed(h, 0.0F);
+	h.input(gain::in, 0)[100] = 1.0F;
+	h.process();
+	const std::span<const float> played = h.output(gain::out, 0);
+	for (std::size_t i = 0; i < format.maxBlock; ++i) {
+		INFO(i);
+		CHECK(played[i] == (i == 100 ? 1.0F : 0.0F));
+	}
+}
+
+TEST_CASE("Gain's latency path stays the configuration's across a reshape of channels", "[gain][latency][reshape]") {
+	Harness h({.format = format, .autoComplete = false});
+	running(h, NodeSettings::object());
+	CHECK(h.change({{"channels", 4}}) == ear::NodeOutcome::reshape);
+	h->completeBarrier();
+	h.process();
+	REQUIRE(h->ports().inputs().size() == 4);
+	const ear::LatencyPlan& plan = h->latencyPlan();
+	CHECK(plan.pairs == std::vector<ear::BankPair>{{"in", "out"}});
+	REQUIRE(plan.onPair.size() == 1);
+	CHECK(plan.onPair[0].second == ear::Delay{ear::Latency{0, 0}});
+	std::vector<std::optional<ear::Latency>> inputPeers(4);
+	std::vector<std::optional<ear::Latency>> outputPeers(4);
+	outputPeers[3] = ear::Latency{256, 256};
+	const ear::LatencyFacts facts = ear::workOut(h->ports(), plan, inputPeers, outputPeers);
+	for (std::size_t port = 0; port < 4; ++port) CHECK(facts.told[port] == ear::Latency{256, 256});
+}
+
+TEST_CASE("Gain's clipping latch survives a reshape of channels and a stop and a start, until reset-clip",
+          "[gain][reshape]") {
+	Harness h({.format = format});
+	running(h, {{"gainDb", 6.0}}, 1.0F);
+	REQUIRE(h.status<gain::clipping>() == ear::StatusValue(true));
+	REQUIRE(h.events().size() == 1);
+	h.live<gain::gainRow>(-6.0);
+	for (int block = 0; block < 5; ++block) h.process();
+	REQUIRE(h.status<gain::clipping>() == ear::StatusValue(true)); // below full scale now, still latched
+
+	CHECK(h.change({{"channels", 4}, {"gainDb", -6.0}}) == ear::NodeOutcome::reshape);
+	feed(h, 1.0F);
+	for (int block = 0; block < 4; ++block) h.process();
+	REQUIRE(h->ports().outputs().size() == 4);
+	CHECK(plays(h, 3, gain::dbToFactor(-6.0F))); // the new code plays, under full scale
+	CHECK(h.status<gain::clipping>() == ear::StatusValue(true));
+	CHECK(h.events().size() == 1);
+
+	REQUIRE(h.stop().has_value());
+	REQUIRE(h.phase() == "stopped");
+	REQUIRE(h.start().has_value());
+	if (h.phase() != "running") h->completeBarrier(); // the start's drive
+	REQUIRE(h.phase() == "running");
+	feed(h, 1.0F);
+	for (int block = 0; block < 4; ++block) h.process();
+	CHECK(h.status<gain::clipping>() == ear::StatusValue(true));
+	CHECK(h.events().size() == 1);
+
+	CHECK(h.trigger<gain::resetClip>());
+	h.process();
+	CHECK(h.status<gain::clipping>() == ear::StatusValue(false));
 }

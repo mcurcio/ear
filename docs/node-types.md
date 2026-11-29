@@ -66,15 +66,22 @@ node gain amp2 { channels 4; gainDb -6; trimDb.3 -1.5; invert.2 true; }
   `retuned`, and standard output writes one `param` record per key
   ([output-records.md](output-records.md#param)).
 - **Channels in place.** A change of `channels` is a [reshape in place](architecture.md#reshapes): the channels kept
-  play on with no gap and the node never stops; the type's change version gives a code for the new ports, its clip
-  latch clear. A trim or inversion is taken for every member up to 64, whatever `channels` is; one above the count is
-  kept, inactive, and plays its value from the first sample of the channel a later reshape makes active (`trimDb.3 -6`
+  play on with no gap and the node never stops; the type's change version gives a code for the new ports, on the
+  same clip latch. A trim or inversion is taken for every member up to 64, whatever `channels` is; one above the count
+  is kept, inactive, and plays its value from the first sample of the channel a later reshape makes active (`trimDb.3 -6`
   with `channels 2`, then `channels 4`: channel 3 is -6 dB from its first sample, with no ramp from 0 dB). A trim above
   64 is refused `trimDb.65: no such member (channels is at most 64)`.
 - **Clipping.** The status flag `clipping` turns true the first block an output goes above full scale and stays true
   (latched) until the action `reset-clip` clears it; the event `clipped` (`warn`, "channel {channel} clipped at {peakDb}
   dB", the first channel over and its peak) is raised once per latch. It never limits: what is above full scale is
-  passed on.
+  passed on. The latch is the instance's, not the code's (the code that plays reads and writes it, and only one plays
+  at a time), so a reshape of `channels`, a stop and a start keep it, as they keep the configuration; only `reset-clip`
+  clears it, and a restart, which makes a new configuration, starts it clear.
+- **Latency.** Its configuration declares `in` to `out` a path with no delay
+  ([writing-a-node-type.md](writing-a-node-type.md#latency)), so it is no latency barrier: a sink downstream (a
+  `sendspin` node's `to`) stamps its chunks with what lies upstream of `in`, and a source upstream (an `airplay` node's)
+  is told the playback latency of the card behind `out`. Its change version declares none, so the path stays across a
+  reshape (`in` and `out` are the same banks at any count). It holds no audio: a sample leaves on the frame it came in.
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 
 ## `file`

@@ -1658,6 +1658,14 @@ early enough). The framework works the configuration's plan out at configure's r
 does not fit the node's ports fails it `start-failed` with `configure gave a latency plan that does
 not fit: <why>`.
 
+**A code that declares no path is a latency barrier.** A code of the type's own carries only the paths
+its configuration declares, so a transform that declares none tells neither way: a sink behind it
+stamps its chunks as if nothing lay upstream, and a source before it is told no playback latency.
+So a type whose code passes audio from an input bank to an output bank declares that path, with
+`Latency{0, 0}` when it holds no audio (`gain`: [node-types.md](node-types.md#gain)). A change
+version that declares nothing keeps the configuration's paths; one that declares any replaces them
+from the commit point, so it declares every path again.
+
 ## Rules the framework enforces
 
 **At compile time**, each with its reason as the error (the cases are

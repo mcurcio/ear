@@ -47,12 +47,14 @@ inline float dbToFactor(float db) noexcept { return std::exp2(db * 0.16609640474
 /// gainDb's minimum is silence (its row's minIsSilence), whatever the trim adds: exact zeros, never 10^(-90/20).
 inline float gainToFactor(float db) noexcept { return db <= -90.0F ? 0.0F : dbToFactor(db); }
 
+/// A view of its instance's latch: the code that plays reads and writes it, so a code a reshape swaps in carries it on
+/// (docs/node-types.md#gain). Only one code plays at a time, on the data thread, and no code's prepare touches it.
 struct GainCode {
-	/// An output went above full scale since the code was made or reset-clip was last invoked.
-	bool latched = false;
+	/// An output went above full scale since the configuration was made or reset-clip was last invoked.
+	bool* latched;
 
 	void process(Io<spec> io, const GraphCycle&) noexcept {
-		if (io.triggered<resetClip>()) latched = false;
+		if (io.triggered<resetClip>()) *latched = false;
 		const Smoothed gain = io.param<gainRow>();
 		const Smoothed mute = io.param<muteRow>();
 		const auto ins = io[in];
@@ -75,12 +77,12 @@ struct GainCode {
 			}
 			float peak = 0.0F;
 			for (std::uint32_t i = 0; i < io.frames(); ++i) peak = std::max(peak, std::abs(sink[i]));
-			if (peak > 1.0F && !latched) {
-				latched = true;
+			if (peak > 1.0F && !*latched) {
+				*latched = true;
 				io.raise<clipped>(static_cast<std::int64_t>(c + 1), 20.0 * std::log10(static_cast<double>(peak)));
 			}
 		}
-		io.set<clipping>(latched);
+		io.set<clipping>(*latched);
 	}
 };
 
@@ -88,10 +90,21 @@ struct Gain {
 	static Members<spec> ports(const Checked& s) {
 		return {in(members(s.get<channelsRow>())), out(members(s.get<channelsRow>()))};
 	}
-	Configured configure(CreateOf<spec>& cx, const Checked&) { return cx.applied(GainCode{}); }
-	/// Called only for a change of channels, its one row that is not live: a code for the new ports, its latch clear.
-	/// The live rows' slots stay with the configuration, so every ramp in flight goes on across the swap.
-	Changed configure(ChangeOf<spec>& cx, const Checked&, const Checked&) { return cx.applied(GainCode{}); }
+	/// The clipping latch, the instance's for the configuration's life: a stop, a start and a reshape keep it, and only
+	/// reset-clip clears it.
+	bool latched = false;
+
+	/// `in` to `out` is a path with no delay, so the code is no latency barrier: a sink behind it stamps with what
+	/// lies upstream of `in`, and a source before it is told what lies downstream of `out`
+	/// (docs/writing-a-node-type.md#latency).
+	Configured configure(CreateOf<spec>& cx, const Checked&) {
+		cx.declareLatency(in, out, Latency{0, 0});
+		return cx.applied(GainCode{&latched});
+	}
+	/// Called only for a change of channels, its one row that is not live: a code for the new ports, on the same latch.
+	/// It declares no latency, so the configuration's path stays (`in` and `out` are the same banks at any count). The
+	/// live rows' slots stay with the configuration, so every ramp in flight goes on across the swap.
+	Changed configure(ChangeOf<spec>& cx, const Checked&, const Checked&) { return cx.applied(GainCode{&latched}); }
 };
 
 } // namespace ear::nodes::gain

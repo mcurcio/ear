@@ -811,7 +811,8 @@ The pairs are the pass-through's, so a card block forwards the card's playback l
 `latencyMs` is its `beyond` entry on `from_rtp` (`moduleRunDelay`; rtp-source's ports report zero,
 not the buffer, resampling or not),
 which the framework adds and `rtp`'s pass-through carries to `stream`. A configuration declares its
-own with `declareLatency` (no shipped type does today); `sendspin`'s source on `from_server` (its
+own with `declareLatency`: `gain` declares `in` to `out` with no delay, so its code carries latency both ways
+([node-types.md](node-types.md#gain)); `sendspin`'s source on `from_server` (its
 inside bank of what the server sends) adds its ring beyond that bank, which its pass-through carries
 to `from`, and its pair from `to` to `to_server` (its sink's bank) adds nothing, so the sink's
 chunks carry what lies upstream of `to`. Frames are at the

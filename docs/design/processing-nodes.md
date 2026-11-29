@@ -1,6 +1,6 @@
 # Processing nodes: level, dynamics, tone and speaker management
 
-Status: designed against what slices 3d, 5 and 6 built; not built but for `gain` (section 4.1). The owner answered its
+Status: designed against what slices 3d, 5 and 6 built; not built but for `gain` ([node-types.md](../node-types.md#gain)). The owner answered its
 questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
 justified, and the dynamics types' readouts (gain reduction, a gate's open light) are in this set, as the type meters
 of section 4.11, which patchbay draws (P5a waits on the patchbay release that has them, 4.11). It sets out the catalogue of processing node types (transforms, in [the timing
@@ -61,7 +61,7 @@ A **restart** (a 5 ms fade out, a gap while it reconfigures and a 5 ms fade in:
 
 | Tier | Type | Ports | What it is for |
 |---|---|---|---|
-| 1 Level | `gain` | `in.1..N` → `out.1..N` | Volume, mute, per-channel trim, polarity. Built ([node-types.md](../node-types.md#gain)); 4.1 says what it still owes |
+| 1 Level | `gain` | `in.1..N` → `out.1..N` | Volume, mute, per-channel trim, polarity. Built ([node-types.md](../node-types.md#gain)) |
 | 1 Level | `mix` | `in1.1..C` … `in8.1..C` → `out.1..C` | A console: up to 8 C-channel inputs, each with its own level and mute, plus a master level |
 | 1 Level | `select` | `in1.*` … `in8.*` → `out.*` | A source selector that crossfades: radio, AirPlay or Sendspin into one zone |
 | 2 Dynamics | `limiter` | `in.*` → `out.*` | A brickwall ceiling with lookahead: protects speakers and keeps a summed bus out of clipping |
@@ -96,8 +96,7 @@ live members, each family counted at its count row's maximum, are under the buil
 `eq`'s 33; the built `gain` has 130). Every type declares a path from each input bank to each output bank, of no delay unless the row says
 otherwise (D13), so latency downstream reaches every source upstream. Every type keeps its signal state in the
 instance, not the code (D12), so a code a change or a reshape swaps in carries on sample for sample, and a start after
-a stop begins from rest (section 5). `gain`'s `clipping` latch is not signal state, but it moves to the instance too
-(4.1), so a reshape keeps it.
+a stop begins from rest (section 5).
 
 **A fade in flight finishes first (D21).** A crossfade a code runs from a state the instance keeps (a delay's taps, an
 `eq` band's type) is never cut short: a newer target that arrives while one runs, by a step or by a code a commit
@@ -116,21 +115,8 @@ No type here has a `check` across rows, so none can refuse a retune, and no gest
 
 ### 4.1 `gain` (built)
 
-Slice 6 built everything this page designed for it, and as designed: `channels` a reshape in place, live `gainDb`
-(-90 to +24 dB, -90 silence, ramp 20), live boolean `mute` (ramp 10, D7), live families `trimDb.N` (ramp 20) and
-`invert.N` (ramp 10, from +1 through 0 to -1), and the latched `clipping` flag, `clipped` event and `reset-clip`
-trigger ([node-types.md](../node-types.md#gain)).
-
-What it lacks is one line: its `configure` declares no path from `in` to `out`, so its code is a latency barrier.
-A sink downstream of it (a `sendspin` node's `to`) stamps its chunks with no upstream latency, and a source upstream of
-it (an `airplay` node's) is told no playback latency from the card behind it. It must declare `in` to `out` with no
-delay (D13, step P1). Its reshape's change version needs no declaration of its own: one that declares none keeps the
-configuration's, and `in` and `out` are the same banks at any channel count.
-
-Its `clipping` latch is `GainCode`'s `latched` member today, and the change version makes a new `GainCode{}`, so a
-reshape of `channels` clears `clipping` though nothing reset it. P1 moves the latch to the instance, read and written
-by the code that plays (only one code runs at a time), so only `reset-clip` clears it; a stop and a start keep it, as
-they keep the configuration. Nothing else is to be added.
+Built, with its latency path from `in` to `out` and its clip latch kept by the instance
+([node-types.md](../node-types.md#gain)). Nothing is to be added.
 
 ### 4.2 `mix`
 
@@ -596,7 +582,7 @@ instance tells them apart by counting its codes that are prepared and not yet re
 `prepare` that finds another prepared is a change while the old code plays, and carries the state; one that finds
 none is a start (the first, or after a stop, or of a code a change made while stopped) and resets the state it views
 to rest before the first block. `release` lowers the count. `gain`'s latch is not signal state and is never reset by it
-(4.1).
+([node-types.md](../node-types.md#gain)).
 
 ## 6. Tests
 
@@ -608,7 +594,6 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 
 | What | Proved by |
 |---|---|
-| `gain`: latency through it, the latch kept | The harness's plan carries `in` to `out` with no delay, and a sink behind it is told what lies upstream of `in`. A clip latched, then `channels 2 → 4`: `clipping` is still true until `reset-clip` |
 | `ear_dsp`'s `ChannelStates`: lifetimes and starts | A reshape 4 → 2 superseded before its commit by another change: the running 4-channel code still reads blocks 3 and 4 intact (no block is freed while a code views it: the test counts each block's destruction), the superseded set's new blocks are freed with its code, and the next change builds from the running code's set. A stop and a start: the start's `prepare` resets the state, a change's `prepare` while the old code plays leaves it |
 | `mix`: per-input level, master, an input of no members | Two DC inputs come out as the weighted sum. `inputs 3` has banks `in4` to `in8` with no members, and paths from `in1` to `in3` alone. 8 inputs of 64 channels run with every output written |
 | `select`: crossfade | Two DC inputs at 1 and -1: the sum of squares of the weights stays 1 within 1e-6 across the fade, and a third step mid-fade fades from where it was. `fadeMs 0` cuts at the step's first frame with every output finite. An `input` above `inputs` plays silence and `playing` says `none`; `playing` names the input faded to from the step's block |
@@ -630,8 +615,7 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 ## 7. What it changes in the built system
 
 When built: `docs/node-types.md` gains a section per type, a row in its ports table and its count of types;
-`docs/architecture.md`'s packages table gains `ear_dsp` and the node types' row each type; `docs/engine.md`'s "no
-shipped type does today" of `declareLatency` goes; `test/nodes/all_types.hpp` gains each type's valid settings;
+`docs/architecture.md`'s packages table gains `ear_dsp` and the node types' row each type; `test/nodes/all_types.hpp` gains each type's valid settings;
 `test/protocol/types.json` gains each type's schema and its new hash, regenerated from the real ear in the type's
 commit ([control-port.md](../control-port.md#type-schemas)). The wire changes once, by the feature `meters` (4.11,
 D25, step P2a), with `docs/control-port.md`, its fixtures, `src/control/` and `web/src/protocol.ts` in one commit;
@@ -652,11 +636,7 @@ one step that changes the wire, in one commit with `docs/control-port.md`, `test
 `make test`; P5, P5a and P14 are the editor's (both too), and none of them changes the wire. The numbers below are the
 order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step added after the first list.
 
-1. **P1, `gain` declares its latency path and keeps its latch** (none before it). `Gain::configure` declares `in` to
-   `out` with `Latency{0, 0}` (4.1, D13); its change version declares nothing, keeping it. The `clipping` latch moves
-   from `GainCode` to the instance (4.1). Harness tests: the plan carries the pair, a peer's latency beyond `out` is
-   told on `in`, and a latch survives `channels 2 → 4`. `node-types.md#gain` says both; `engine.md`'s "no shipped type
-   does today" goes. `fix(gain)`.
+1. **P1, `gain`'s latency path and latch**: built ([node-types.md](../node-types.md#gain)).
 2. **P2, `ear_dsp`'s first blocks** (none). The package (`src/dsp`, `ear_dsp`, linking `ear_core` for `SampleRate`
    and `FrameClock` only) with dB and factor conversion (moved from `gain_spec.hpp`, `gain` linking `ear_dsp`),
    `DelayLine`, `TapCrossfade` (two taps, linear, a waiting tap: D21), `EqualPowerFade` and `ChannelStates<T>` with
@@ -767,7 +747,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D10 | Filters (`eq`, `crossover`) are TPT state-variable filters with the cookbook's responses, retuned per piece of at most 32 frames while a parameter ramps (`forSegments`) | A direct-form biquad whose coefficients move can burst; a TPT filter stays stable and smooth under modulation, with the same steady response |
 | D11 | A change of delay (`delay`'s `ms.N`, `limiter`'s `lookaheadMs`) is in place: a line sized for the maximum, kept by the instance, read by a new code from a new tap that crossfades from the old over 20 ms, the new latency declared at the commit point | Only a change version declares latency (the built rule 3 of the change marks); the crossfade avoids the click a jumping tap makes |
 | D12 | Each type's signal state lives in its instance, per channel (`ChannelStates<T>`), and its code is a view of it; a block is freed on the main loop when the last code viewing it and the instance's current set let go, a superseded change's set is dropped with its code, and a `prepare` with no other code prepared (a start) resets the state to rest | A swapped-in code otherwise starts afresh, and its `prepare` may not read what the old code is using. So a change in place or a reshape keeps every kept channel's filters, envelopes and lines sample for sample. A change version can run while the original code still plays (a supersession), so no block may be freed by the calendar of change versions; and a start must not play what was left before its stop |
-| D13 | Every processing type declares a path from each input bank to each output bank, with no delay unless it holds audio; `gain` too | Without a path a code is a latency barrier: a sink behind it stamps too late and a source before it is told no playback latency. A change version that declares any path replaces the plan, so it declares every path again |
+| D13 | Every processing type declares a path from each input bank to each output bank, with no delay unless it holds audio, as `gain` does ([writing-a-node-type.md](../writing-a-node-type.md#latency)) | Without a path a code is a latency barrier: a sink behind it stamps too late and a source before it is told no playback latency. A change version that declares any path replaces the plan, so it declares every path again |
 | D14 | `select`'s `input` is a choice of `none` and the bank names; one above `inputs` plays as `none`, and the `playing` field says what sounds | A choice reads as its bank in `ear.conf` and draws as a select. Refusing it would make lowering `inputs` refuse a file, which a family member above its count never does |
 | D15 | `eq`'s change of `type.N` seeds the new core with the old core's state and crossfades 20 ms; `crossover` runs all three slopes' cascades at all times and crossfades 50 ms between them, accepting a brief dip near the crossover frequency | A TPT band's responses share one core's state, so the seed is a warm start. Cascades of different orders share none: one started from rest would add a start-up transient (a period at 80 Hz is 12.5 ms), and running all three costs at most 8 sections per output per channel. Their phases differ near fc (up to 180°), so the mid-fade dip there is inherent to any crossfade; slope changes are rare, and a restart would be a gap of everything |
 | D16 | Revised 2026-11-29 (M4): `limiter`'s, `compressor`'s and `gate`'s gain reduction and `gate`'s open light are in this set, as type meters on the levels channel (4.11), never status fields. (It said first: none in v1, since a status field cannot carry them) | A value that moves every block would, as status, write a record each time it changes on standard output and to every client, and trip `ear.status-flapping` (10 changes in 10 s by default): status is for facts, not meters. The levels channel is already a meter's: a latest value per window, 30 a second, never queued, never on standard output |
