@@ -10,6 +10,7 @@
 #include <span>
 
 #include "ear/core/lifecycle.hpp"
+#include "ear/dsp/level.hpp"
 
 namespace ear::nodes::gain {
 
@@ -42,10 +43,8 @@ inline constexpr TypeSpec spec{.settings = SettingsTable<channelsRow, gainRow, m
                                .actions = ActionTable<resetClip>{}};
 using Checked = CheckedOf<spec>;
 
-/// 10^(dB / 20), as 2^(dB × log2(10) / 20).
-inline float dbToFactor(float db) noexcept { return std::exp2(db * 0.16609640474F); }
 /// gainDb's minimum is silence (its row's minIsSilence), whatever the trim adds: exact zeros, never 10^(-90/20).
-inline float gainToFactor(float db) noexcept { return db <= -90.0F ? 0.0F : dbToFactor(db); }
+inline float gainToFactor(float db) noexcept { return dsp::dbToFactorOrSilence(db, -90.0F); }
 
 /// A view of its instance's latch: the code that plays reads and writes it, so a code a reshape swaps in carries it on
 /// (docs/node-types.md#gain). Only one code plays at a time, on the data thread, and no code's prepare touches it.
@@ -65,7 +64,7 @@ struct GainCode {
 			// A boolean ramps as a weight from 0 to 1 (docs/writing-a-node-type.md#live-rows): mute fades to 0, invert
 			// swings the factor from 1 through 0 to -1.
 			const auto factorAt = [&](std::uint32_t i) {
-				return gainToFactor(gain[i]) * dbToFactor(trim[i]) * (1.0F - mute[i]) * (1.0F - 2.0F * invert[i]);
+				return gainToFactor(gain[i]) * dsp::dbToFactor(trim[i]) * (1.0F - mute[i]) * (1.0F - 2.0F * invert[i]);
 			};
 			const std::span<const float> source = ins[c];
 			const std::span<float> sink = outs[c];

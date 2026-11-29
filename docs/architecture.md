@@ -63,6 +63,7 @@ Each C++ package lives in `src/<package>/` with its own `CMakeLists.txt`, public
 | `ear_node_white`, `ear_node_gain`, `ear_node_file`, `ear_node_card`, `ear_node_rtp`, `ear_node_sendspin`, `ear_node_airplay` (`src/nodes/<type>`) | One built-in node type each ([node-types.md](node-types.md)) | Another node type; PipeWire or the framework's threads (only `ear_core`'s interfaces: no type links `ear_pipewire`, `ear_runtime`, `ear_control`, `ear_config` or `ear_server`) |
 | `ear_all_node_types` (`src/all_node_types`) | `allNodeTypes()`, the one list of node types, generated at configure from the folders in `src/nodes/` | Naming a type by hand |
 | `ear_pipewire` (`src/pipewire`) | The in-process engine and the adapters that implement `ear_core`'s interfaces: port blocks, links, live ports, sinks, sources, engine companions (sound cards, module-run converters: RTP receivers and pipe receivers), the main-loop executor, the engine's log ([engine.md](engine.md)); the callback boundary every C callback ear gives PipeWire goes through ([below](#the-callback-boundary)) | Policy; a C callback registered outside the boundary |
+| `ear_dsp` (`src/dsp`) | The realtime-safe signal blocks the processing node types share, each `noexcept` and allocation-free after construction: dB and factor conversion (`level.hpp`); `DelayLine`, a line of a fixed length, and `TapCrossfade`, the linear fade between two of its taps; `EqualPowerFade`, the equal-power fade between sources and silence; `ChannelStates<T>`, a type's state per channel kept in its instance and viewed by its codes ([writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)) | A thread, a clock, PipeWire, or anything of ear's but `ear_core`'s `SampleRate` and `FrameClock` |
 | `ear_mdns` (`src/mdns`) | A node's mDNS listing (`Advertiser`, its `Listing` and `listingRefused`): one DNS-SD service instance probed, renamed on a clash, announced, answered and said goodbye to over its own socket on port 5353, run on whichever loop of the node type keeps it ([node-types.md](node-types.md#mdns)); mjansson/mdns, privately. Its waits (RFC 6762's protocol time) are a timerfd of its own behind its descriptor, an epoll its owner's loop watches | A thread; anything of ear's |
 | `ear_output` (`src/output`) | Where standard output goes: the output thread, the capture of descriptors 1 and 2, the main-loop watchdog ([output-records.md](output-records.md)) | A record's text |
 | `ear_control` (`src/control`) | Standard output's one encoder (`StatusLog`); the JSON-RPC protocol (envelope, decoding, commands, events, sessions); the wire types of the graph file and the lifecycle; `MainLoopGateway`, the one crossing between the main loop and the control thread | Sockets; graph rules; knobly |
@@ -72,13 +73,14 @@ Each C++ package lives in `src/<package>/` with its own `CMakeLists.txt`, public
 | `web/` | The graph editor (React, React Flow, Vite; [editor.md](editor.md)) | Graph rules: it draws only what ear announced and never parses knobly |
 
 **Dependency rules.** Dependencies point one way: `ear_core` is below everything; the node types,
-`ear_runtime`, `ear_pipewire`, `ear_control` and `ear_config` depend on it; `ear_control` is below
+`ear_dsp`, `ear_runtime`, `ear_pipewire`, `ear_control` and `ear_config` depend on it; `ear_control` is below
 `ear_server` and `ear_config`; `ear_folder` is below `ear_runtime`, `ear_node_sendspin` and
-`ear_config`; `ear_mdns` is below the node types that keep a listing (`ear_node_sendspin`, `ear_node_airplay`); `ear`
-links all of them, and links the node types only through `ear_all_node_types`. No node type links
-another, nor `ear_runtime`, `ear_pipewire`, `ear_control`, `ear_config` or `ear_server` (configure
-refuses each, `cmake/NodeType.cmake`); a node type may link `ear_mdns`, which is no node type.
-`ear_output`, `ear_folder` and `ear_mdns` depend on nothing of ear's. No Boost,
+`ear_config`; `ear_mdns` is below the node types that keep a listing (`ear_node_sendspin`, `ear_node_airplay`), and
+`ear_dsp` below those that share its blocks (`ear_node_gain`); `ear` links all of them, and links the node types only
+through `ear_all_node_types`. No node type links another, nor `ear_runtime`, `ear_pipewire`, `ear_control`,
+`ear_config` or `ear_server` (configure refuses each, `cmake/NodeType.cmake`); a node type may link `ear_mdns` and
+`ear_dsp`, which are no node types: what two types share goes there, below them. `ear_output`, `ear_folder` and
+`ear_mdns` depend on nothing of ear's, and `ear_dsp` on `ear_core` alone. No Boost,
 knobly or sendspin-cpp type appears in a public header.
 
 **An interface lives with the package that consumes it.** `node_host.hpp` declares

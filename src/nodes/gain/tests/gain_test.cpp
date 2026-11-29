@@ -12,6 +12,7 @@
 
 #include "catch2/catch.hpp"
 #include "ear/core/latency.hpp"
+#include "ear/dsp/level.hpp"
 #include "ear/nodes/gain.hpp"
 #include "ear/testing/type_harness.hpp"
 #include "gain_spec.hpp"
@@ -93,8 +94,8 @@ TEST_CASE("Gain passes unity at 0 dB, halves near -6 dB and mutes to zero, once 
 	Harness six({.format = format});
 	running(six, {{"gainDb", -6.0}});
 	CHECK(six.output(gain::out, 0)[0] == Approx(0.5 * 0.5012).epsilon(1e-4));
-	CHECK(plays(six, 0, 0.5F * gain::dbToFactor(-6.0F)));
-	CHECK(plays(six, 1, 0.5F * gain::dbToFactor(-6.0F)));
+	CHECK(plays(six, 0, 0.5F * ear::dsp::dbToFactor(-6.0F)));
+	CHECK(plays(six, 1, 0.5F * ear::dsp::dbToFactor(-6.0F)));
 
 	Harness muted({.format = format});
 	running(muted, {{"mute", true}});
@@ -152,18 +153,18 @@ TEST_CASE("Gain's mute and invert ramp over 10 ms, never stepping further in a f
 TEST_CASE("Gain's trims are per channel, on top of gainDb", "[gain]") {
 	Harness h({.format = format});
 	running(h, {{"channels", 3}, {"gainDb", -6.0}, {"trimDb.1", 6.0}, {"trimDb.3", -12.0}});
-	CHECK(plays(h, 0, 0.5F * (gain::dbToFactor(-6.0F) * gain::dbToFactor(6.0F))));
+	CHECK(plays(h, 0, 0.5F * (ear::dsp::dbToFactor(-6.0F) * ear::dsp::dbToFactor(6.0F))));
 	CHECK(h.output(gain::out, 0)[0] == Approx(0.5).epsilon(1e-5));
-	CHECK(plays(h, 1, 0.5F * (gain::dbToFactor(-6.0F) * gain::dbToFactor(0.0F))));
-	CHECK(plays(h, 2, 0.5F * (gain::dbToFactor(-6.0F) * gain::dbToFactor(-12.0F))));
+	CHECK(plays(h, 1, 0.5F * (ear::dsp::dbToFactor(-6.0F) * ear::dsp::dbToFactor(0.0F))));
+	CHECK(plays(h, 2, 0.5F * (ear::dsp::dbToFactor(-6.0F) * ear::dsp::dbToFactor(-12.0F))));
 
 	// One trim moved live moves its channel alone, over gainDb's 20 ms.
 	h.live<gain::trimRow>(1, 6.0);
 	const std::vector<float> frames = outputOver(h, 1024, 256, 1);
 	CHECK(frames[958] < frames[959]);
-	CHECK(frames[959] == 0.5F * (gain::dbToFactor(-6.0F) * gain::dbToFactor(6.0F)));
-	CHECK(plays(h, 0, 0.5F * (gain::dbToFactor(-6.0F) * gain::dbToFactor(6.0F))));
-	CHECK(plays(h, 2, 0.5F * (gain::dbToFactor(-6.0F) * gain::dbToFactor(-12.0F))));
+	CHECK(frames[959] == 0.5F * (ear::dsp::dbToFactor(-6.0F) * ear::dsp::dbToFactor(6.0F)));
+	CHECK(plays(h, 0, 0.5F * (ear::dsp::dbToFactor(-6.0F) * ear::dsp::dbToFactor(6.0F))));
+	CHECK(plays(h, 2, 0.5F * (ear::dsp::dbToFactor(-6.0F) * ear::dsp::dbToFactor(-12.0F))));
 }
 
 TEST_CASE("Gain latches clipping once with its event, and reset-clip clears it", "[gain]") {
@@ -201,8 +202,8 @@ TEST_CASE("A change of gainDb is a retune: no hook, no restart, the level rampin
 	CHECK(h.change({{"gainDb", -6.0}}) == ear::NodeOutcome::retune);
 	const std::vector<float> frames = outputOver(h, 1024);
 	CHECK(frames[0] < 1.0F);
-	CHECK(frames[958] > gain::dbToFactor(-6.0F));
-	CHECK(frames[959] == gain::dbToFactor(-6.0F));
+	CHECK(frames[958] > ear::dsp::dbToFactor(-6.0F));
+	CHECK(frames[959] == ear::dsp::dbToFactor(-6.0F));
 	for (std::size_t i = 1; i < frames.size(); ++i) REQUIRE(frames[i] <= frames[i - 1]);
 	CHECK(h->healths().size() == healths); // nothing told: no phase moved
 	CHECK(h.swaps() == 0);
@@ -212,7 +213,7 @@ TEST_CASE("Gain's channels go from 2 to 4 and back in place, channels 1 and 2 ne
           "[gain][reshape]") {
 	Harness h({.format = format, .autoComplete = false});
 	running(h, {{"gainDb", -6.0}});
-	const float level = 0.5F * gain::dbToFactor(-6.0F);
+	const float level = 0.5F * ear::dsp::dbToFactor(-6.0F);
 	CHECK(h.change({{"channels", 4}, {"gainDb", -6.0}}) == ear::NodeOutcome::reshape);
 	CHECK(h.phase() == "reconfiguring");
 	feed(h, 0.5F);
@@ -247,7 +248,7 @@ TEST_CASE("A trim written for an inactive channel plays from that channel's firs
 	CHECK(h.change({{"channels", 4}, {"trimDb.3", -6.0}}) == ear::NodeOutcome::reshape);
 	feed(h, 0.5F);
 	h.process();
-	CHECK(plays(h, 2, 0.5F * gain::dbToFactor(-6.0F))); // from its first sample: no ramp from 0 dB
+	CHECK(plays(h, 2, 0.5F * ear::dsp::dbToFactor(-6.0F))); // from its first sample: no ramp from 0 dB
 	CHECK(plays(h, 3, 0.5F));
 	CHECK(plays(h, 0, 0.5F));
 }
@@ -261,8 +262,8 @@ TEST_CASE("A trim and an inversion changed with the channels that make them acti
 	CHECK(h.change({{"channels", 4}, {"trimDb.3", -6.0}, {"invert.4", true}}) == ear::NodeOutcome::reshape);
 	feed(h, 0.5F);
 	h.process();
-	CHECK(plays(h, 2, 0.5F * gain::dbToFactor(-6.0F))); // no ramp from 0 dB
-	CHECK(plays(h, 3, -0.5F));                          // no swing through zero
+	CHECK(plays(h, 2, 0.5F * ear::dsp::dbToFactor(-6.0F))); // no ramp from 0 dB
+	CHECK(plays(h, 3, -0.5F));                              // no swing through zero
 	CHECK(plays(h, 0, 0.5F));
 }
 
@@ -273,11 +274,11 @@ TEST_CASE("A change of channels and gainDb together reshapes in place with gainD
 	CHECK(h.change({{"channels", 3}, {"gainDb", -6.0}}) == ear::NodeOutcome::reshape);
 	feed(h, 1.0F);
 	const std::vector<float> frames = outputOver(h, 1024, 256, 2);
-	CHECK(frames[958] > gain::dbToFactor(-6.0F));
-	CHECK(frames[959] == gain::dbToFactor(-6.0F));
+	CHECK(frames[958] > ear::dsp::dbToFactor(-6.0F));
+	CHECK(frames[959] == ear::dsp::dbToFactor(-6.0F));
 	CHECK(h.output(gain::out, 0)[255] == frames[1023]); // channel 1 on the same ramp
 	h.process();
-	CHECK(plays(h, 0, gain::dbToFactor(-6.0F)));
+	CHECK(plays(h, 0, ear::dsp::dbToFactor(-6.0F)));
 	CHECK_FALSE(told(h, ear::NodePhase::stopping));
 }
 
@@ -350,7 +351,7 @@ TEST_CASE("Gain's clipping latch survives a reshape of channels and a stop and a
 	feed(h, 1.0F);
 	for (int block = 0; block < 4; ++block) h.process();
 	REQUIRE(h->ports().outputs().size() == 4);
-	CHECK(plays(h, 3, gain::dbToFactor(-6.0F))); // the new code plays, under full scale
+	CHECK(plays(h, 3, ear::dsp::dbToFactor(-6.0F))); // the new code plays, under full scale
 	CHECK(h.status<gain::clipping>() == ear::StatusValue(true));
 	CHECK(h.events().size() == 1);
 

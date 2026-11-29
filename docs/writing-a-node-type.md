@@ -799,6 +799,52 @@ channels belong to the configuration: a code a change swaps in writes the same o
 keeps the value the old code last wrote, and a new configuration's fields start at their initial
 values again.
 
+### State across a change and a start
+
+A code a change version swaps in starts afresh unless the type carries its state into it, and its `prepare` runs
+while the old code still plays, so it may not copy the old code's state ([the change version](#the-change-version)).
+So a type whose code keeps signal state (filter states, envelopes, delay lines and their write positions, the weights
+of a fade) keeps it in its **instance**, and each code is a view of it. Only one code plays at a time (the swap is
+one invoke between two cycles), so the new code carries on from the last sample the old one wrote, and a change in
+place or a reshape is no discontinuity. `gain`'s clip latch is kept the same way ([node-types.md](node-types.md#gain)).
+
+`ear_dsp`'s `ChannelStates<T>` (`ear/dsp/channel_states.hpp`) holds such state, one block of `T` per channel (and a
+`ChannelStates` of one block holds what the channels share, a linked detector), by these rules:
+
+- **configure** makes the set: `View v = states.create(count, make)`, block `c` made by `make(c)`, and answers with a
+  code that holds `v`. The code's `prepare` calls `v.prepare()` and its `release` `v.release()`; a view is move-only,
+  so the code is too.
+- **The change version** that answers with a new code builds its set with `states.change(old count, now count, make)`:
+  the blocks of the channels that stay are the current set's, the added ones are made. It never replaces the current
+  set: the new set is kept aside as pending with the count it was made for. The type is told of no commit, so the next
+  change version's `old` tells which happened: `old`'s count equal to the pending set's means that change committed,
+  and its set becomes current; anything else means it was superseded, stopped or fell back, and its set is dropped,
+  the current set untouched. A change version runs while the original code still plays when a newer change supersedes
+  the last before its commit point ([architecture.md](architecture.md#changes-in-place)), which is why no change
+  version may free what a code reads.
+- **A block lives as long as its owners**: the instance's current set and every code that views it, a count the main
+  loop alone touches (a code is made, prepared, released and destroyed there). A pending set does not own its blocks:
+  a superseded change's new blocks go with its code, destroyed unrun. A channel a reshape removed keeps its block until
+  the old code is destroyed after its swap and the next change version learns the commit (or the configuration ends).
+- **A start begins from rest.** A stop and a start keep the configuration and its instance, and the start prepares the
+  code it then has again, so without a rule a restarted delay would play what it held before the stop. `prepare` is
+  called both for a start and for a change while the old code plays, and only the instance can tell them apart: it
+  counts its codes that are prepared and not yet released. A `prepare` that finds none prepared is a start (the first,
+  one after a stop's silence released the code, or of a code a change made while stopped) and calls `reset()` on every
+  block it views, which a `T` must have (`noexcept`, keeping what it allocated); one that finds another prepared is a
+  change and leaves the blocks as they are.
+- **A fade in flight finishes first.** A crossfade whose progress is the instance's (a delay's taps) is never cut
+  short: a newer target that arrives while one runs, by a step or by a code a commit swaps in, waits until the fade
+  ends and fades from there, the latest winning, so at most two taps sound at once (`TapCrossfade`). A fade whose
+  weights are themselves the state (a selector's sources, `EqualPowerFade`) instead turns around from where it is.
+  Either way the fade's progress is the instance's, never `Stepped`'s `before` and `framesSince`, which restart on a
+  second edge ([live rows](#live-rows)).
+
+`ear_dsp`'s blocks follow the code's rules and three more: any block size from 1 frame up (none assumes a power of two
+or a least length, and state carries across blocks sample for sample); no guard against denormals, which the data
+thread already flushes ([engine.md](engine.md#denormals)); and allocation only in their constructors, run on the main
+loop (in `configure`, a change version or a code's `prepare`), never in `process`.
+
 ## Actions
 
 What a client may ask a node to do now, which nothing redoes after a restart: a request that

@@ -1,6 +1,7 @@
 # Processing nodes: level, dynamics, tone and speaker management
 
-Status: designed against what slices 3d, 5 and 6 built; not built but for `gain` ([node-types.md](../node-types.md#gain)). The owner answered its
+Status: designed against what slices 3d, 5 and 6 built; not built but for `gain` ([node-types.md](../node-types.md#gain))
+and `ear_dsp`'s first blocks ([architecture.md](../architecture.md#packages)). The owner answered its
 questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
 justified, and the dynamics types' readouts (gain reduction, a gate's open light) are in this set, as the type meters
 of section 4.11, which patchbay draws (P5a waits on the patchbay release that has them, 4.11). It sets out the catalogue of processing node types (transforms, in [the timing
@@ -95,16 +96,14 @@ banks take that many members. Ranges are inclusive. A ramp's milliseconds are wi
 live members, each family counted at its count row's maximum, are under the built limit of 256 (the most is
 `eq`'s 33; the built `gain` has 130). Every type declares a path from each input bank to each output bank, of no delay unless the row says
 otherwise (D13), so latency downstream reaches every source upstream. Every type keeps its signal state in the
-instance, not the code (D12), so a code a change or a reshape swaps in carries on sample for sample, and a start after
-a stop begins from rest (section 5).
+instance, not the code, in `ear_dsp`'s `ChannelStates` (D12), so a code a change or a reshape swaps in carries on
+sample for sample, and a start after a stop begins from rest
+([writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)).
 
-**A fade in flight finishes first (D21).** A crossfade a code runs from a state the instance keeps (a delay's taps, an
-`eq` band's type) is never cut short: a newer target that arrives while one runs, by a step or by a code a commit
-swaps in, waits in the instance until the fade ends and then fades from there, the latest target winning. So at most
-two taps or two cores sound at once, and a step in the middle of a fade never jumps from a half-faded mix. A fade
-whose weights are themselves the state (`select`'s inputs, `eq`'s band weights, `crossover`'s slopes) instead turns
-around from where it is. Either way the fade's progress is the instance's, never `Stepped`'s `before` and
-`framesSince`, which restart on a second edge ([writing-a-node-type.md](../writing-a-node-type.md#live-rows)).
+**A fade in flight finishes first (D21),** or turns around when its weights are the state, by the built rule
+([writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)): a delay's and a limiter's
+taps and an `eq` band's type wait, so at most two taps or two cores sound at once; `select`'s inputs, `eq`'s band
+weights and `crossover`'s slopes turn around.
 
 A dB row's taper is `db` when its range reaches from -60 or lower to 0 or higher (`mix`'s levels, every threshold,
 `rangeDb`, `tone`'s `levelDb`), else `linear` (`ceilingDb`, `makeupDb`, `eq`'s `gainDb.N`); a frequency's and a Q's is
@@ -533,68 +532,25 @@ patchbay release that has all four, and takes it by the `build(deps)` bump that 
 
 ## 5. Shared DSP: the `ear_dsp` package
 
-No type may link another ([architecture.md](../architecture.md#packages)), so the code the dynamics and filter types
-share goes in a package below them, as `ear_mdns` sits below `sendspin` and `airplay` (D4). `cmake/NodeType.cmake`
-refuses only the packages it lists, so a type may link `ear_dsp` with no change there.
-
-| Target | Owns | Never |
-|---|---|---|
-| `ear_dsp` (`src/dsp`) | Realtime-safe building blocks, all `noexcept` and allocation-free after construction: dB and factor conversion (`gain_spec.hpp`'s two functions move here); `Svf` (a TPT state-variable filter with the RBJ responses, safe to retune per piece, its state readable to seed another); cascades; Linkwitz-Riley as cascaded Butterworth; `DelayLine` (fixed size, given at construction) and `TapCrossfade` (two read taps on it, crossfaded linearly, and the tap waiting while a fade runs: section 4); `SlidingMin` (the limiter's lookahead, and on `−|x|` the gate's peak hold); `PeakFollower` (attack and release coefficients from milliseconds at a `SampleRate`, run on a gain reduction in dB: D20); `GainComputer` (threshold, ratio, soft knee); `EqualPowerFade`; `ChannelStates<T>`, its blocks owned jointly by the instance and the codes that view them, its pending set, and the count of prepared codes that tells a start from a change (D12) | A thread, a clock, PipeWire, or anything of ear's but `ear_core`'s `SampleRate` and `FrameClock` |
-
-The rules that apply to it:
-
-- **Any block size.** `block_size` can be anything from 1 to 2^32 - 1 ([graph-file.md](../graph-file.md#the-graph-block)),
-  so no block may assume a power of two or a minimum length. State carries across blocks sample for sample.
-- **Denormals are already flushed** on the data thread ([engine.md](../engine.md#denormals)), so a decaying filter or
-  envelope needs no guard of its own.
-- **Allocation happens on the main loop**: in `configure`, in a change version, or in a new code's `prepare`, never in
-  `process` ([writing-a-node-type.md](../writing-a-node-type.md#the-change-version)).
-- **Write every output sample**, as every type does. The harness's NaN fill catches a band or channel that was skipped.
-
-**State in the instance (D12).** A code a change version swaps in starts afresh unless the type carries its state
-into it, and a new code's `prepare` runs while the old code still plays, so it may not copy the old code's state. So
-each type keeps its signal state (filter states, envelopes, delay lines and their write positions, crossfade weights)
-in its instance, one block per channel in a `ChannelStates<T>` plus one for what the channels share (a linked
-detector), and its code is a view of them. Only one code runs at a time (the swap is one invoke between two cycles),
-so the new code carries on from the last sample the old one wrote. A reshape's change version makes blocks for the
-added channels and hands the new code the kept ones.
-
-*A block lives as long as the codes that view it.* A change version is not called only once the last swap's old code
-was released: a newer change in `changing` ends the change uncommitted (`dropChange`) and calls the change version
-again while the original code still plays, since only a commit swaps it
-([architecture.md](../architecture.md#changes-in-place)). Freeing a removed channel's block at the next change version
-would then free what the running code reads. So each block is owned jointly by the instance's current set and by every
-code that views it, a count that only the main loop touches (a code is made, prepared, released and destroyed there),
-and it is freed on the main loop when the last owner lets go: the old code destroyed after its swap, or a superseded
-change's code destroyed unrun. A change version builds its set from the instance's current set and does not replace
-it; the instance keeps the new set aside as pending, with the settings it was made for (`now`). The next change
-version's `old` is the settings the configuration applies, so it tells which happened: `old` equal to the pending
-set's settings means that change committed, and the pending set becomes current; anything else means it was
-superseded, stopped or fell back, and its pending set is dropped, the current set untouched (its new blocks go with
-its code). No type is told of a commit, and none needs to be.
-
-*A start begins from rest.* A stop and a start keep the configuration and its instance, and the start prepares the
-code it then has again (a stop's silence releases it: `node_host.cpp`'s change flow and the lifecycle test "every
-silence for a stop releases and prepares the code afresh"). With the state in the instance, a restarted `delay` would
-play up to 1 s left over from before the stop, and filters and envelopes would start from stale state. `prepare` is
-called both for a start and for a change while the old code plays, and at a change it must not touch the state. The
-instance tells them apart by counting its codes that are prepared and not yet released (main loop only): a code's
-`prepare` that finds another prepared is a change while the old code plays, and carries the state; one that finds
-none is a start (the first, or after a stop, or of a code a change made while stopped) and resets the state it views
-to rest before the first block. `release` lowers the count. `gain`'s latch is not signal state and is never reset by it
-([node-types.md](../node-types.md#gain)).
+Built with its first blocks (dB and factor conversion, `DelayLine`, `TapCrossfade`, `EqualPowerFade` and
+`ChannelStates<T>`), its rules and its place below the node types
+([architecture.md](../architecture.md#packages),
+[writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)). Still to add, under the same
+rules: `Svf` (a TPT state-variable filter with the RBJ responses, safe to retune per piece, its state readable to seed
+another), cascades, Linkwitz-Riley as cascaded Butterworth (P6); `SlidingMin` (the limiter's lookahead, and on `−|x|`
+the gate's peak hold), `PeakFollower` (attack and release coefficients from milliseconds at a `SampleRate`, run on a
+gain reduction in dB: D20) and `GainComputer` (threshold, ratio, soft knee) (P10).
 
 ## 6. Tests
 
 They follow [testing.md](../testing.md)'s rules: event-gated, nothing skipped, audio checked in the tests. Each type is
 tested through `TypeHarness`, its retunes through the harness's `live`, its changes in place and reshapes through the
-harness's changes, and its declared latency through the harness's `workOut`. `ear_dsp` has its own unit tests. The
+harness's changes, and its declared latency through the harness's `workOut`. `ear_dsp`'s later blocks have their own unit tests, as its first ones do. The
 all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live row) take each type through
 `validSettings` in `test/nodes/all_types.hpp`.
 
 | What | Proved by |
 |---|---|
-| `ear_dsp`'s `ChannelStates`: lifetimes and starts | A reshape 4 → 2 superseded before its commit by another change: the running 4-channel code still reads blocks 3 and 4 intact (no block is freed while a code views it: the test counts each block's destruction), the superseded set's new blocks are freed with its code, and the next change builds from the running code's set. A stop and a start: the start's `prepare` resets the state, a change's `prepare` while the old code plays leaves it |
 | `mix`: per-input level, master, an input of no members | Two DC inputs come out as the weighted sum. `inputs 3` has banks `in4` to `in8` with no members, and paths from `in1` to `in3` alone. 8 inputs of 64 channels run with every output written |
 | `select`: crossfade | Two DC inputs at 1 and -1: the sum of squares of the weights stays 1 within 1e-6 across the fade, and a third step mid-fade fades from where it was. `fadeMs 0` cuts at the step's first frame with every output finite. An `input` above `inputs` plays silence and `playing` says `none`; `playing` names the input faded to from the step's block |
 | Type meters: the fold and the window | `ear_core`: `MeterTable`'s compile-time checks (compile-fail cases for two meters of one name, a `max` out of range, and a spec with meters answering with `passThrough`, beside `realtime_bad.cpp`'s `pass_through_with_rt`); a `reduction` folds to the window's largest, a light to any block's; `io.meter` of NaN, of an infinity and of a value above `max` folds `max`, of a negative value 0, in either order with a finite value; `takeMeters` clears the fold and its written bits; a code swapped in during a window carries the fold on; a moved snap epoch clears a fold written before it (a stop partway through a window and a start: the first window after reads only the start's blocks, a light on before the stop reads off). The harness: `meter<m>()` reads the fold since its last read, and a block that left a meter unwritten fails. `ear_pipewire`: `LevelMailbox` carries the meters in `previous` as it does the levels, and a reader that meets two blocks half way through a cycle (one has published window N, one not yet) gets window N - 1's levels and meters from both; on the real data loop, a test type's readings reach `latestLevels` in the same window as its ports' levels; a window of a stop's silence has none, nor does one in which the code ran before a stop partway through it; a gate-like test meter on at the stop reads off in the first window after the start; a change in place during a window keeps the fold |
@@ -615,7 +571,7 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 ## 7. What it changes in the built system
 
 When built: `docs/node-types.md` gains a section per type, a row in its ports table and its count of types;
-`docs/architecture.md`'s packages table gains `ear_dsp` and the node types' row each type; `test/nodes/all_types.hpp` gains each type's valid settings;
+`docs/architecture.md`'s packages table gains each type in the node types' row; `test/nodes/all_types.hpp` gains each type's valid settings;
 `test/protocol/types.json` gains each type's schema and its new hash, regenerated from the real ear in the type's
 commit ([control-port.md](../control-port.md#type-schemas)). The wire changes once, by the feature `meters` (4.11,
 D25, step P2a), with `docs/control-port.md`, its fixtures, `src/control/` and `web/src/protocol.ts` in one commit;
@@ -637,16 +593,8 @@ one step that changes the wire, in one commit with `docs/control-port.md`, `test
 order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step added after the first list.
 
 1. **P1, `gain`'s latency path and latch**: built ([node-types.md](../node-types.md#gain)).
-2. **P2, `ear_dsp`'s first blocks** (none). The package (`src/dsp`, `ear_dsp`, linking `ear_core` for `SampleRate`
-   and `FrameClock` only) with dB and factor conversion (moved from `gain_spec.hpp`, `gain` linking `ear_dsp`),
-   `DelayLine`, `TapCrossfade` (two taps, linear, a waiting tap: D21), `EqualPowerFade` and `ChannelStates<T>` with
-   D12's rules: blocks owned jointly by the instance's current set and the codes viewing them, freed on the main loop
-   by the last owner; the pending set kept or dropped by the next change version's `old`; the count of prepared codes,
-   a `prepare` with none resetting to rest. Unit tests at block sizes 1, 7, 256 and 1000, and harness tests of the
-   rules through a small test type: a reshape 4 → 2 superseded before its commit leaves the running code's blocks 3
-   and 4 alive and the next change builds from the running set; a stop and a start reset, a change while playing does
-   not. `architecture.md#packages` gains its row and its place in the dependency rules; `writing-a-node-type.md`
-   gains how a type keeps state across a change and a start, which section 5 says.
+2. **P2, `ear_dsp`'s first blocks**: built ([architecture.md](../architecture.md#packages),
+   [writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)).
 3. **P2a, the type meters: framework and wire** (none; placed here so P11, P12 and P13 have it). 4.11: `MeterTable`
    and `meter::reduction`, `meter::light` in core with their compile-time checks, `TypeSpec`'s `.meters` and its
    refusal of a pass-through (with its compile-fail case), `io.meter` clamping before it folds (non-finite to `max`,
@@ -738,7 +686,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D1 | No `sum`, `split`, `matrix` or `meter` type | Routes and port meters already do these jobs (section 2) |
 | D2 | Mute is a row of `gain` and `mix`, not a type. "Boost" is `gain`'s and `mix`'s range and `eq`'s shelf | One type per job. Each would be a `gain` with one row |
 | D3 | `mix` and `select` declare a fixed `in1` to `in8`, and the unused ones have no members | A spec's banks are fixed at compile time. Banks with no members are already legal. One bank per input keeps routes readable (`zone:in2.1`) |
-| D4 | Shared DSP lives in a new `ear_dsp` package below the node types | No type links another. `ear_mdns` already sets the precedent |
+| D4 | Shared DSP lives in a new `ear_dsp` package below the node types. Built ([architecture.md](../architecture.md#packages)) | No type links another. `ear_mdns` already sets the precedent |
 | D5 | Dynamics are linked across channels by default | A stereo image must not shift when one side peaks |
 | D6 | A limiter's lookahead and a delay's delay are declared latency on `in` to `out` | Both really hold audio, and sinks and sources downstream stamp and buffer by declared latency ([engine.md](../engine.md#latency-per-bank-pair)) |
 | D7 | A live boolean ramps from 0 to 1 over its ramp, and the code multiplies by it. Built in slice 6 ([writing-a-node-type.md](../writing-a-node-type.md#live-rows)) | Mute and polarity must be click-free toggles, and a toggle is a boolean in the editor, not a fader |
@@ -746,7 +694,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D9 | No row restarts its node: each is live, in place, or a reshape in place | M3. A restart stops the audio for a change the code can make while it plays. None of these types has a companion, the one reason a reshape still restarts |
 | D10 | Filters (`eq`, `crossover`) are TPT state-variable filters with the cookbook's responses, retuned per piece of at most 32 frames while a parameter ramps (`forSegments`) | A direct-form biquad whose coefficients move can burst; a TPT filter stays stable and smooth under modulation, with the same steady response |
 | D11 | A change of delay (`delay`'s `ms.N`, `limiter`'s `lookaheadMs`) is in place: a line sized for the maximum, kept by the instance, read by a new code from a new tap that crossfades from the old over 20 ms, the new latency declared at the commit point | Only a change version declares latency (the built rule 3 of the change marks); the crossfade avoids the click a jumping tap makes |
-| D12 | Each type's signal state lives in its instance, per channel (`ChannelStates<T>`), and its code is a view of it; a block is freed on the main loop when the last code viewing it and the instance's current set let go, a superseded change's set is dropped with its code, and a `prepare` with no other code prepared (a start) resets the state to rest | A swapped-in code otherwise starts afresh, and its `prepare` may not read what the old code is using. So a change in place or a reshape keeps every kept channel's filters, envelopes and lines sample for sample. A change version can run while the original code still plays (a supersession), so no block may be freed by the calendar of change versions; and a start must not play what was left before its stop |
+| D12 | Each type's signal state lives in its instance, per channel (`ChannelStates<T>`), and its code is a view of it; a block is freed on the main loop when the last code viewing it and the instance's current set let go, a superseded change's set is dropped with its code, and a `prepare` with no other code prepared (a start) resets the state to rest. Built in `ear_dsp` ([writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)) | A swapped-in code otherwise starts afresh, and its `prepare` may not read what the old code is using. So a change in place or a reshape keeps every kept channel's filters, envelopes and lines sample for sample. A change version can run while the original code still plays (a supersession), so no block may be freed by the calendar of change versions; and a start must not play what was left before its stop |
 | D13 | Every processing type declares a path from each input bank to each output bank, with no delay unless it holds audio, as `gain` does ([writing-a-node-type.md](../writing-a-node-type.md#latency)) | Without a path a code is a latency barrier: a sink behind it stamps too late and a source before it is told no playback latency. A change version that declares any path replaces the plan, so it declares every path again |
 | D14 | `select`'s `input` is a choice of `none` and the bank names; one above `inputs` plays as `none`, and the `playing` field says what sounds | A choice reads as its bank in `ear.conf` and draws as a select. Refusing it would make lowering `inputs` refuse a file, which a family member above its count never does |
 | D15 | `eq`'s change of `type.N` seeds the new core with the old core's state and crossfades 20 ms; `crossover` runs all three slopes' cascades at all times and crossfades 50 ms between them, accepting a brief dip near the crossover frequency | A TPT band's responses share one core's state, so the seed is a warm start. Cascades of different orders share none: one started from rest would add a start-up transient (a period at 80 Hz is 12.5 ms), and running all three costs at most 8 sections per output per channel. Their phases differ near fc (up to 180°), so the mid-fade dip there is inherent to any crossfade; slope changes are rare, and a restart would be a gap of everything |
@@ -755,7 +703,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | The C++ allows a `db` taper from -60 to 0 and the editor draws it only above 0 today (`taper.ts`), so every threshold and `tone`'s level would be a linear fader |
 | D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
 | D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
-| D21 | A fade whose progress is the instance's finishes before a newer target starts (`delay`'s and `limiter`'s taps, `eq`'s type), or turns around from where it is when its weights are the state (`select`, `eq`'s bands, `crossover`'s slopes); never from `Stepped`'s `before` and `framesSince` | Those restart on a second edge, and a second commit can land within a fade; finishing first bounds what sounds at once to two taps or two cores, so the limiter's ceiling can be proved over two envelopes |
+| D21 | A fade whose progress is the instance's finishes before a newer target starts (`delay`'s and `limiter`'s taps, `eq`'s type), or turns around from where it is when its weights are the state (`select`, `eq`'s bands, `crossover`'s slopes); never from `Stepped`'s `before` and `framesSince`. The rule and the two fades `TapCrossfade` and `EqualPowerFade` are built ([writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)) | Those restart on a second edge, and a second commit can land within a fade; finishing first bounds what sounds at once to two taps or two cores, so the limiter's ceiling can be proved over two envelopes |
 | D22 | `crossover`'s `high` is inverted at `lr2` | Only `low − high` of LR2 is allpass; the in-phase sum notches at fc. Inverting keeps the page's promise, a flat sum at every slope, and is what LR2 crossovers do |
 | D23 | A type meter is one of two kinds: `reduction` (dB, 0 to a declared `max`, the window's largest) and `light` (on when on in any block of the window); the kind is open on the wire | The set's readouts are a gain reduction and an open state. A window's largest reduction and any block's light keep a 2 ms limit or a brief opening visible at 30 windows a second, as a level meter's peak does; an average would hide them |
 | D24 | A type meter is the node's, not a channel's: the most reduction of any channel, a light on when any channel's is | A linked type has one gain; an unlinked one's readout is what the most-reduced channel does, the one a listener hears change. A per-channel meter is an indexed meter, which waits for a user |
