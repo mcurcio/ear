@@ -11,7 +11,8 @@ Status: designed against what slices 3d, 5 and 6 built; every type is built (`ga
 ([#dynamics](../writing-a-node-type.md#dynamics)), the type meters' framework and wire
 ([writing-a-node-type.md](../writing-a-node-type.md#meters)), the editor's `db` taper on a range that ends at 0 dB
 ([editor.md](../editor.md#faders-and-knobs)) and its tables of the families that share a count row
-([#the-settings-form](../editor.md#the-settings-form)). The owner answered its
+([#the-settings-form](../editor.md#the-settings-form)), and a chain of them through the real ear
+([testing.md](../testing.md#what-each-test-program-proves)). The owner answered its
 questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
 justified, and the dynamics types' readouts (gain reduction, a gate's open light) are in this set, as the type meters
 of section 4.11, which patchbay draws (P5a waits on the patchbay release that has them, 4.11). It sets out the catalogue of processing node types (transforms, in [the timing
@@ -270,7 +271,6 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 | What | Proved by |
 |---|---|
 | Type meters: the editor | `levels.test.ts`: a snapshot without a node's reading reads "no reading", its listener told only when its row changed; the bar's fraction over 0 to `max`, its 1.5 s hold, the lamp's on and off, and a kind not known drawn as text, from `rows.json`'s `rows`; `layout.test.ts`: the box's height is `nodeBoxSize`'s plus one row per meter, with a case of more inputs than outputs (three inputs, one output, two meters) whose meter rows start below the last port row |
-| End to end | A system test (step P16) runs a chain from `ear.conf` through the real ear and checks the WAV, and a `levels.subscribe` client sees the limiter's `reduction` above 0 while the noise is over the ceiling |
 
 ## 7. What it changes in the built system
 
@@ -321,11 +321,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 16. **P14, the editor's family tables**: built ([editor.md](../editor.md#the-settings-form)).
 17. **P15, `tone`**: built ([node-types.md](../node-types.md#tone),
     [writing-a-node-type.md](../writing-a-node-type.md#worked-example-tone)).
-18. **P16, a chain through the real ear** (P2a, P7, P8, P9, P11). A system test: `white` through `eq`, `crossover`,
-    `delay` and `limiter` into a `file` node, retuned by `node.set` and a gesture, `ms.1` changed in place and
-    `channels` reshaped while it records, the WAV checked continuous and under the ceiling, the records in order,
-    and the limiter's `reduction` read from `levels` above 0 while the noise is over the ceiling (P2a's meters through
-    the real ear).
+18. **P16, a chain through the real ear**: built (`test/system/processing_chain_test.cpp`, [testing.md](../testing.md#what-each-test-program-proves)).
 19. **P17, delete this page** (all). With its row in `docs/design/README.md`, once every type is built and its
     lasting parts are in the library docs; a step still waiting then (P5a, if patchbay's release has not come) moves
     with its part of 4.11 and the request to patchbay to a design page for the editor's meters.
