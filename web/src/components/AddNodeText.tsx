@@ -4,7 +4,7 @@
 // addText.ts; ear judges every text. Add says Adding… while its request is on its way
 // (docs/editor.md#requests-in-flight).
 import { Banner, CodeEditor, DiagnosticList } from "@mcurcio/patchbay/composites";
-import { Button, Field, Select } from "@mcurcio/patchbay/primitives";
+import { Button, Field, SectionTitle, Select } from "@mcurcio/patchbay/primitives";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { addFrom, addReduce, addRequest, canAdd } from "../addText";
 import { placedRefusal } from "../notices";
@@ -73,7 +73,7 @@ export function AddNodeText({
 
   return (
     <section className="inspector-section node-text">
-      <h2>Add a node</h2>
+      <SectionTitle level={2}>Add a node</SectionTitle>
       <Field label="Type">
         <Select font="code" value={chosenType} onChange={(event) => setType(event.target.value)}>
           {types.map((t) => (

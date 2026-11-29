@@ -1,7 +1,7 @@
-// The inspector's Route subject (docs/editor.md#the-inspector): its two ends as node:port buttons that select their
-// node, its status in words (wires.ts's wireStatusWords, its colour editor.css's over the state tokens, the word
+// The inspector's Route subject (docs/editor.md#the-inspector): its two ends as patchbay's EntityLinks, node:port, that
+// select their node, its status in words (wires.ts's wireStatusWords, its colour editor.css's over the state tokens, the word
 // always shown), its from port's level meter, and Remove, which is a request to ear.
-import { Button, KeyValue } from "@mcurcio/patchbay/primitives";
+import { Button, EntityLink, KeyValue } from "@mcurcio/patchbay/primitives";
 import { wirePort } from "../levels";
 import type { GraphRoute, PortRef, RouteEnds } from "../protocol";
 import type { Selection } from "../selection";
@@ -19,14 +19,9 @@ export function RoutePanel({
 }) {
   const level = wirePort(route);
   const end = (port: PortRef) => (
-    <button
-      type="button"
-      className="port-ref"
-      title={`Select ${port.node}`}
-      onClick={() => onSelect({ nodes: [port.node], routes: [] })}
-    >
+    <EntityLink font="code" title={`Select ${port.node}`} onSelect={() => onSelect({ nodes: [port.node], routes: [] })}>
       {port.node}:{port.port}
-    </button>
+    </EntityLink>
   );
   return (
     <section className="inspector-section">

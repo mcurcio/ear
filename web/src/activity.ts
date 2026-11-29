@@ -116,15 +116,54 @@ export function diagnosticLabel(diagnostic: NodeDiagnostic): string {
   return diagnostic.subject !== "" ? `${word}: ${diagnostic.subject}` : word;
 }
 
+/** Its sentence: its detail, else its msg (an unknown code's). */
+function sentenceOf(diagnostic: NodeDiagnostic): string {
+  return typeof diagnostic.detail === "string" ? diagnostic.detail : diagnostic.msg;
+}
+
+/** For flapping, its threshold ("; 6 changes in 10 s"); "" otherwise. */
+function limitOf(diagnostic: NodeDiagnostic): string {
+  return typeof diagnostic.transitions === "number" && typeof diagnostic.windowMs === "number"
+    ? `; ${diagnostic.transitions} changes in ${diagnostic.windowMs / 1000} s`
+    : "";
+}
+
+/** Its sentence and, for flapping, its threshold: the condition list's words. */
+export function diagnosticSentence(diagnostic: NodeDiagnostic): string {
+  return `${sentenceOf(diagnostic)}${limitOf(diagnostic)}`;
+}
+
 /** The tooltip: its sentence (an unknown code's msg), how often, and for flapping its threshold. */
 export function diagnosticTitle(diagnostic: NodeDiagnostic): string {
-  const sentence = typeof diagnostic.detail === "string" ? diagnostic.detail : diagnostic.msg;
   const times = diagnostic.count === 1 ? "once" : `${diagnostic.count} times`;
-  const limit =
-    typeof diagnostic.transitions === "number" && typeof diagnostic.windowMs === "number"
-      ? `; ${diagnostic.transitions} changes in ${diagnostic.windowMs / 1000} s`
-      : "";
-  return `${sentence} (${times}${limit})`;
+  return `${sentenceOf(diagnostic)} (${times}${limitOf(diagnostic)})`;
+}
+
+/**
+ * The node panel's conditions (patchbay's ConditionList, docs/editor.md#status-events-and-diagnostics): every
+ * diagnostic the node was told, active or settled, its count, when it last changed, its code and subject, and its
+ * sentence; a warning while active.
+ */
+export function conditionsOf(node: GraphNode): Array<{
+  id: string;
+  active: boolean;
+  count: number;
+  last: string;
+  message: string;
+  code: string;
+  subject?: string;
+  severity: "warning";
+}> {
+  return (node.diagnostics ?? []).map((diagnostic) => ({
+    id: `${diagnostic.code}\n${diagnostic.subject}`,
+    active: diagnostic.active,
+    count: diagnostic.count,
+    last: diagnostic.t,
+    message: diagnosticSentence(diagnostic),
+    code: diagnostic.code,
+    ...(diagnostic.subject !== "" ? { subject: diagnostic.subject } : {}),
+    severity: "warning",
+  }));
 }
 
 /** A badge for each active entry, in the node's order; an observation never has one. */
@@ -140,12 +179,23 @@ export function diagnosticBadges(node: GraphNode): DiagnosticBadge[] {
 
 /** One entry of a node's activity list. */
 export interface ActivityEntry {
+  /** Counts up per node from 1 as entries arrive: a key that outlives the cap. */
+  seq: number;
   kind: "event" | "diagnostic";
   code: string;
   /** An event's severity; a diagnostic's is "active" or "inactive". */
   severity: string;
   t: string;
   msg: string;
+}
+
+/**
+ * An entry's severity on patchbay's EventLog: an event's `error`, `warn` (a warning) or `info`; a diagnostic that
+ * became active a warning, one that settled info; any other an event's own word, drawn with the neutral mark.
+ */
+export function logSeverity(entry: ActivityEntry): string {
+  if (entry.kind === "diagnostic") return entry.severity === "active" ? "warning" : "info";
+  return entry.severity === "warn" ? "warning" : entry.severity;
 }
 
 /**
@@ -156,6 +206,7 @@ export interface ActivityEntry {
 export class Activity {
   private readonly byNode = new Map<string, ActivityEntry[]>();
   private readonly lastNotice = new Map<string, number>();
+  private readonly seqs = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly now: () => number = () => performance.now()) {}
@@ -174,7 +225,9 @@ export class Activity {
   apply(message: ServerMessage): NoticeInput | undefined {
     if (!("method" in message)) return undefined;
     if (message.method === "node.added") {
-      this.byNode.delete((message.params as Notifications["node.added"]).name);
+      const name = (message.params as Notifications["node.added"]).name;
+      this.byNode.delete(name);
+      this.seqs.delete(name);
       return undefined;
     }
     if (message.method === "node.eventRaised") {
@@ -207,7 +260,10 @@ export class Activity {
     return undefined;
   }
 
-  private push(node: string, entry: ActivityEntry): void {
+  private push(node: string, made: Omit<ActivityEntry, "seq">): void {
+    const seq = (this.seqs.get(node) ?? 0) + 1;
+    this.seqs.set(node, seq);
+    const entry: ActivityEntry = { seq, ...made };
     const list = [...(this.byNode.get(node) ?? []), entry];
     this.byNode.set(node, list.length > activityCap ? list.slice(list.length - activityCap) : list);
     for (const listener of [...this.listeners]) listener();

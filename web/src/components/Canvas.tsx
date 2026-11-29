@@ -2,7 +2,7 @@
 // them (useCanvas), a drag from an output to an input as a route request (its handles' hints while drawn from
 // patchbay's useConnectHints over connect.ts's rule, docs/editor.md#the-node-box), the delete key as removal requests
 // that delete nothing themselves, the ghost wires of route requests on their way (docs/editor.md#requests-in-flight),
-// a quiet dot grid, patchbay's CanvasTools with the minimap when shown (its boxes in their state's token, editor.css;
+// a quiet dot grid, patchbay's CanvasTools with the minimap when shown (its boxes in their state's tone, its nodeTone;
 // a zoom tool or a move on the minimap stops the view following), patchbay's ConnectStatus at its bottom centre
 // (why a port refuses a wire, from the same rule), patchbay's EmptyCanvasHint while ear's graph has no node, and the
 // toasts at its bottom right (docs/editor.md#toasts). Quick add (docs/editor.md#adding-on-the-canvas) is
@@ -37,7 +37,7 @@ import {
 } from "@xyflow/react";
 import { memo, useCallback, useMemo } from "react";
 import { connectRule, quickAddKind } from "../connect";
-import { describeHealth } from "../health";
+import { stateTone } from "../health";
 import { shortcutKeys } from "../keys";
 import { quickPlace, type Position } from "../layout";
 import { ghostNode } from "../requests";
@@ -56,8 +56,8 @@ const nodeTypes = { ear: EarNode, ghost: GhostNode };
 type CanvasNode = EarFlowNode | GhostNodeNode;
 const edgeTypes = { level: LevelEdge, ghost: GhostEdge };
 
-/** A minimap box takes its node's state class, so editor.css colours it from --state. */
-const minimapClass = (node: CanvasNode) => (node.type === "ear" ? describeHealth(node.data.node).styleClass : "");
+/** A minimap box is filled in its node's state tone, as its box's stripe is (patchbay's tone tokens). */
+const minimapTone = (node: CanvasNode) => (node.type === "ear" ? stateTone(node.data.node) : undefined);
 
 /** The tools' keys (docs/editor.md#shortcuts), shown on them; keys.ts binds them. */
 const toolKeys = { fit: "f", tidy: "l", minimap: "m" };
@@ -185,7 +185,7 @@ export const Canvas = memo(function Canvas({
           onTidy={canvas.tidy}
           minimap={minimap}
           onMinimap={onToggleMinimap}
-          minimapNodeClassName={minimapClass}
+          nodeTone={minimapTone}
           keyShortcuts={toolKeys}
         />
         <ConnectStatus value={hints.value} refused={hints.refused} />

@@ -103,27 +103,32 @@ model; nothing of ear's look was kept for its own sake.
 | patchbay's (drawn from props) | ear's |
 |---|---|
 | Colours, radii, shadows, durations, faces and type sizes ([below](#tokens-and-themes)) | The words: `shell.ts`, `drawer.ts`, `pane.ts`, `notices.ts`'s refusal wording, `health.ts`'s, `meters.ts`'s tooltip |
-| The shell's layout, sheets, splitters and bounds; buttons, pills, badges, facts, fields, banners, status words, the palette, the shortcut sheet, the toasts, the code editor and its diagnostics' list | The rules: `health.ts`, `companions.ts`, `counters.ts`, `marks.ts`, `selection.ts`, `requests.ts`, `wires.ts` (as the adapter onto Wire's props), `connect.ts`'s `connectRule`, `activity.ts`, `form.ts`, `soundCards.ts`, `actions.ts`, `live.ts`, `taper.ts`, `gesture.ts` |
-| The node box, port rows, wires, ghost wires, connect hints and the connect status line, meters, the canvas tools, the empty canvas's hint, `useAddAt`, `useFollowFit` | The protocol, the session and its stores: `protocol.ts`, `rpc.ts`, `editor.ts`, `graph.ts`, `graphFile.ts`, `levels.ts`, `types.ts` |
+| The shell's layout, sheets, splitters and bounds; buttons and button groups, pills, badges, facts, section titles, entity links, relative times, fields, switches, number steppers, faders and knobs, disclosures, tables, banners, status words, the event log and the condition list, the palette, the shortcut sheet, the toasts, the code editor and its diagnostics' list | The rules: `health.ts`, `companions.ts`, `counters.ts`, `marks.ts`, `selection.ts`, `requests.ts`, `wires.ts` (as the adapter onto Wire's props), `connect.ts`'s `connectRule`, `activity.ts`, `form.ts`, `soundCards.ts`, `actions.ts`, `live.ts`, `taper.ts`, `gesture.ts` |
+| The node box with its callout, readings and controls rows, port rows, wires, ghost wires, connect hints and the connect status line, meters, reduction meters and lamps, the canvas tools, the empty canvas's hint, `useAddAt`, `useFollowFit` | The protocol, the session and its stores: `protocol.ts`, `rpc.ts`, `editor.ts`, `graph.ts`, `graphFile.ts`, `levels.ts`, `types.ts` |
 | Kept values and the theme (`usePersistentState`, `useTheme`), key labels and matching (`useShortcuts`), palette ranking, the toast queue's mechanics, knobly highlighting | Storage keys and checks (`prefs.ts`), the command catalogue (`palette.ts`), the key bindings (`keys.ts`), first placement (`layout.ts`, dagre), the subject the inspector shows, Escape's order among ear's own surfaces |
 
 - **ear's own `<ReactFlow>`.** There is no canvas wrapper: `Canvas.tsx` renders React Flow's `<ReactFlow>` and adds
   patchbay's pieces beside it ([The canvas](#the-canvas)), so every React Flow prop stays ear's (owner, 2026-11-25).
 - **Words.** Every patchbay component takes the words it supplies itself (visible text and accessible names)
   through one `labels` prop, a partial object with English defaults (owner, 2026-11-26), with no app-wide provider.
-  ear sets three: the palette's placeholder, the meters' tooltip (`labels.title`) and AppShell's drawer words
-  (`ear.conf`, "Show ear.conf", "Hide ear.conf", "Resize ear.conf"); every other word is patchbay's default.
+  ear sets these: the palette's placeholder, the meters' tooltip (`labels.title`), AppShell's drawer words
+  (`ear.conf`, "Show ear.conf", "Hide ear.conf", "Resize ear.conf"), the faders' and knobs' silent min (`-inf`,
+  [below](#faders-and-knobs)), and the names of the node panel's diagnostics and activity lists ("diagnostics",
+  "activity"); every other word is patchbay's default.
 - **The pin.** `web/package.json` pins `@mcurcio/patchbay` exactly, and every bump is its own `build(deps)` change
   (a patch release of ear). Its links here name the release pinned.
-- **What ear still draws itself,** each because patchbay has no matching concept: the counters' tables
-  (`Counters.tsx`, a plain table), the lifecycle bar's segmented row (patchbay's Buttons in ear's row), the route panel's `node:port` buttons, the JSON settings textareas for an ear without `node-text`, the
-  settings form's and an action's argument form's layout from the type schema (each row patchbay's `Field` around its
-  `Select`, `TextInput` or `Checkbox`; the owner deferred a schema form of patchbay's), the card pick's row (patchbay's
-  `Select` or `TextInput` beside its `Button`, [below](#the-card-pick)), a family's strip behind a disclosure and the families' tables (a plain
-  table, each cell's control patchbay's, [below](#the-settings-form)), the node panel's diagnostics
-  and activity lists, the inspector's several-selected list, the
-  companions' list in the node panel, the minimap's state colours and the wordmark. `editor.css` gives these plain
-  controls ear's base rules, which pass by every `pb-` element.
+- **What ear still draws itself,** each because patchbay has no matching concept: the JSON settings textareas for an
+  ear without `node-text`, the settings form's and an action's argument form's layout from the type schema (each row
+  patchbay's `Field` around its `Select`, `TextInput`, `Checkbox`, `Switch` or range control; the owner deferred a
+  schema form of patchbay's), the card pick's row (patchbay's `Select` or `TextInput` beside its `Button`,
+  [below](#the-card-pick)), a lifecycle or action refusal's line under its bar, the inspector's several-selected list,
+  the companions' list in the node panel and the wordmark. `editor.css` gives these plain controls ear's base rules,
+  which pass by every `pb-` element. *Why these went:* patchbay 0.15.0 drew what ear drew before it: the counters'
+  tables (its `KeyValue` with an aside), the lifecycle bar's segmented row (its `ButtonGroup`), the route panel's
+  `node:port` buttons (its `EntityLink`), the families' tables and strips (its `DataTable` and `Disclosure`), the node
+  panel's diagnostics and activity lists (its `ConditionList` and `EventLog`), the minimap's state colours
+  (`CanvasTools`' `nodeTone`), the headings (its `SectionTitle`), and the faders, knobs and steppers
+  ([below](#live-numbers-faders-and-knobs)); the owner's principle takes patchbay's model where it has the concept.
 - **Tests.** Component behaviour is tested in patchbay (jsdom and Storybook); ear keeps logic tests, plus the tests
   that hold `editor.css` and `index.html` to patchbay's exports ([Developing it](#developing-it)).
 
@@ -185,8 +190,8 @@ has the concept (2026-11-26).
 - **Tidy** lays every node out again with dagre, as on first placement, and they slide there over
   `--pb-motion-slow`; moves are the browser's, so nothing is sent (`layout.ts`'s `relayout`), and the new places are
   kept ([below](#what-the-browser-keeps)).
-- **The minimap** is React Flow's `MiniMap` as `CanvasTools` draws it, off by default, framed by patchbay, its boxes in
-  their state's token; `editor.css` lifts it from patchbay's bottom right to the top right, as the toasts are at the
+- **The minimap** is React Flow's `MiniMap` as `CanvasTools` draws it, off by default, framed by patchbay, its boxes
+  filled in their state's tone (`CanvasTools`' `nodeTone`, `health.ts`'s `stateTone`, as the box's stripe); `editor.css` lifts it from patchbay's bottom right to the top right, as the toasts are at the
   bottom right ([below](#toasts)).
 - **The view follows the graph** (patchbay's `useFollowFit` in `App.tsx`): it fits once the boxes are measured, and
   again whenever the nodes on the canvas (its key, their names) or the canvas's size change (a node added, the drawer
@@ -233,12 +238,14 @@ subject, chosen by the selection (`selection.ts`, `selection.test.ts`):
 - nothing selected: **Graph**: the engine facts in full (patchbay's `KeyValue`, a wrong or newer fact in the err
   or warn tone), the graph's counters and the add-node form;
 - one node: **Node**: its name and type, its state pill as the box draws it, its line, the
-  lifecycle bar (one segmented row; a refusal shown under it as well as in a toast), its type's
+  how long it has been in its phase (patchbay's `RelativeTime` of its `since`: "for 3 minutes", the time itself its
+  tooltip), the lifecycle bar (patchbay's `ButtonGroup`: the buttons joined in one row, one Tab stop with the arrow
+  keys between them; a refusal shown under it as well as in a toast), its type's
   actions ([below](#actions)), its settings form ([below](#the-settings-form)) or, by the Form/Text
   choice, its knobly box (or JSON settings), its status, its ports with a "Connect to" choice each
   ([below](#connecting-from-the-keyboard)), its counters, its companions, its diagnostics and activity
   ([below](#status-events-and-diagnostics)) and Delete;
-- one route: **Route**: from and to as `node:port` buttons that select that node, its status in
+- one route: **Route**: from and to as `node:port`, each patchbay's `EntityLink` that selects that node, its status in
   words, its level meter (a `KeyValue` too) and Remove;
 - several: a count ("3 nodes, 2 routes") and Delete for them all.
 
@@ -321,8 +328,8 @@ unfolding is a resize, so the layout follows it and the view fits itself again u
 - **No zoom on focus.** Every text field, the code boxes included, is 16 px, as iOS Safari zooms the page when a
   smaller field takes the focus. The code size is one patchbay token, `--pb-code-size` (16 px under a coarse pointer), shared by patchbay's code
   editor's textarea, its highlighted copy and its gutter, so their glyphs still line up ([Highlighting](#highlighting)).
-- **Targets a finger finds.** The top bar's buttons are at least 36 px tall (patchbay's Button and ThemeSwitch under a coarse pointer), the canvas tools and the lifecycle bar
-  40 px. A port handle's hit area grows under a coarse pointer (patchbay's PortRow,
+- **Targets a finger finds.** The top bar's buttons are at least 36 px tall (patchbay's Button and ThemeSwitch under a coarse pointer), the canvas tools
+  40 px, and the lifecycle bar's patchbay's 36 px. A port handle's hit area grows under a coarse pointer (patchbay's PortRow,
   [above](#the-node-box)), so a wire starts from a fingertip; React Flow's pan and pinch zoom work as they do.
 - **No keyboard.** The palette button shows a search icon (patchbay's `SearchGlyph`) instead of its key. The palette, the inspector's buttons
   and the drawer's Save do everything a shortcut does.
@@ -375,7 +382,7 @@ does a closed connection, at once.
   way: a spinner, `aria-busy`, and presses ignored, but it stays focusable, so the focus is never lost mid-request
   ([patchbay's](https://github.com/mcurcio/patchbay/blob/v0.15.0/docs/components.md#actions)). Save in the drawer and
   in the node box show `Saving…` beside the spinner, and Add in the form `Adding…` (their `busyLabel`, announced
-  politely); a lifecycle button keeps its word under the spinner, so the segmented row's widths hold. A button is
+  politely); a lifecycle button keeps its word under the spinner, so the joined row's widths hold. A button is
   disabled only while idle: a lifecycle button as `health.ts` says, Save and Add while there is nothing to send.
   Delete and Remove are `tone="danger"`. *Why:* the owner chose patchbay's model, focusable while busy
   (2026-11-26), over ear's old disabled button that dropped the focus. The spinner stops turning under reduced motion
@@ -603,10 +610,10 @@ text over JSON, so the toggle's other side is the node's own statement.
   the count that the node or a draft gives is drawn too, greyed, its hint first: "kept; not used
   while channels is 2". A key is mapped to its family's field only by the member grammar (`trimDb.01`
   is no member), for drafts, the patch and ear's refusal's `data.key` alike. A family drawing more
-  than 8 members is a compact strip behind a disclosure ("trimDb.1 to trimDb.16, 16 members"),
+  than 8 members is a compact strip behind patchbay's `Disclosure` ("trimDb.1 to trimDb.16, 16 members"),
   closed until opened, so a 64-channel `gain` does not bury the fields after it (`form.ts`'s
   `groupsOf`).
-- **Families that share a count row are one table** (`form.ts`'s `groupsOf`), found from the
+- **Families that share a count row are one table**, patchbay's `DataTable` (`form.ts`'s `groupsOf`), found from the
   schema's `indexed.by` alone: `gain`'s `trimDb.N` and `invert.N` by `channels`, `mix`'s `levelDb.N`
   and `mute.N` by `inputs`, `eq`'s `type.N`, `freqHz.N`, `gainDb.N` and `q.N` by `bands`. It is drawn
   where the first of them is in the schema's order, a family listed later joining it there; a
@@ -615,12 +622,12 @@ text over JSON, so the toggle's other side is the node's own statement.
   cell is the member's own field, drawn and sent as the list draws it (a select, a switch, a
   fader, a number), named by its key for screen readers (the table's caption, for them alone,
   says "trimDb and invert by channels"), with its draft's edge, its problem and "changed on ear"
-  under it. A row above the count is greyed, its header saying "kept; not used while bands is 2",
+  under it. A row above the count is muted (the table's `muted`), its header saying "kept; not used while bands is 2",
   and a family with no such member leaves its cell empty: only what the node or a draft gives is
   drawn above the count, as in a list. A table of more than 8 rows is a strip behind a disclosure
   ("trimDb and invert by channels, 1 to 16, 16 rows"). A family alone on its count row (`delay`'s
   `ms.N`) stays a list: a table of one column would be the list. The table scrolls sideways in its
-  own box when the inspector is narrower than it. *Why:* four lists of eight that the eye must line
+  own box when the inspector is narrower than it, its member column stuck at the start (patchbay's). *Why:* four lists of eight that the eye must line
   up by number are no way to set a band; the schema already says each family's count row, so
   nothing names a type.
 - **Hints from the schema alone**, beside each field: "live, ramped" for `change: live` with a ramp
@@ -911,9 +918,9 @@ class (inside `:where()`, so they weigh no more), so patchbay's controls draw as
   flow (patchbay's Pill and Wire: an infinite animation at 0 s would churn rather than stop), and leaves the peak
   tick's fall, which is data, not decoration.
 
-**ear's own variables.** Besides the tokens, `editor.css` reads a few variables that hold no value of
-their own design, only a token picked per state: `--state` (a node's state class picks its tone, for its minimap
-box).
+**ear's own variables.** None today: `editor.css` reads only patchbay's tokens. A variable of ear's own may hold no
+value of its own design, only a token picked per state, and `theme.test.ts` lists each with where it is set. The last
+one, `--state` (the minimap boxes' tone), went when `CanvasTools`' `nodeTone` took the tone itself.
 
 **The theme.** It is `system` by default, following `prefers-color-scheme`. *Why:* the owner chose
 that the editor follows the system until the person chooses. It is patchbay's: `App.tsx` holds the
@@ -1114,7 +1121,7 @@ schema's `kind` says what draws it (`meters.ts`'s `meterDrawing`, `components/Ty
 ## A node's health
 
 `web/src/health.ts` is the one place that turns a node's health members
-([control-port.md](control-port.md#node-health)) into the box's pill word and tone (the stripe's too), the minimap's state class, line and
+([control-port.md](control-port.md#node-health)) into the box's pill word and tone (the stripe's and the minimap box's too), line and
 enabled buttons; its tests cover every phase. The rules it follows:
 
 - **Silence the operator asked for is never drawn as a fault.** `stopped` ("stopped until Start or
@@ -1204,9 +1211,15 @@ a diagnostic is drawn by its own words.
   flapping its threshold. An observation is never badged. The warning sign is hidden from screen readers; the list is
   labelled "diagnostics", so flapping is never shown by colour alone.
 - **The node panel** lists every status field in words (a flag yes or no, `null` unknown) in the
-  schema's order (patchbay's `KeyValue`, a field's `help` its key's tooltip), every diagnostic the node was told with
-  its count, and the node's **activity**:
-  its events and diagnostics since this page connected, newest first, at most 100.
+  schema's order (patchbay's `KeyValue`, a field's `help` its key's tooltip), every diagnostic the node was told
+  (patchbay's `ConditionList`, named "diagnostics": active ones first, then the settled, each with its code, its
+  subject, how many times it began, when it last changed and its sentence, `activity.ts`'s `conditionsOf`), and the
+  node's **activity** (patchbay's `EventLog`, named "activity"): its events and diagnostics since this page
+  connected, newest first, at most 100, each with its time from now ("3 minutes ago", the time itself its tooltip),
+  its severity's mark and word and its sentence, scrolling in a box of its own. Severities map onto patchbay's three
+  (`activity.ts`'s `logSeverity`): an event's `error` and `info` as they are and `warn` as `warning`, a diagnostic
+  that became active a `warning` and one that settled `info`; an unknown severity is drawn with patchbay's neutral
+  mark.
 - **Toasts.** A `warn` or `error` event is also a notice in the toast queue ([toasts](#toasts)),
   `<node> says: <code> <sentence>`, coalesced by node and code as every notice is, and at most one
   new notice per node per 5 s; the toast queue's own live region announces it.
@@ -1247,10 +1260,11 @@ happened in the last minute. The rules:
   ear started": `cycles`, "dropouts" (`cutCycles`), `stalls` and "time lost" (`lostMs`, in ms). In
   its Node subject, "Counters since it was added": "missed cycles", "overruns", "repositions",
   "driver changes".
-  Every counter is shown, zeros included, each label's tooltip saying what it counts. A counter
-  this editor does not know follows, in the order sent, by its own name (in monospace) and number,
+  Each is patchbay's `KeyValue` under patchbay's `SectionTitle`. Every counter is shown, zeros included, each label's
+  tooltip saying what it counts. A counter this editor does not know follows, in the order sent, by its own name (in
+  code, the row's `keyFont`) and number,
   its tooltip "a counter this editor does not know". A row whose counter rose in the last minute
-  carries the mark and, beside it, how much in words ("3 more in the last minute").
+  carries the mark and how much in words ("3 more in the last minute") in its aside, a third column.
 - **Only losses mark.** The loss counters are a node's four and the graph's `cutCycles` and
   `stalls`. `cycles` moves every cycle and `lostMs` follows `cutCycles`, so neither marks; an
   unknown counter may count anything (a total like `cycles`), so it is shown and never marked.
@@ -1282,7 +1296,7 @@ happened in the last minute. The rules:
 and rises. The mark is patchbay's `WarnMark`, its icon set's warning triangle in the warn tone
 ([its docs](https://github.com/mcurcio/patchbay/blob/v0.15.0/docs/components.md#state)): named by its words where it
 stands alone (a box's counter mark, a companion badge), and hidden from screen readers where its words are already the
-text beside it (the dropouts badge, the panel's companion list and counter tables).
+text beside it (the dropouts badge, the panel's companion list and the counters' asides).
 
 - **A rise is a value above the one last held** for the same counter. The first value seen (a
   snapshot's, a new node's), a value that fell and a counter seen again after the graph dropped it

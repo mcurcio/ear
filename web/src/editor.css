@@ -14,11 +14,6 @@
   bottom: auto;
 }
 
-/* A minimap box takes its node's state class (Canvas.tsx), so it is drawn in --state. */
-.react-flow .react-flow__minimap-node[class*="state-"] {
-  fill: var(--state);
-}
-
 /* The top bar (docs/editor.md#the-top-bar): AppShell's slots; the graph's chips fill the start slot on one line and are
    cut short there. */
 .topbar-facts {
@@ -59,16 +54,6 @@
 
 /* The inspector (docs/editor.md#the-inspector): one subject, the body under AppShell's header row, in its docked
    Panel (which pads and scrolls it) or its sheet. */
-.inspector-body h2 {
-  font-size: 14px;
-  margin: 0 0 6px;
-}
-
-.inspector-body h3 {
-  font-size: var(--pb-text-sm);
-  margin: 6px 0 2px;
-}
-
 .inspector-section {
   padding: 8px 0;
   border-top: 1px solid var(--pb-line);
@@ -93,6 +78,12 @@
   padding-bottom: 8px;
   margin-bottom: 4px;
   border-bottom: 1px solid var(--pb-line);
+}
+
+.inspector-since {
+  margin-inline-start: var(--pb-space-2);
+  font-size: var(--pb-text-sm);
+  color: var(--pb-muted);
 }
 
 .inspector-line {
@@ -228,47 +219,11 @@
   border-radius: var(--pb-radius-control);
 }
 
-.app .port-ref {
-  padding: 0 4px;
-}
-
 /* The pane's, the node box's and the add form's banners are patchbay's Banner (docs/editor.md#the-drawer); ear only
    spaces them from the text below. */
 .text-pane > .pb-banner,
 .node-text > .pb-banner {
   margin-bottom: 8px;
-}
-
-/* A node's state colour (--state), for its minimap box (Canvas.tsx); the node box itself is patchbay's NodeBox, its
-   stripe in health.ts's stateTone (docs/editor.md#the-node-box). */
-.state-running {
-  --state: var(--pb-ok);
-}
-
-/* A change in place is the node's own work, not a warning (docs/editor.md#a-nodes-health). */
-.state-reconfiguring {
-  --state: var(--pb-accent);
-}
-
-/* A state this editor does not know: neutral, as starting's. */
-.state-starting,
-.state-stopping,
-.state-unknown {
-  --state: var(--pb-warn);
-}
-
-.state-failed {
-  --state: var(--pb-err);
-}
-
-/* Silence the operator asked for is quiet, never a fault (docs/editor.md#a-nodes-health); stopped and disabled apart.
-   */
-.state-stopped {
-  --state: var(--pb-quiet);
-}
-
-.state-disabled {
-  --state: var(--pb-off);
 }
 
 .ear-node-type {
@@ -278,31 +233,9 @@
   white-space: nowrap;
 }
 
-/* The lifecycle bar: one segmented row the inspector's width, its buttons sharing borders
-   (docs/editor.md#the-inspector). */
+/* The lifecycle bar: patchbay's ButtonGroup, its buttons joined in one row (docs/editor.md#the-inspector). */
 .lifecycle-buttons {
-  display: flex;
   margin: 6px 0;
-  border: 1px solid var(--pb-line);
-  border-radius: var(--pb-radius-control);
-  overflow: hidden;
-}
-
-.lifecycle-buttons button {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: 0;
-  padding: 0 4px;
-  height: 30px;
-  border: 0;
-  border-radius: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lifecycle-buttons button + button {
-  border-left: 1px solid var(--pb-line);
 }
 
 /* A node's type actions after the lifecycle bar: patchbay's small Buttons that wrap, and a call's small form under them
@@ -372,11 +305,6 @@
   margin-left: 2px;
 }
 
-.companion-list h3 {
-  font-size: var(--pb-text-sm);
-  margin: 6px 0 2px;
-}
-
 .companion-list ul {
   margin: 0 0 6px;
   padding-left: 0;
@@ -395,41 +323,14 @@
 }
 
 /* The diagnostics counters (docs/editor.md#counters): the box's mark sits after the state word; the dropouts badge in
-   the top bar carries the same mark and its count in words; the inspector's totals are a plain table, an unknown
-   counter's name in monospace as sent. */
+   the top bar carries the same mark and its count in words; the inspector's totals are patchbay's KeyValue, a rise in
+   the last minute in a row's aside in the warn tone. */
 .counter-mark {
   margin-left: 4px;
 }
 
-.counter-table h3 {
-  font-size: var(--pb-text-sm);
-  margin: 6px 0 2px;
-}
-
-.counter-table table {
-  border-collapse: collapse;
-  font-size: var(--pb-text-sm);
-}
-
-.counter-table th {
-  padding: 0 12px 0 0;
-  font-weight: normal;
-  text-align: left;
-  color: var(--pb-muted);
-}
-
-.counter-table td {
-  padding: 0 4px 0 0;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
 .counter-recent {
   color: var(--pb-warn);
-}
-
-.counter-unknown th {
-  font-family: var(--pb-font-code);
 }
 
 /* The inspector's settings form (docs/editor.md#the-settings-form): the Form/Text choice (patchbay's RadioGroup), one
@@ -458,57 +359,24 @@
   opacity: 0.55;
 }
 
-/* A family above 8 members: a compact strip behind a disclosure (docs/editor.md#the-settings-form). */
+/* A family above 8 members: a compact strip behind patchbay's Disclosure (docs/editor.md#the-settings-form). */
 .settings-strip {
   margin-bottom: 8px;
-}
-
-.settings-strip summary {
-  font-family: var(--pb-font-code);
-  cursor: pointer;
 }
 
 .settings-strip-fields .settings-field {
   margin-bottom: 4px;
 }
 
-/* Families that share a count row: one plain table, a column per family and a row per member
-   (docs/editor.md#the-settings-form). It scrolls sideways in its own box when the inspector is narrower than it, so the
-   page never does; a member above the count greys its whole row. */
-.settings-table-wrap {
-  overflow-x: auto;
-  margin-bottom: 8px;
-}
-
+/* Families that share a count row: patchbay's DataTable, which scrolls sideways in its own box and mutes a row above
+   the count (docs/editor.md#the-settings-form); a family's key in its header in code, a cell wide enough for its
+   control. */
 .settings-table {
-  border-collapse: collapse;
-  font-size: var(--pb-text-sm);
-}
-
-.settings-table th {
-  padding: 2px 8px 2px 0;
-  font-weight: normal;
-  text-align: left;
-  vertical-align: top;
-  color: var(--pb-muted);
-}
-
-.settings-table thead th {
-  border-bottom: 1px solid var(--pb-line);
+  margin-bottom: 8px;
 }
 
 .settings-table-key {
   font-family: var(--pb-font-code);
-  color: var(--pb-text);
-}
-
-.settings-table tbody th {
-  font-variant-numeric: tabular-nums;
-}
-
-.settings-table td {
-  padding: 2px 8px 2px 0;
-  vertical-align: top;
 }
 
 .settings-table .settings-cell {
@@ -616,10 +484,6 @@
   .palette-key {
     display: none;
   }
-
-  .lifecycle-buttons button {
-    height: 40px;
-  }
 }
 
 /* A node's status on its box: the diagnostics' badges in the footer (docs/editor.md#status-events-and-diagnostics). */
@@ -632,38 +496,11 @@
   flex: none;
 }
 
-/* The node panel's status, diagnostics and activity (docs/editor.md#status-events-and-diagnostics). */
-.node-status h3,
-.node-diagnostics h3,
-.node-activity h3 {
-  font-size: var(--pb-text-sm);
-  margin: 6px 0 2px;
-}
-
-.node-diagnostics .active strong {
-  color: var(--pb-warn);
-}
-
-.node-activity ol,
-.node-diagnostics ul {
-  margin: 0;
-  padding-left: 1.25rem;
-  max-height: 12rem;
+/* The node panel's activity (docs/editor.md#status-events-and-diagnostics): patchbay's EventLog in a box of its own
+   height, so a long log scrolls in place. */
+.node-activity-log {
+  max-height: 16rem;
   overflow-y: auto;
-}
-
-.node-activity time {
-  font-family: var(--pb-font-code);
-  color: var(--pb-muted);
-}
-
-.activity-warn,
-.activity-active {
-  color: var(--pb-warn);
-}
-
-.activity-error {
-  color: var(--pb-err);
 }
 
 /* The card pick (docs/editor.md#the-card-pick): patchbay's Select of the listed cards with its Refresh, or the

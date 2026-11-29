@@ -3,7 +3,7 @@
 // patchbay's connectTargets and connectRule), so the choice never offers what a drag would refuse, a route already held
 // among it. Choosing one sends route.add, as a drop does; the route appears when ear announces it, and its ghost wire
 // shows while it is on its way.
-import { Field, Select } from "@mcurcio/patchbay/primitives";
+import { Field, SectionTitle, Select } from "@mcurcio/patchbay/primitives";
 import { portTargets, type Direction } from "../connect";
 import type { Graph, GraphNode } from "../protocol";
 import { useEditor } from "./hooks";
@@ -38,7 +38,7 @@ export function PortConnect({ graph, node }: { graph: Graph; node: GraphNode }) 
   if (node.inputs.length === 0 && node.outputs.length === 0) return null;
   return (
     <div className="port-connect">
-      <h3>Ports</h3>
+      <SectionTitle level={3}>Ports</SectionTitle>
       {node.inputs.map((port) => (
         <PortChoice key={`in ${port}`} graph={graph} node={node.name} direction="in" port={port} />
       ))}

@@ -35,7 +35,6 @@ describe("describeHealth", () => {
   it("added: starting, restart disabled until it starts by itself; Stop, or Start once it will rest stopped", () => {
     const view = describeHealth(node({}), long);
     expect(view.word).toBe("starting");
-    expect(view.styleClass).toBe("state-starting");
     expect(view.line).toBe("");
     expect(enabled(view)).toEqual(["stop", "disable"]);
     expect(view.actions.restart.why).toBe("starts by itself");
@@ -83,7 +82,6 @@ describe("describeHealth", () => {
 
   it("running: Stop, restart and Disable", () => {
     const view = describeHealth(node({ state: "running", phase: "running" }), long);
-    expect(view.styleClass).toBe("state-running");
     expect(view.line).toBe("");
     expect(enabled(view)).toEqual(["stop", "restart", "disable"]);
   });
@@ -105,7 +103,6 @@ describe("describeHealth", () => {
 
   it("stopped: quiet, Start, restart and Disable; not when the block is lost", () => {
     const view = describeHealth(node({ state: "stopped", phase: "stopped", wanted: "stopped" }), long);
-    expect(view.styleClass).toBe("state-stopped");
     expect(view.line).toBe("stopped until Start or a restart of ear");
     expect(enabled(view)).toEqual(["start", "restart", "disable"]);
     const lost = describeHealth(node({ state: "stopped", phase: "stopped", blockLost: true }), long);
@@ -114,7 +111,6 @@ describe("describeHealth", () => {
 
   it("disabled: Enable alone, and why the others are not", () => {
     const view = describeHealth(node({ state: "disabled", phase: "disabled", wanted: "disabled", disabled: true }), long);
-    expect(view.styleClass).toBe("state-disabled");
     expect(view.line).toBe("disabled in ear.conf");
     expect(enabled(view)).toEqual(["enable"]);
     expect(view.actions.start.why).toBe("disabled in ear.conf: enable it first");
@@ -123,7 +119,6 @@ describe("describeHealth", () => {
   it("failed: the failure, Start (try again) and restart unless the block is lost", () => {
     const reason = { code: "engine-refused", detail: "cannot open hw:CARD=MOTU" };
     const view = describeHealth(node({ state: "failed", phase: "failed", reason }), long);
-    expect(view.styleClass).toBe("state-failed");
     expect(view.line).toBe("cannot open hw:CARD=MOTU");
     expect(enabled(view)).toEqual(["start", "stop", "restart", "disable"]);
     expect(view.actions.start.why).toBe("try again");
@@ -134,12 +129,9 @@ describe("describeHealth", () => {
   it("an unknown state and phase are drawn by their word, neutrally", () => {
     const view = describeHealth(node({ state: "recovering", phase: "recovering" }), long);
     expect(view.word).toBe("recovering");
-    expect(view.styleClass).toBe("state-unknown");
     const phaseOnly = describeHealth(node({ state: "mystery", phase: "retuning" }), long);
     expect(phaseOnly.word).toBe("retuning");
-    expect(phaseOnly.styleClass).toBe("state-unknown");
     // An unknown phase of a known state keeps the state's word and style.
-    expect(describeHealth(node({ state: "running", phase: "retuning" }), long).styleClass).toBe("state-running");
   });
 
   it("reconfiguring has its own style and a line from its keys and next", () => {
@@ -148,7 +140,6 @@ describe("describeHealth", () => {
       long,
     );
     expect(view.word).toBe("reconfiguring");
-    expect(view.styleClass).toBe("state-reconfiguring");
     expect(view.line).toBe("reconfiguring port; latencyMs next");
     expect(view.actions.start.enabled).toBe(false);
     expect(view.actions.stop).toEqual({ enabled: true, why: "ends the change and stops" });

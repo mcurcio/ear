@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 import {
   boxCallout,
+  conditionsOf,
+  logSeverity,
   Activity,
   activityCap,
   boxLine,
@@ -93,6 +95,22 @@ describe("a node's diagnostics in the editor", () => {
     expect(badges.map((badge) => badge.label)).toStrictEqual(["flapping: streamRate", "cosmic ray: left"]);
     expect(badges[0]!.title).toBe("streamRate flapping: 11 changes in 10s (2 times; 11 changes in 10 s)");
   });
+
+  it("lists every diagnostic as a condition: active or settled, its count, last time, code, subject and sentence", () => {
+    const node = kitchenAfter(messagesOf(fixtures.diagnostics.messages));
+    const conditions = conditionsOf(node);
+    const flapping = conditions.find((condition) => condition.code === "ear.status-flapping" && condition.active)!;
+    expect(flapping).toMatchObject({
+      active: true,
+      count: 2,
+      subject: "streamRate",
+      message: "streamRate flapping: 11 changes in 10s; 11 changes in 10 s",
+      severity: "warning",
+    });
+    expect(typeof flapping.last).toBe("string");
+    expect(new Set(conditions.map((condition) => condition.id)).size).toBe(conditions.length);
+    expect(conditions.length).toBe((node.diagnostics ?? []).length);
+  });
 });
 
 describe("a node's activity", () => {
@@ -117,6 +135,21 @@ describe("a node's activity", () => {
       });
     expect(activity.of("kitchen").length).toBe(activityCap);
     expect(activity.of("kitchen").at(-1)!.msg).toBe(`tick ${activityCap + 4}`);
+  });
+
+  it("numbers each entry per node, kept past the cap, and maps its severity onto patchbay's EventLog", () => {
+    const activity = new Activity(() => 0);
+    for (const message of messagesOf(fixtures.status.messages)) activity.apply(message);
+    for (const message of messagesOf(fixtures.diagnostics.messages)) activity.apply(message);
+    const kitchen = activity.of("kitchen");
+    expect(kitchen.map((entry) => entry.seq)).toStrictEqual([1, 2, 3, 4, 5, 6]);
+    const one = (kind: "event" | "diagnostic", severity: string) => ({ seq: 1, kind, code: "c", severity, t: "", msg: "" });
+    expect(logSeverity(one("event", "warn"))).toBe("warning");
+    expect(logSeverity(one("event", "error"))).toBe("error");
+    expect(logSeverity(one("event", "info"))).toBe("info");
+    expect(logSeverity(one("event", "loud"))).toBe("loud");
+    expect(logSeverity(one("diagnostic", "active"))).toBe("warning");
+    expect(logSeverity(one("diagnostic", "inactive"))).toBe("info");
   });
 
   it("toasts a warn or error event, at most one new toast per node per 5 s", () => {
