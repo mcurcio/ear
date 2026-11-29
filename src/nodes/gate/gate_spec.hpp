@@ -171,7 +171,7 @@ public:
 		bool anyOpen = false;
 		for (std::uint32_t i = 0; i < io.frames(); ++i) {
 			if (!steady) levels = levelsAt(threshold[i], hysteresis, range[i]);
-			// Every input of the frame is read before any output is written: an output may share an input's buffer.
+			// Every input of the frame is read first: with link, every channel's level decides each channel's gate.
 			float loudest = 0.0F;
 			for (std::size_t c = 0; c < channels; ++c) {
 				Channel& ch = channels_[c];

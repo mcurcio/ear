@@ -168,7 +168,7 @@ private:
 			for (std::size_t s = 0; s < slopes; ++s) weights[s][i] = static_cast<float>(shared.weight[s]);
 		}
 		for (std::size_t c = 0; c < ins.size(); ++c) {
-			// Read before any write: an output may share the input's buffer.
+			// The chunk's input once, both bands written from it.
 			std::array<float, chunk> x{};
 			std::copy_n(ins[c].data() + from, frames, x.data());
 			float* const lowOut = lows[c].data() + from;

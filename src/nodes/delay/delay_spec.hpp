@@ -109,7 +109,7 @@ public:
 				// (docs/writing-a-node-type.md#state-across-a-change-and-a-start); the tap sounding asks nothing.
 				channel.taps.retarget(taps_[c]);
 			}
-			// Each sample is pushed before its frame is written, so an output may share its input's buffer.
+			// Each sample pushed into the line, then its frame read from it (TapCrossfade::process).
 			channel.taps.process(channel.line, ins[c], outs[c]);
 		}
 	}

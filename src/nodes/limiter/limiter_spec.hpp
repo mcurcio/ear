@@ -275,7 +275,7 @@ public:
 			                      : mix.weight == 1.0F ? sh.ceilings.tap(mix.to)
 			                                           : std::max(sh.ceilings.tap(mix.from), sh.ceilings.tap(mix.to));
 			const double scale = entered > now ? static_cast<double>(now) / entered : 1.0;
-			// Read after every input of the frame: an output may share its input's buffer.
+			// Written once every input of the frame is in its line and the frame's gain is known.
 			for (std::size_t c = 0; c < ins.size(); ++c) {
 				const double g = scale * (gains_[c] + sh.link * (linkedGain - gains_[c]));
 				lowest = std::min(lowest, g);
