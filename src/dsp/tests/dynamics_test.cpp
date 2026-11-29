@@ -91,7 +91,7 @@ TEST_CASE("The gain computer's curve and its slope are continuous across the kne
 	}
 }
 
-TEST_CASE("A hard knee, a ratio of 1, silence and NaN give what the curve says", "[dsp][dynamics]") {
+TEST_CASE("A hard knee, a ratio of 1, silence, plus infinity and NaN give what the curve says", "[dsp][dynamics]") {
 	const GainComputer hard{.thresholdDb = -10.0F, .ratio = 2.0F, .kneeDb = 0.0F};
 	CHECK(hard.reductionDb(-10.0F) == 0.0F);
 	CHECK(hard.reductionDb(-9.0F) == Approx(0.5).margin(1e-6));
@@ -102,6 +102,8 @@ TEST_CASE("A hard knee, a ratio of 1, silence and NaN give what the curve says",
 	      Approx(0.5).margin(1e-6)); // a negative knee taken as 0
 	CHECK(hard.reductionDb(-std::numeric_limits<float>::infinity()) == 0.0F);
 	CHECK(hard.reductionDb(std::nanf("")) == 0.0F);
+	CHECK(hard.reductionDb(std::numeric_limits<float>::infinity()) == 0.0F);
+	CHECK(hard.reductionDb(ear::dsp::factorToDb(std::numeric_limits<float>::infinity())) == 0.0F); // an infinite sample
 	CHECK(hard.reductionDb(ear::dsp::factorToDb(0.0F)) == 0.0F); // a zero sample's level
 }
 

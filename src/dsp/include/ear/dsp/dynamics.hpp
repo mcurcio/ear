@@ -24,7 +24,8 @@ struct GainComputer {
 	float kneeDb = 0.0F;
 
 	/// The reduction in dB, 0 or more, of a level in dB: 0 below the knee, `(level - threshold) × (1 - 1/ratio)` above
-	/// it, and between them the quadratic that meets both with their slopes. Minus infinity (silence) and NaN read 0.
+	/// it, and between them the quadratic that meets both with their slopes. Minus infinity (silence), plus infinity
+	/// and NaN read 0.
 	float reductionDb(float levelDb) const noexcept;
 };
 

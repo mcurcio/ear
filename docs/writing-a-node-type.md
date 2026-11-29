@@ -956,8 +956,9 @@ settings as a value with every call, so a code changes them whenever it likes an
   0 or more. With T the threshold, R the ratio (1 or more) and W the knee's width (0 or more), and o = level − T, it
   is 0 where 2o ≤ −W, o × (1 − 1/R) where 2o ≥ W, and (1 − 1/R) × (o + W/2)² / (2W) between: the quadratic knee
   centred on the threshold that meets both lines with their slopes, never below the hard knee's line (Giannoulis,
-  Massberg and Reiss). A ratio of 1 reduces nothing; silence (minus infinity, a zero sample's `factorToDb`) and NaN
-  read 0.
+  Massberg and Reiss). A ratio of 1 reduces nothing; silence (minus infinity, a zero sample's `factorToDb`) reads
+  0, and so do plus infinity and NaN, which are no level to read: a follower fed what the computer gives for an
+  infinite sample keeps a finite value and recovers at its release.
 - **`PeakFollower`** smooths a gain reduction in dB, after the gain computer: a one-pole follower whose pole is the
   attack's while what it follows is above its value and the release's otherwise (level: it stays). The poles come
   from milliseconds at the graph's rate, `peakFollower(clock, attackMs, releaseMs)`, each e^(−1 / (ms × rate /

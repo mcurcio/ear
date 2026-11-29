@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -565,6 +566,47 @@ TEST_CASE("A change of every live key is a retune, with no hook, no restart and 
 	h.process();
 	CHECK(h->healths().size() == healths);
 	CHECK(h.swaps() == 0);
+}
+
+TEST_CASE("One infinite sample on in or key leaves every other frame finite and the gain back on its curve",
+          "[compressor]") {
+	// An infinite sample is no level to read (docs/writing-a-node-type.md#dynamics): its frame plays it at the gain the
+	// follower had, and the follower carries on finite, so the node plays as one that never had it once its release
+	// has passed.
+	constexpr std::uint64_t bad = 2400;
+	const float infinity = std::numeric_limits<float>::infinity();
+	const Signal clean = sine(440.0, 0.5);
+	const Signal spoilt = [&](std::size_t c, std::uint64_t n) { return c == 0 && n == bad ? infinity : clean(c, n); };
+	for (const bool keyed : {false, true}) {
+		for (const bool link : {true, false}) {
+			INFO("key " << keyed << ", link " << link);
+			const NodeSettings settings{{"channels", 2}, {"key", keyed},    {"link", link},     {"thresholdDb", -20.0},
+			                            {"ratio", 4.0},  {"attackMs", 1.0}, {"releaseMs", 50.0}};
+			Harness h({.format = format});
+			running(h, settings);
+			Harness reference({.format = format});
+			running(reference, settings);
+			Player player(h);
+			Player referencePlayer(reference);
+			const Frames played = keyed ? player.play(48000, clean, spoilt) : player.play(48000, spoilt);
+			const Frames expected =
+				keyed ? referencePlayer.play(48000, clean, clean) : referencePlayer.play(48000, clean);
+			for (std::size_t c = 0; c < 2; ++c) {
+				for (std::size_t n = 0; n < played[c].size(); ++n) {
+					if (!keyed && c == 0 && n == bad) continue; // the infinite sample itself, played at a finite gain
+					INFO("channel " << c << ", frame " << n);
+					REQUIRE(std::isfinite(played[c][n]));
+				}
+				// Ten releases on, the follower is where it would have been.
+				for (std::size_t n = bad + 24000; n < played[c].size(); ++n) {
+					INFO("channel " << c << ", frame " << n);
+					REQUIRE(played[c][n] == Approx(expected[c][n]).margin(1e-5));
+				}
+			}
+			REQUIRE(player.blocks().back().reading.has_value());
+			CHECK(*player.blocks().back().reading == Approx(*referencePlayer.blocks().back().reading).margin(1e-4));
+		}
+	}
 }
 
 TEST_CASE("A start after a stop plays from rest, as a new node does", "[compressor]") {

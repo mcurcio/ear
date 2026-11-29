@@ -3,12 +3,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace ear::dsp {
 
 float GainComputer::reductionDb(float levelDb) const noexcept {
 	const float slope = 1.0F - 1.0F / std::max(ratio, 1.0F);
-	if (slope == 0.0F || std::isnan(levelDb)) return 0.0F;
+	// Plus infinity and NaN are no level to read: 0, so one bad sample never stays in a follower's value
+	// (docs/writing-a-node-type.md#dynamics). Minus infinity is silence, 0 by the curve.
+	if (slope == 0.0F || std::isnan(levelDb) || levelDb == std::numeric_limits<float>::infinity()) return 0.0F;
 	const float knee = std::max(kneeDb, 0.0F);
 	const float over = levelDb - thresholdDb;
 	if (2.0F * over <= -knee) return 0.0F;
