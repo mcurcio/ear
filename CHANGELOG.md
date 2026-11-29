@@ -1,3 +1,60 @@
+## [5.0.0](https://github.com/mcurcio/ear/compare/v4.4.0...v5.0.0) (2026-11-29)
+
+### ⚠ BREAKING CHANGES
+
+* **sendspin:** the sendspin node no longer writes `note` records (`node
+<n> says <text>`) on standard output. What it said is now its status
+fields, written as `status` records (`node <n> <field> <from> -> <to>`,
+with `node`, `field`, `from` and `to`), and its events, written as `event`
+records (with `code` and `args`): `id` is `clientId`; `dialling <url>`,
+`listening <port> as <instance>`, `connected "<name>" paired|unpaired` and
+`disconnected` are `connection` (`dialling`, `listening`, `connected`),
+`url`, `listenPort`, `instance`, `serverName` and `paired`; `pairing-code
+<code>` and `pairing-code-cleared` are `pairingCode` (`""` when none);
+`pairing-held` is `pairingHeld`; `stream <codec> <rate> <channels> <bits>`
+and `stream-ended` are `stream` (`none`, `flac`, `pcm`, `opus`),
+`streamRate`, `streamChannels` and `streamBits`; `sending <rate> 2 24` and
+`sending-stopped` are `sending` and `sendingRate`; `paired <server>`,
+`pairing-failed <reason>`, `key-write-failed <detail>`, `advertise-failed
+<detail>` and `renamed <asked> to <published>` are events of the codes
+`paired`, `pairing-failed`, `key-write-failed`, `advertise-failed` and
+`renamed`; `notes-dropped` is gone (the framework's `ear.events-dropped`
+and `ear.records-dropped`). To read the pairing code, replace `grep 'says
+pairing-code'` with `jq -r 'select(.kind=="status" and
+.field=="pairingCode" and .to!="") | "\(.node) \(.to)"'`. The `file` and
+`airplay` nodes' notes are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01MtEdSTZQ33xJQxMMGagptk
+
+### Features
+
+* **control:** node status, events and diagnostics on the wire (feature status) ([e2519a9](https://github.com/mcurcio/ear/commit/e2519a988677ab456377a8bfd2d003f000e12dd4))
+* **control:** node.invoke and type actions (feature actions) ([e6c6e8c](https://github.com/mcurcio/ear/commit/e6c6e8c4de01193993ff9b2ebcd27c16b6660461))
+* **control:** status and event records on standard output ([130b877](https://github.com/mcurcio/ear/commit/130b8779413ba8c0bbf0b244ad3cde21c688f700))
+* **control:** types.get and the Graph's typeSchemaHash, and invalid-settings' key and detail ([06b605f](https://github.com/mcurcio/ear/commit/06b605f71b0053813f2578fe849d95546ecd42a3)), closes [docs/control-port.md#type-schemas](https://github.com/docs/control-port.md/issues/type-schemas)
+* **core:** node diagnostics kept per code and subject, with active and count ([f5f1920](https://github.com/mcurcio/ear/commit/f5f1920fb401c2ac0e0e10606ae1c472ac9e6408))
+* **core:** Report, the node's queue, the status tick and its paces ([2743824](https://github.com/mcurcio/ear/commit/2743824b5b20be2806baea5d4e6bd01a24bdd17e))
+* **core:** rt status fields, events and log codes from process ([d79dbff](https://github.com/mcurcio/ear/commit/d79dbff8face03323f7fdb34c573f06105e201f1))
+* **core:** status fields, events and log codes in the type spec ([0c7b6c8](https://github.com/mcurcio/ear/commit/0c7b6c8791df9f9acfcdc88a3f6b56fa6b43a71e))
+* **core:** the type schema from each type's settings table, and the key a settings refusal names ([e35f20f](https://github.com/mcurcio/ear/commit/e35f20f903ef1ab55a7e7fa859c2353e52c51b0f)), closes [docs/writing-a-node-type.md#the-type-schema](https://github.com/docs/writing-a-node-type.md/issues/the-type-schema)
+* **core:** type actions: triggers into the code and calls into a loop ([dceebee](https://github.com/mcurcio/ear/commit/dceebee77bf86df53ba99d117ca197dd6eaf8052))
+* **pipewire:** the realtime bell on the main loop ([6c9934c](https://github.com/mcurcio/ear/commit/6c9934c4a1334d00e9293e0f44f2b60b384543e0))
+* **scripts:** rpc-call.mjs --follow prints every notification ([70e9462](https://github.com/mcurcio/ear/commit/70e946201f516a325de52403f1fb9bba6a289249))
+* **sendspin:** status fields and events in place of notes ([3ebe166](https://github.com/mcurcio/ear/commit/3ebe1664f31d6764f6725b6f6c114f3ef1db116b)), closes [docs/node-types.md#status-and-events](https://github.com/docs/node-types.md/issues/status-and-events)
+* **web:** a node's action buttons ([43fb2a6](https://github.com/mcurcio/ear/commit/43fb2a619be02b240204ccd6adcabd11d891163e))
+* **web:** a node's status, events and diagnostics ([65eb550](https://github.com/mcurcio/ear/commit/65eb550d2ae1e8bfacc61e1810091f1078863fb7))
+* **web:** the settings form from the type schema, with Apply asking first ([5fd5c63](https://github.com/mcurcio/ear/commit/5fd5c63c8710c714678c464803807177ab743a6f)), closes [docs/editor.md#the-settings-form](https://github.com/docs/editor.md/issues/the-settings-form)
+
+### Bug Fixes
+
+* **core:** a configuration that failed to start resets the status once ([9acbe28](https://github.com/mcurcio/ear/commit/9acbe281347d31e6f36c2a46c83c4f38bd91863d))
+* **core:** a queued call holds the configuration it was checked against ([8ef6cad](https://github.com/mcurcio/ear/commit/8ef6caddd81a65dbd17831cc0539e2ea1870f3ed))
+* **core:** a write the drain misses always rings the bell ([9dcb78c](https://github.com/mcurcio/ear/commit/9dcb78cc4967ba1bc321c132426c0ad6071b76a0))
+* **sendspin:** a server URL is at most 512 bytes, so `url` shows it whole ([277ac5e](https://github.com/mcurcio/ear/commit/277ac5e923a33d1990d90406101c316b87024482))
+* **sendspin:** instance names only a listing that was announced ([a3be6a7](https://github.com/mcurcio/ear/commit/a3be6a7181f96549b05ab0bcc9be681736856743))
+* **web:** show an action's flag argument's help and problem under it ([40f7b0b](https://github.com/mcurcio/ear/commit/40f7b0b9363fb5be3cc72bf989e8bd749aa3c2eb))
+
 ## [4.4.0](https://github.com/mcurcio/ear/compare/v4.3.0...v4.4.0) (2026-11-29)
 
 ### Features
