@@ -73,9 +73,9 @@ inline constexpr TypeSpec spec{
 	.meters = MeterTable<reduction>{}};
 using Checked = CheckedOf<spec>;
 
-/// One channel's smoothed gain reduction, kept by the instance (docs/writing-a-node-type.md#state-across-a-change-and-a-start):
-/// a code a change or a reshape swaps in carries it on, a channel a reshape adds starts at no reduction, and a start
-/// begins from rest.
+/// One channel's smoothed gain reduction, kept by the instance
+/// (docs/writing-a-node-type.md#state-across-a-change-and-a-start): a code a change or a reshape swaps in carries it
+/// on, a channel a reshape adds starts at no reduction, and a start begins from rest.
 struct Channel {
 	dsp::PeakFollower follower;
 	void reset() noexcept { follower.reset(); }
@@ -114,7 +114,7 @@ public:
 				computer.ratio = ratio[i];
 				makeupDb = makeup[i];
 			}
-			// Every input of the frame is read before any output is written: an output may share an input's buffer.
+			// Every input of the frame is read first: with link, every channel's level decides each channel's gain.
 			float loudest = 0.0F;
 			for (std::size_t c = 0; c < channels; ++c) {
 				samples_[c] = ins[c][i];

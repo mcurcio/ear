@@ -2,7 +2,8 @@
 // docs/writing-a-node-type.md#live-rows): each moved to its minimum and its maximum is a retune that leaves the ports
 // and the node as they were; each ramped row ramps from its default to its maximum with every output sample written;
 // each row whose minimum is silence (minIsSilence) gives exact zeros there (a family with every member there),
-// whatever the other live rows hold. The types come from the generated list; this file names none, and a sweep that finds no type with a live row fails.
+// whatever the other live rows hold. The types come from the generated list; this file names none, and a sweep that
+// finds no type with a live row fails.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
