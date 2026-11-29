@@ -1,3 +1,31 @@
+## [4.4.0](https://github.com/mcurcio/ear/compare/v4.3.0...v4.4.0) (2026-11-29)
+
+### Features
+
+* **web:** a Connect to choice per port in the inspector ([52249d2](https://github.com/mcurcio/ear/commit/52249d239405a2f05a4a05601b17f22c81f0fe9c))
+* **web:** a drag refuses a route that already exists ([af181e3](https://github.com/mcurcio/ear/commit/af181e3e023274990adbca17dd30ab5c4ddd493a))
+* **web:** a ghost node where a quick add will land while it is on its way ([a2436ad](https://github.com/mcurcio/ear/commit/a2436ad13ec517aba53dcff6a75e410c4a948f06))
+* **web:** the canvas's connect status line and empty-canvas hint ([bc475bf](https://github.com/mcurcio/ear/commit/bc475bf8c35b62874db7b927389a6f47101299a5))
+* **web:** the palette at a point on a right-click or a long-press ([aeac8f0](https://github.com/mcurcio/ear/commit/aeac8f09b51d53c583dbda2d3abaadacac70ac93))
+* **web:** theme choice through patchbay ([efadd74](https://github.com/mcurcio/ear/commit/efadd747328e0fe0efa4f52c5d59b69ab760787f))
+
+### Bug Fixes
+
+* **web:** keep patchbay's WarnMark for the recent marks ([f66e116](https://github.com/mcurcio/ear/commit/f66e1163c2e45336014d4fe2df092347700b4067))
+
+### Dependencies
+
+* **deps:** add @mcurcio/patchbay and load its tokens ([5e4f4e3](https://github.com/mcurcio/ear/commit/5e4f4e367d9555a532cc3d6b83a6128798c46a60))
+* **deps:** upgrade @mcurcio/patchbay to 0.10.0 ([3eae25a](https://github.com/mcurcio/ear/commit/3eae25a94bfcc0e1e3a9877b9613e9299687821f))
+* **deps:** upgrade @mcurcio/patchbay to 0.11.0 ([d71a72f](https://github.com/mcurcio/ear/commit/d71a72f004bb8dfdf590f48f4270d28c9b8832ec))
+* **deps:** upgrade @mcurcio/patchbay to 0.12.0 ([96efc80](https://github.com/mcurcio/ear/commit/96efc805183c739da1d613ea116d1810e98d1739))
+* **deps:** upgrade @mcurcio/patchbay to 0.12.1 ([0e9e891](https://github.com/mcurcio/ear/commit/0e9e89120d3ab287ac1be7563afc8f24a1ce5098))
+* **deps:** upgrade @mcurcio/patchbay to 0.13.0 ([693e0b2](https://github.com/mcurcio/ear/commit/693e0b26fec534167f42d891bb3dc234a606ae80))
+* **deps:** upgrade @mcurcio/patchbay to 0.14.0 ([72164ce](https://github.com/mcurcio/ear/commit/72164ce379907698d20ea97b6e6c65ab0dfa89ef))
+* **deps:** upgrade @mcurcio/patchbay to 0.7.0 ([4f4974e](https://github.com/mcurcio/ear/commit/4f4974e97c05b9df0fb3addf46c24186264c1cc4))
+* **deps:** upgrade @mcurcio/patchbay to 0.8.0 ([ed239bb](https://github.com/mcurcio/ear/commit/ed239bbe93bc831bcc726da7475c200e6761c767))
+* **deps:** upgrade @mcurcio/patchbay to 0.9.0 ([ce868b0](https://github.com/mcurcio/ear/commit/ce868b07db58b8b607f95b91d5cb6c149effa40d))
+
 ## [4.3.0](https://github.com/mcurcio/ear/compare/v4.2.0...v4.3.0) (2026-11-25)
 
 ### Features
