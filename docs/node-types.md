@@ -485,7 +485,7 @@ route guard:out.2 speakers:play.2;
 
 | Meter | Kind | Reads |
 |---|---|---|
-| `reduction` | reduction, 0 to 40 dB | The most gain reduction the output got in the window, `−20·log10 g` of the lowest gain applied to any channel ([writing-a-node-type.md](writing-a-node-type.md#meters)); 0 for a signal under the ceiling |
+| `reduction` | reduction, 0 to 40 dB | The most gain reduction the output got in the window, `−20·log10 g` of the lowest gain applied to any channel ([writing-a-node-type.md](writing-a-node-type.md#meters)); 0 for a signal under the ceiling. A meter reads within its range, so a reduction past 40 dB (peaks more than 40 dB over the ceiling) reads 40 while the full gain is applied |
 
 - **The ceiling.** It detects sample peaks (not true peaks between samples). Each sample's needed gain, the ceiling over
   its magnitude or 1 at or below it, is worked out as it enters the line, `L = round(lookaheadMs × rate / 1000)` frames
@@ -570,7 +570,7 @@ route duck:out.2 zone:in1.2;
 
 | Meter | Kind | Reads |
 |---|---|---|
-| `reduction` | reduction, 0 to 40 dB | The most smoothed gain reduction of any channel in the window, before makeup (makeup is not reduction): a duck shows its depth here ([writing-a-node-type.md](writing-a-node-type.md#meters)); 0 for a signal under the threshold |
+| `reduction` | reduction, 0 to 40 dB | The most smoothed gain reduction of any channel in the window, before makeup (makeup is not reduction): a duck shows its depth here ([writing-a-node-type.md](writing-a-node-type.md#meters)); 0 for a signal under the threshold. A meter reads within its range, so a reduction past 40 dB (at a low threshold and a high ratio, 57 dB for a 0 dBFS level at -60 and 20) reads 40 while the full reduction is applied |
 
 - **The gain.** Each frame the level is the sample's `20·log10|x|` (a sample peak, no average), with `link` the
   largest across the channels. `ear_dsp`'s `GainComputer` maps it through `thresholdDb`, `ratio` and the soft knee
