@@ -496,13 +496,6 @@
   flex: none;
 }
 
-/* The node panel's activity (docs/editor.md#status-events-and-diagnostics): patchbay's EventLog in a box of its own
-   height, so a long log scrolls in place. */
-.node-activity-log {
-  max-height: 16rem;
-  overflow-y: auto;
-}
-
 /* The card pick (docs/editor.md#the-card-pick): patchbay's Select of the listed cards with its Refresh, or the
    TextInput a card not listed is typed in with its "Pick from list"; the list's state on a line of its own. */
 .card-pick {

@@ -40,7 +40,7 @@ export function NodeActivity({ node }: { node: string }) {
     <section className="node-activity">
       <SectionTitle level={3}>Activity</SectionTitle>
       <EventLog
-        className="node-activity-log"
+        maxBlockSize="16rem"
         labels={{ list: "activity" }}
         entries={entries.map((entry) => ({
           id: String(entry.seq),

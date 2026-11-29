@@ -1,7 +1,7 @@
 // The card pick (docs/editor.md#the-card-pick): a settings row marked valuesFrom "soundCards" drawn as patchbay's Select
 // of the cards soundCards.get lists, asked when the select opens (takes focus or is pressed) and on Refresh, with a
 // "Type a card id…" option that swaps it for patchbay's TextInput, for a card not listed, and "Pick from list" to swap
-// back. patchbay 0.15.0's Select is a native select, which takes no free text, so the swap is how free text stays
+// back. patchbay 0.16.0's Select is a native select, which takes no free text, so the swap is how free text stays
 // possible. The options and the list's loader are soundCards.ts; which node uses a card comes from the Graph held.
 import { Button, Select, TextInput } from "@mcurcio/patchbay/primitives";
 import { useMemo, useState } from "react";
