@@ -3,7 +3,7 @@
 import { defaultMeterScale, toDb } from "@mcurcio/patchbay/graph";
 import { describe, expect, it } from "vitest";
 import { floorDb } from "./levels";
-import { meterTitle } from "./meters";
+import { lightReading, meterDrawing, meterText, meterTitle, reductionReading } from "./meters";
 
 describe("the meter", () => {
   it("draws on patchbay's scale: -60 dBFS, zones at -18 and -6, a 1.5 s hold falling at 20 dB/s, a 2 s lamp", () => {
@@ -26,5 +26,27 @@ describe("the meter", () => {
     expect(meterTitle(toDb(1), toDb(0.5), true)).toBe("peak 0.0 dBFS, rms -6.0 dBFS; clipped");
     expect(meterTitle(toDb(0.5), -Infinity, false)).toBe("peak -6.0 dBFS, rms -60.0 dBFS");
     expect(meterTitle(-Infinity, -Infinity, true)).toBe("clipped");
+  });
+});
+
+// The type meters' rows (docs/editor.md#type-meters): patchbay draws a reduction and a light; ear picks which and hands
+// each the reading, and says a kind it does not know in text.
+describe("a type meter", () => {
+  it("is a reduction's bar, a light's lamp, and any other kind its value in text", () => {
+    expect(meterDrawing("reduction")).toBe("reduction");
+    expect(meterDrawing("light")).toBe("light");
+    expect(meterDrawing("tilt")).toBe("text");
+    expect(meterText(null)).toBe("no reading");
+    expect(meterText(3.25)).toBe("3.25");
+    expect(meterText(true)).toBe("on");
+  });
+
+  it("reads no reading for none or a value of the other kind", () => {
+    expect(reductionReading(4.2)).toBe(4.2);
+    expect(reductionReading(null)).toBeNull();
+    expect(reductionReading(true)).toBeNull();
+    expect(lightReading(false)).toBe(false);
+    expect(lightReading(null)).toBeNull();
+    expect(lightReading(0)).toBeNull();
   });
 });

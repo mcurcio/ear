@@ -344,6 +344,12 @@
   width: auto;
 }
 
+/* A type meter of a kind this editor does not know is its value in text, in its row's trailing slot
+   (docs/editor.md#type-meters). */
+.type-meter-text {
+  font-family: var(--pb-font-code);
+}
+
 /* A node's companions (docs/editor.md#companions): patchbay's Badges in one row in NodeBox's footer, which cuts what
    does not fit; not ready is a hollow dot and the off tone, never colour alone. In the node panel's list the dot is
    in the ok tone. */

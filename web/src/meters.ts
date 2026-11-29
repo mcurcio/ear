@@ -11,3 +11,31 @@ export const meterTitle: MeterTitle = (peakDb, rmsDb, clipped) => {
   const rms = Math.max(floor, rmsDb);
   return `peak ${formatMeterDb(peakDb)} dBFS, rms ${formatMeterDb(rms)} dBFS${clipped ? "; clipped" : ""}`;
 };
+
+/**
+ * A type meter's reading as a row of the box draws it (docs/editor.md#type-meters): a `reduction` as patchbay's
+ * ReductionMeter, a `light` as its Lamp, and any other kind as its value in text, so a kind this editor does not know
+ * is still shown.
+ */
+export type MeterDrawing = "reduction" | "light" | "text";
+
+export function meterDrawing(kind: string): MeterDrawing {
+  return kind === "reduction" || kind === "light" ? kind : "text";
+}
+
+/** A reading of a kind this editor does not know, in words: its value as sent, "no reading" for none. */
+export function meterText(value: number | boolean | null): string {
+  if (value === null) return "no reading";
+  if (typeof value === "boolean") return value ? "on" : "off";
+  return String(value);
+}
+
+/** A reduction's reading for patchbay's ReductionMeter: its dB, or null when there is none or it is no number. */
+export function reductionReading(value: number | boolean | null): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+/** A light's reading for patchbay's Lamp: its state, or null when there is none or it is no flag. */
+export function lightReading(value: number | boolean | null): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}

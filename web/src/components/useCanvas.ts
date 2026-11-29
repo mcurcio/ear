@@ -59,11 +59,12 @@ function syncNodes(previous: EarFlowNode[], graph: GraphState, places: Places): 
 export function useCanvas(graph: GraphState, keeper?: PlaceKeeper): CanvasModel {
   const [nodes, setNodes] = useState<EarFlowNode[]>([]);
   const [selectedEdges, setSelectedEdges] = useState<ReadonlySet<string>>(new Set());
-  const [places] = useState(() => new Places(keeper));
+  const { requests, types } = useEditor();
+  // A box's rows of readings are its type's schema's (docs/editor.md#type-meters), so dagre sizes it by them.
+  const [places] = useState(() => new Places(keeper, (node, shown) => types.schemaOf(shown, node.type)));
   const [tidying, setTidying] = useState(false);
   const [hinted, setHinted] = useState<PlaceHint | null>(null);
   const tidyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const { requests } = useEditor();
   const asked = useRequests();
   const expireGhosts = useCallback(() => requests.expire(), [requests]);
   useExpiry(requests.nextChange(), expireGhosts);

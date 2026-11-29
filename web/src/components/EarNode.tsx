@@ -4,7 +4,8 @@
 // silent or what it waits for (health.ts, docs/editor.md#a-nodes-health), its box status fields after it (activity.ts,
 // docs/editor.md#status-events-and-diagnostics); then its ports stacked (layout.ts's nodePorts), the inputs' rows with
 // their handles on the left and then the outputs' on the right, each a PortRow with its handle (connect.ts's handle id)
-// and its level meter in the trailing slot, in every phase; and in the footer, with the gestures feature, a knob for
+// and its level meter in the trailing slot, in every phase; with feature meters a MeterRow per meter its type declares,
+// its reading patchbay's ReductionMeter or Lamp (TypeMeter.tsx, docs/editor.md#type-meters); and in the footer, with the gestures feature, a knob for
 // each live ramped decimal outside a family when the type has one or two (docs/editor.md#live-numbers-faders-and-knobs),
 // then its callouts' badges (a pairing code), its active diagnostics' badges and the strip of its companions' badges
 // (companions.ts, docs/editor.md#companions), outside every handle. While a wire is drawn each PortRow takes its hint
@@ -16,7 +17,7 @@ import { useEffect, useState } from "react";
 import { boxLine, boxStatus, diagnosticBadges, type BoxStatus, type DiagnosticBadge } from "../activity";
 import { handleId, type Direction } from "../connect";
 import { describeHealth, startingLineDelayMs, stateTone } from "../health";
-import { nodePorts } from "../layout";
+import { boxMeters, nodePorts } from "../layout";
 import { boxKnobRows } from "../live";
 import { gesturesFeature, type GraphNode } from "../protocol";
 import { CompanionStrip } from "./CompanionStrip";
@@ -25,6 +26,7 @@ import { useCompanionBadges, useGraph, useNodeCounters, useNodeSchema } from "./
 import { Knob, useLiveDisabled } from "./LiveControls";
 import { PortMeter } from "./Meter";
 import { StatePill } from "./StatePill";
+import { TypeMeter, useMetersEmpty } from "./TypeMeter";
 
 /**
  * How long this box has shown the node in its phase, on the browser's clock from when the phase (or a new since,
@@ -98,9 +100,16 @@ export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
   const { mark } = useNodeCounters(node);
   const schema = useNodeSchema(node);
   const status = boxStatus(node, schema);
+  const graph = useGraph();
+  // Feature meters: a row of readings per meter the type declares, after every port row (docs/editor.md#type-meters).
+  const meters = boxMeters(schema, graph?.features);
+  const empty = useMetersEmpty(
+    node.name,
+    meters.map((meter) => meter.name),
+  );
   const badges = diagnosticBadges(node);
   // Feature gestures: a knob for each live ramped decimal outside a family, when the type has one or two.
-  const knobs = useGraph()?.features?.includes(gesturesFeature) === true ? boxKnobRows(schema) : [];
+  const knobs = graph?.features?.includes(gesturesFeature) === true ? boxKnobRows(schema) : [];
   const liveDisabled = useLiveDisabled();
   const line = boxLine(health.line, status.line);
   const footer = knobs.length > 0 || status.callouts.length > 0 || badges.length > 0 || companions.length > 0;
@@ -123,6 +132,12 @@ export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
       inputs={ports(node, "in")}
       outputs={ports(node, "out")}
       ports={nodePorts}
+      meters={meters.map((meter) => ({
+        id: meter.name,
+        label: <span title={meter.help}>{meter.name}</span>,
+        muted: empty.has(meter.name),
+        trailing: <TypeMeter node={node.name} meter={meter} />,
+      }))}
       footer={
         footer ? (
           <>

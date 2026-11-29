@@ -14,8 +14,9 @@ along the bottom ([below](#the-shell)).
   dot and the word) in the state's colour, the type under the name, the line that says why the node is silent or
   what it waits for ([below](#a-nodes-health)), and beside the pill a warning mark while the node lost cycles in the
   last minute ([below](#counters)). Then one row per port, the inputs' with their handles on the left and then the
-  outputs' with theirs on the right, each with a live level meter ([below](#meters)), and in the footer a badge per
-  companion ([below](#companions)).
+  outputs' with theirs on the right, each with a live level meter ([below](#meters)), then a row per type meter (a
+  gain reduction's bar, a gate's lamp: [below](#type-meters)), and in the footer a badge per companion
+  ([below](#companions)).
 - **Routes** are wires coloured by status (`linked`, `pending`, `refused`) and drawn by their
   from port's level: louder is thicker and brighter. A linked wire carrying signal shows a slow
   flow, a refused one says `refused` at its midpoint, and hovering a wire names its two ends
@@ -987,11 +988,12 @@ may not change).
   after it ([below](#status-events-and-diagnostics)), and the box has none while there is nothing to say.
 - **The ports are stacked:** the inputs' rows, their handles on the left edge, then the outputs', theirs on the right,
   each row the box's width with the port's name toward its handle and its meter ([below](#meters)) in PortRow's
-  trailing slot. Side by side, a name and a meter (at least 48 px) do not fit in half the box.
+  trailing slot. Side by side, a name and a meter (at least 48 px) do not fit in half the box. The type meters' rows
+  come after the last output row ([below](#type-meters)).
 - **Its size is patchbay's.** The box is NodeBox's default width, `NODE_WIDTH` (240 px); `layout.ts`'s `nodeSize` is
-  patchbay's `nodeBoxSize` for its ports, its line (as `health.ts` would show it) and its footer (while it has a
-  companion strip or an active diagnostic; the box fields, callouts and knobs need the type's schema and are not
-  counted),
+  patchbay's `nodeBoxSize` for its ports, its line (as `health.ts` would show it), its rows of readings (one per type
+  meter, with feature `meters` and the type's schema held) and its footer (while it has a companion strip or an active
+  diagnostic; the box fields, callouts and knobs are not counted),
   which dagre places by, and quick add places by `NODE_HEADER`, `NODE_PAD` and `NODE_ROW`.
   `layout.test.ts` checks both against those exports. A line or strip that comes or goes later changes the box's
   height, not its place.
@@ -1077,8 +1079,31 @@ takes its defaults, which `meters.test.ts` pins to what this section says.
 - **Type meters' readings** (feature `meters`, [control-port.md](control-port.md#levels)) are kept by the level store
   beside the levels: `meter(node, name)` is a reduction's dB, a light's state, or `null` for no reading (a snapshot
   that lacks it), and `subscribeMeter` tells a listener only when that meter's reading changed. A closed connection
-  clears them with the levels. Nothing draws them yet: the bar and lamp wait on patchbay's components
-  ([design/editor-meters.md](design/editor-meters.md)).
+  clears them with the levels. How they are drawn: [below](#type-meters).
+
+### Type meters
+
+With feature `meters` and the type's schema held, a box draws a row of readings per meter its type declares
+([control-port.md](control-port.md#type-schemas)), in the declaration order, after every port row: `EarNode.tsx` hands
+NodeBox a `MeterRow` each (its `meters`), the meter's name toward the left (its `help` the name's tooltip) and its
+reading in the row's trailing slot, where a port row's level meter is, so the two line up
+([patchbay's](https://github.com/mcurcio/patchbay/blob/v0.15.0/docs/graph.md#meterrow)). Below every port row, so no
+reading sits beside an input whatever the counts (`compressor` with `key` on, `mix`). Nothing names a type: the
+schema's `kind` says what draws it (`meters.ts`'s `meterDrawing`, `components/TypeMeter.tsx`).
+
+- **A `reduction`** is patchbay's `ReductionMeter`: a bar hanging from its right end (0 dB) toward the left, over 0 to
+  the meter's `max` on a linear dB scale (24 dB when the schema gives none), its largest held 1.5 s and then falling
+  at 20 dB/s, as a level meter's peak; its tooltip patchbay's ("reduction 4.2 dB").
+- **A `light`** is patchbay's `Lamp`, lit in `--pb-ok` while on and `--pb-quiet` while off, named by the meter's name
+  and its state in words ("open: on"), patchbay's.
+- **A kind this editor does not know** is its value as sent, in text.
+- **No reading** (a snapshot that lacks it, a value of the other kind) draws the bar or lamp empty, patchbay's
+  "no reading", and the row's name muted. The row redraws only when its reading comes or goes; the bar and the lamp
+  read the store themselves and paint outside React, as the level meter does.
+- **A closed connection** empties every reading and resets each bar's hold.
+- **Its size** is patchbay's: `layout.ts`'s `nodeSize` gives `nodeBoxSize` the meter count, from the schema
+  ([the node box](#the-node-box)). *Why patchbay's:* the owner chose that patchbay draws the bar, the lamp and the
+  rows (2026-11-29), as its `Meter` owns the dB scale, so ear takes its model where it has the concept.
 
 ## A node's health
 
@@ -1274,7 +1299,7 @@ port. Node.js comes from `web/.nvmrc` and the packages from `web/package-lock.js
 The tests cover the reducer against every `test/protocol` fixture, the graph file's state and the
 pane's logic (drafts, stale files, Save, refusals), the node panel's knobly box (`nodeText.ts`), the add-node
 form (`addText.ts`), what the knobly boxes send (`sent.test.ts`), the reconnecting client with a fake socket,
-the connection rules, levels and layout, `health.ts`, `companions.ts`, `counters.ts` and `marks.ts`, `wires.ts` (replaying the `snapshot` and `unknown-values` routes), `meters.ts` (a meter's words, and patchbay's scale pinned as stated here), the handles' rule (`connect.ts`'s `connectRule`, with a held route's refusal), the box's sizes against patchbay's exported geometry (`layout.test.ts`), and the tokens and the theme's first paint (`theme.test.ts`: every `var()` names a token, and `index.html` inlines patchbay's theme script), the shell's words (`shell.ts`: the pill's countdown, the engine and protocol chips, the facts), the first sizes against AppShell's bounds and `editor.css`'s queries against patchbay's (`sizes.ts`), the inspector's subject and Delete's requests (`selection.ts`), the drawer's words and when it opens (`drawer.ts`), the JSON settings form's parse (`settings.ts`), the wire's status words (`wires.ts`), tidy (`layout.ts`), the client's retry wait and the editor's connection view (`rpc.test.ts`, `editor.test.ts`), the requests in flight, the ghost wires and the ghost node (`requests.ts`), the inspector's "Connect to" choices (`connect.ts`'s `portTargets`), the toast store on patchbay's queue and a refusal's words (`notices.ts`, replaying `errors.json`), the session's `ask` on a fake socket (`editor.test.ts`), the palette's commands as patchbay's `CommandPalette` takes and ranks them, replaying the `lifecycle` and `unknown-values` fixtures (`palette.ts`), the key bindings as patchbay's `findShortcut` runs them (`keys.ts`), what the browser keeps, with throwing storage, bad values and the 30-day expiry (`prefs.ts`), placement hints and kept places (`layout.ts`), and which quick add a double-click or a dropped wire asks for (`connect.ts`'s `quickAddKind`). patchbay's modules import their own stylesheets, which Node cannot load, so `vite.config.ts` has Vitest inline the package (and blank its styles) for the tests that call its pure helpers. There is no browser test runner:
+the connection rules, levels and layout, `health.ts`, `companions.ts`, `counters.ts` and `marks.ts`, `wires.ts` (replaying the `snapshot` and `unknown-values` routes), `meters.ts` (a meter's words, and patchbay's scale pinned as stated here), the handles' rule (`connect.ts`'s `connectRule`, with a held route's refusal), the box's sizes against patchbay's exported geometry, its rows of readings included (`layout.test.ts`), what draws a type meter and its reading (`meters.ts`), and the tokens and the theme's first paint (`theme.test.ts`: every `var()` names a token, and `index.html` inlines patchbay's theme script), the shell's words (`shell.ts`: the pill's countdown, the engine and protocol chips, the facts), the first sizes against AppShell's bounds and `editor.css`'s queries against patchbay's (`sizes.ts`), the inspector's subject and Delete's requests (`selection.ts`), the drawer's words and when it opens (`drawer.ts`), the JSON settings form's parse (`settings.ts`), the wire's status words (`wires.ts`), tidy (`layout.ts`), the client's retry wait and the editor's connection view (`rpc.test.ts`, `editor.test.ts`), the requests in flight, the ghost wires and the ghost node (`requests.ts`), the inspector's "Connect to" choices (`connect.ts`'s `portTargets`), the toast store on patchbay's queue and a refusal's words (`notices.ts`, replaying `errors.json`), the session's `ask` on a fake socket (`editor.test.ts`), the palette's commands as patchbay's `CommandPalette` takes and ranks them, replaying the `lifecycle` and `unknown-values` fixtures (`palette.ts`), the key bindings as patchbay's `findShortcut` runs them (`keys.ts`), what the browser keeps, with throwing storage, bad values and the 30-day expiry (`prefs.ts`), placement hints and kept places (`layout.ts`), and which quick add a double-click or a dropped wire asks for (`connect.ts`'s `quickAddKind`). patchbay's modules import their own stylesheets, which Node cannot load, so `vite.config.ts` has Vitest inline the package (and blank its styles) for the tests that call its pure helpers. There is no browser test runner:
 rendering is checked by eye. *Why:* a Playwright leg costs about 150 MB of browsers and a minute
 or two a CI run, while the logic sits in the reducer, client and rules, which Vitest covers
 against the same fixtures the server is tested with.
