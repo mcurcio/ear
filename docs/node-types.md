@@ -1,6 +1,6 @@
 # Node types
 
-ear has twelve built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has thirteen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -18,6 +18,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 | `eq` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `crossover` | `in.1`..`in.N` | `low.1`..`low.N`, `high.1`..`high.N` | none |
 | `delay` | `in.1`..`in.N` | `out.1`..`out.N` | none |
+| `limiter` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
@@ -393,6 +394,85 @@ route sub:out.1 align:in.3;
 - **Memory.** Each channel's line holds the longest delay, 1000 ms at the graph rate (192 kB at 48 kHz, 768 kB at
   192 kHz), made on the main loop when the channel is made and kept by the instance; a change never allocates in
   the code.
+- It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
+
+## `limiter`
+
+A brickwall ceiling with lookahead on every channel: it protects speakers and keeps a summed bus out of clipping. No
+output sample goes above the ceiling. Its ceiling, release and link are live, its lookahead is a change in place that
+crossfades and declares the new latency, and its channel count reshapes it in place. Nothing restarts it.
+
+```conf
+node limiter guard { ceilingDb -1; lookaheadMs 5; }
+route zone:out.1 guard:in.1;
+route zone:out.2 guard:in.2;
+route guard:out.1 speakers:play.1;
+route guard:out.2 speakers:play.2;
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `channels` | whole number | 1 to 64 | 2 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+| `ceilingDb` | decimal | -30 to 0 dBFS | -1 | live, a 20 ms ramp | `ceilingDb: must be a number of dB from -30 to 0` |
+| `releaseMs` | decimal | 1 to 2000 ms | 100 | live, a step | `releaseMs: must be a number of ms from 1 to 2000` |
+| `lookaheadMs` | decimal | 0 to 20 ms | 5 | in place, crossfaded over 20 ms | `lookaheadMs: must be a number of ms from 0 to 20` |
+| `link` | boolean | `true` or `false` | `true` | live, a step crossfaded over 20 ms | `link: must be true or false` |
+
+| Meter | Kind | Reads |
+|---|---|---|
+| `reduction` | reduction, 0 to 40 dB | The most gain reduction the output got in the window, `−20·log10 g` of the lowest gain applied to any channel ([writing-a-node-type.md](writing-a-node-type.md#meters)); 0 for a signal under the ceiling |
+
+- **The ceiling.** It detects sample peaks (not true peaks between samples). Each sample's needed gain, the ceiling over
+  its magnitude or 1 at or below it, is worked out as it enters the line, `L = round(lookaheadMs × rate / 1000)` frames
+  before it plays (`FrameClock::framesNearest`: 5 ms is 240 frames at 48 kHz). The gain applied as a sample plays is
+  the average over `L + 1` frames of the sliding minimum of the needed gain over `L + 1` frames (`ear_dsp`'s
+  `SlidingMin`, [writing-a-node-type.md](writing-a-node-type.md#dynamics)): every minimum averaged covers that
+  sample, so the average is never above its need, and the gain falls linearly over the `L + 1` frames that end on a
+  peak, reaching its need as it plays. It recovers with a one-pole release on the gain, `1 − 1/e` of the way back in
+  `releaseMs`, which only ever rises toward the average, never past it. The sums are in fixed point (2^30 for a gain of
+  1, rounded down), so they never drift. With no lookahead the gain falls in the sample itself. So no sample comes out
+  above the ceiling but by a float's rounding (a millionth), and a signal under it comes out exactly, `L` frames late.
+- **Link.** With `link` (the default) one gain, from the loudest channel's needed gain, goes to every channel, so a
+  stereo image never shifts; without it each channel has its own. Both envelopes run at all times, and a step of
+  `link` crossfades the applied gain linearly between them over 20 ms (frame `i` of the fade its `(i + 1)`th step); a
+  step back mid-fade turns it around from where it is. Each gain meets the ceiling, so their mix does. A start takes
+  the `link` it reads then, with no fade.
+- **A ceiling that moves.** `ceilingDb` ramps over 20 ms, and a sample's need is worked out against the lower of the
+  ceiling's value and its target as it enters, so a ceiling ramping down is met by every sample that enters after the
+  edit. The samples already in the line then were limited against the higher ceiling: each plays scaled by the
+  ceiling of the frame it plays on over the one it was limited against, a factor that follows the ceiling's own ramp
+  (never a step) for at most `L` frames, so no sample plays above the ceiling of its own frame, however the ceiling
+  moves. A ceiling ramping up leaves the factor 1; a steady one leaves it exactly 1.
+- **Latency.** Its configuration declares `in` to `out` a path of `{L, L}`
+  ([writing-a-node-type.md](writing-a-node-type.md#latency)), so a sink behind it stamps its chunks that much later
+  and a source before it is told that much more playback latency.
+- **Why the lookahead is in place, not live.** It changes the declared latency, which only a change version declares
+  ([writing-a-node-type.md](writing-a-node-type.md#change-marks), rule 3): a change of `lookaheadMs` (or of
+  `channels`) is a [change in place](architecture.md#changes-in-place), `reconfiguring` and back to `running`, never a
+  stop. Each change version answers with a new code reading the same lines from the new tap, and declares the path
+  again; the new latency is carried at the commit point, with the swap.
+- **A change of lookahead crossfades over 20 ms.** Each channel's line (sized for 20 ms when the channel is made) and
+  the tap crossfade are the instance's (`ear_dsp`'s `DelayLine` and `TapCrossfade`,
+  [writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)), so the read tap fades linearly
+  from the old to the new as `delay`'s does ([#delay](#delay)). While both taps sound, each detector runs an envelope
+  per tap, each timed to its own tap, and the applied gain is the lower of the two: the output mixes two samples with
+  weights summing to 1, each under the ceiling at that gain, so the mix is. The new tap's envelope is primed on the
+  frame its fade begins: every minimum before then is the least need of the samples the line holds that the tap plays
+  next (the sliding minimum already holds them), and its gain starts no higher than the sounding one's; when the fade
+  ends the new envelope's gain is brought no higher than the old one's was, so the applied gain carries on with no step
+  up. A second change that commits while the fade runs waits for it to end (a fade in flight finishes first), so there
+  are never more than two taps or two envelopes. A signal under the ceiling plays through it as `delay`'s fade does,
+  frame for frame.
+- **Channels in place.** A change of `channels` is a [reshape in place](architecture.md#reshapes), never a stop: the
+  kept channels' lines, detectors and the shared tap fade carry on sample for sample, and unlinked their output is
+  exactly that of a node not reshaped. A channel added starts from rest, a silent line and no reduction. Linked, the
+  added channels join the one detector from their first frame.
+- **A start begins from rest.** A stop and a start keep the configuration, and the start silences every line, clears
+  every detector and settles on the lookahead and `link` it reads then, with no fade, so it plays as a new node does;
+  the start's 5 ms fade-in is the framework's ([architecture.md](architecture.md#fades)).
+- **Cost and memory.** Every channel has its own detector beside the linked one, each a sliding minimum and two
+  envelopes over 20 ms at the graph rate, with its line: about 27 kB a channel at 48 kHz, 108 kB at 192 kHz, made on
+  the main loop and kept by the instance; the code never allocates.
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 
 ## `file`

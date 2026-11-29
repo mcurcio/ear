@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:dbf7aaa92fc68d47\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:08cced7e87b2db54\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,7 +40,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:dbf7aaa92fc68d47",
+        "typeSchemaHash": "fnv1a64:08cced7e87b2db54",
         "types": [
           "airplay",
           "card",
@@ -49,6 +49,7 @@
           "eq",
           "file",
           "gain",
+          "limiter",
           "mix",
           "rtp",
           "select",
@@ -61,7 +62,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:dbf7aaa92fc68d47",
+        "hash": "fnv1a64:08cced7e87b2db54",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -560,6 +561,97 @@
                 "name": "clipping"
               }
             ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [
+              {
+                "help": "the most gain reduction applied in the window, in dB",
+                "kind": "reduction",
+                "max": 40,
+                "name": "reduction"
+              }
+            ],
+            "name": "limiter",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -1,
+                "help": "no output sample goes above this level in dBFS",
+                "key": "ceilingDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -30,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 100,
+                "help": "how fast the gain recovers once a peak has played: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "inPlace",
+                "decimals": 2,
+                "default": 5,
+                "help": "how long the audio is held so the gain falls before a peak plays: the node's latency; a change crossfades over 20 ms",
+                "key": "lookaheadMs",
+                "kind": "decimal",
+                "max": 20,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one gain for every channel, from the loudest, so the image never shifts; a change crossfades over 20 ms",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              }
+            ],
+            "status": []
           },
           {
             "actions": [],
@@ -1166,7 +1258,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:dbf7aaa92fc68d47",
+        "hash": "fnv1a64:08cced7e87b2db54",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -1665,6 +1757,97 @@
                 "name": "clipping"
               }
             ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [
+              {
+                "help": "the most gain reduction applied in the window, in dB",
+                "kind": "reduction",
+                "max": 40,
+                "name": "reduction"
+              }
+            ],
+            "name": "limiter",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -1,
+                "help": "no output sample goes above this level in dBFS",
+                "key": "ceilingDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -30,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 100,
+                "help": "how fast the gain recovers once a peak has played: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "inPlace",
+                "decimals": 2,
+                "default": 5,
+                "help": "how long the audio is held so the gain falls before a peak plays: the node's latency; a change crossfades over 20 ms",
+                "key": "lookaheadMs",
+                "kind": "decimal",
+                "max": 20,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one gain for every channel, from the loudest, so the image never shifts; a change crossfades over 20 ms",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              }
+            ],
+            "status": []
           },
           {
             "actions": [],
@@ -2272,7 +2455,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:dbf7aaa92fc68d47",
+        "hash": "fnv1a64:08cced7e87b2db54",
         "notModified": true
       }
     },
@@ -2317,7 +2500,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:dbf7aaa92fc68d47",
+    "typeSchemaHash": "fnv1a64:08cced7e87b2db54",
     "types": [
       "airplay",
       "card",
@@ -2326,6 +2509,7 @@
       "eq",
       "file",
       "gain",
+      "limiter",
       "mix",
       "rtp",
       "select",

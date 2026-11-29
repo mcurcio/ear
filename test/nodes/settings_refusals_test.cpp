@@ -436,6 +436,41 @@ TEST_CASE("Delay's refusals, in order", "[nodes][settings]") {
 	CHECK(says("delay", R"({"ms.1":-1,"zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Limiter's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view ceilingText = "ceilingDb: must be a number of dB from -30 to 0";
+	constexpr std::string_view releaseText = "releaseMs: must be a number of ms from 1 to 2000";
+	constexpr std::string_view lookaheadText = "lookaheadMs: must be a number of ms from 0 to 20";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("limiter", bad) == R"(settings: must be an object with optional "channels", "ceilingDb", )"
+		                              R"("releaseMs", "lookaheadMs" and "link")");
+	}
+	CHECK(says("limiter", "{}") == accepted);
+	CHECK(says("limiter", with("channels", "0")) == channelsText);
+	CHECK(says("limiter", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("limiter", with("channels", bad)) == channelsText);
+	CHECK(says("limiter", with("ceilingDb", "-30.5")) == ceilingText);
+	CHECK(says("limiter", with("ceilingDb", "0.1")) == ceilingText);
+	CHECK(says("limiter", with("ceilingDb", R"("-1")")) == ceilingText);
+	CHECK(says("limiter", with("ceilingDb", "-30")) == accepted);
+	CHECK(says("limiter", with("ceilingDb", "0")) == accepted);
+	CHECK(says("limiter", with("releaseMs", "0.5")) == releaseText);
+	CHECK(says("limiter", with("releaseMs", "2001")) == releaseText);
+	CHECK(says("limiter", with("releaseMs", "1")) == accepted);
+	CHECK(says("limiter", with("lookaheadMs", "-0.01")) == lookaheadText);
+	CHECK(says("limiter", with("lookaheadMs", "20.01")) == lookaheadText);
+	CHECK(says("limiter", with("lookaheadMs", "true")) == lookaheadText);
+	CHECK(says("limiter", with("lookaheadMs", "0")) == accepted);
+	CHECK(says("limiter", with("lookaheadMs", "20")) == accepted);
+	CHECK(says("limiter", with("link", "1")) == "link: must be true or false");
+	CHECK(says("limiter", with("link", "false")) == accepted);
+	CHECK(says("limiter", with("link.1", "true")) == "unknown key link.1");
+	// Several problems: the first in order is told.
+	CHECK(says("limiter", R"({"link":1,"ceilingDb":1})") == ceilingText);
+	CHECK(says("limiter", R"({"lookaheadMs":30,"releaseMs":0})") == releaseText);
+	CHECK(says("limiter", R"({"link":1,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
@@ -443,7 +478,7 @@ TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][se
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
 	for (const std::string_view type :
-	     {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover", "delay"}) {
+	     {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover", "delay", "limiter"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }
