@@ -1,5 +1,6 @@
 // What shairport-sync reports through its feed, and the loop that acts on it (docs/node-types.md#airplay): the feed's
-// items parsed, its listings announced through ear_mdns, its sessions said as notes. Private to the type and its tests.
+// items parsed, its listings announced through ear_mdns, both written as the type's status and events
+// (docs/node-types.md#airplays-status-and-events). Private to the type and its tests.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -11,8 +12,9 @@
 #include <string_view>
 #include <vector>
 
+#include "airplay_spec.hpp"
 #include "ear/core/loop.hpp"
-#include "ear/core/node_handle.hpp"
+#include "ear/core/report.hpp"
 #include "ear/mdns/advertiser.hpp"
 
 namespace ear::nodes::airplay {
@@ -50,18 +52,23 @@ private:
 	std::uint64_t dropped_ = 0;
 };
 
+/// The two services shairport-sync lists: AirPlay 1's and 2's _raop._tcp, and AirPlay 2's _airplay._tcp.
+inline constexpr std::string_view raopService = "_raop._tcp", airplayService = "_airplay._tcp";
+
 /// The listing an 'svrg' item describes (its lines `service=`, `name=`, `port=`, then a `txt=` per record), on host
-/// label `host`. Error, in words: a missing line, a port that is not 1 to 65535, or what listingRefused refuses.
+/// label `host`. Error, in words: a missing line, a port that is not 1 to 65535, what listingRefused refuses, or a
+/// service that is neither raopService nor airplayService (each has its own status field).
 std::expected<mdns::Listing, std::string> listingOf(std::string_view svrgData, std::string_view host);
 
 /// The report loop's state: the feed's items in order, on the node's strand. It keeps one listing per service (AirPlay
 /// 2 lists _raop._tcp and _airplay._tcp): the first listing of a service opens that service's own advertiser, turned
-/// whenever its descriptor is readable, saying listed once it announced (and renamed first when a clash renamed it); a
-/// later listing of the service's instance shairport-sync asked for (never the published name) updates its TXT
-/// records, one of another instance replaces it. Sessions are notes, never the node's state.
+/// whenever its descriptor is readable, writing rtspPort and the service's instance field once it announced (raising
+/// renamed first when a clash renamed it); a later listing of the service's instance shairport-sync asked for (never
+/// the published name) updates its TXT records, one of another instance replaces it, the field "" until it is
+/// announced. A failure to advertise raises advertise-failed. Sessions are the session field, never the node's state.
 class Reports {
 public:
-	Reports(NodeHandle& handle, Loop& loop, std::string host);
+	Reports(ear::Report<spec> report, Loop& loop, std::string host);
 	/// Every watch, then every advertiser, whose destructor is its listing's goodbye: at teardown step 4, once
 	/// shairport-sync was reaped.
 	~Reports();
@@ -78,7 +85,9 @@ private:
 	};
 	void onListing(std::string_view data);
 	void onTurn(const std::string& service);
-	NodeHandle& handle_;
+	/// `service`'s instance field (raopInstance or airplayInstance) now `instance`.
+	void instanceIs(std::string_view service, std::string_view instance) const;
+	ear::Report<spec> report_;
 	Loop& loop_;
 	std::string host_;
 	ReportParser parser_;

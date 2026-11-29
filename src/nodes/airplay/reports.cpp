@@ -9,8 +9,6 @@
 #include <string_view>
 #include <utility>
 
-#include "notes.hpp"
-
 namespace ear::nodes::airplay {
 namespace {
 
@@ -173,11 +171,14 @@ std::expected<mdns::Listing, std::string> listingOf(std::string_view svrgData, s
 	                      .port = static_cast<std::uint16_t>(*portNumber),
 	                      .txt = std::move(txt)};
 	if (auto why = mdns::listingRefused(listing)) return std::unexpected(std::move(*why));
+	if (listing.service != raopService && listing.service != airplayService)
+		return std::unexpected("the listing's service " + listing.service + " is neither " + std::string(raopService) +
+		                       " nor " + std::string(airplayService));
 	return listing;
 }
 
-Reports::Reports(NodeHandle& handle, Loop& loop, std::string host)
-	: handle_(handle), loop_(loop), host_(std::move(host)) {}
+Reports::Reports(ear::Report<spec> report, Loop& loop, std::string host)
+	: report_(report), loop_(loop), host_(std::move(host)) {}
 
 Reports::~Reports() {
 	for (auto& [service, one] : listed_) one.watch.reset();
@@ -188,15 +189,15 @@ void Reports::onFeed(std::string_view bytes) {
 	for (const Report& report : parser_.feed(bytes)) {
 		if (report.type != ssnc) continue;
 		if (report.code == svrg) onListing(report.data);
-		else if (report.code == pbeg) handle_.say(std::string(notes::playing));
-		else if (report.code == pend) handle_.say(std::string(notes::idle));
+		else if (report.code == pbeg) report_.set<fields::session>(fields::session("playing"));
+		else if (report.code == pend) report_.set<fields::session>(fields::session("idle"));
 	}
 }
 
 void Reports::onListing(std::string_view data) {
 	auto listing = listingOf(data, host_);
 	if (!listing) {
-		handle_.say(notes::advertiseFailed(listing.error()));
+		report_.raise<events::advertiseFailed>(listing.error());
 		return;
 	}
 	const auto found = listed_.find(listing->service);
@@ -206,15 +207,16 @@ void Reports::onListing(std::string_view data) {
 		if (one.asked.instance == listing->instance) {
 			one.asked.txt = listing->txt;
 			if (auto updated = one.advertiser->update(std::move(listing->txt)); !updated)
-				handle_.say(notes::advertiseFailed(updated.error()));
+				report_.raise<events::advertiseFailed>(updated.error());
 			return;
 		}
 		// Another instance of the service: the old one's goodbye first, so a sender never sees both.
 		listed_.erase(found);
+		instanceIs(listing->service, "");
 	}
 	auto opened = mdns::Advertiser::open(*listing);
 	if (!opened) {
-		handle_.say(notes::advertiseFailed(opened.error()));
+		report_.raise<events::advertiseFailed>(opened.error());
 		return;
 	}
 	const std::string service = listing->service;
@@ -230,15 +232,25 @@ void Reports::onTurn(const std::string& service) {
 	Listed& one = found->second;
 	auto turn = one.advertiser->turn();
 	if (turn.announced) {
+		report_.set<fields::rtspPort>(std::int64_t{turn.announced->port});
 		if (turn.announced->instance != one.asked.instance)
-			handle_.say(notes::renamed(one.asked.instance, turn.announced->instance));
-		handle_.say(notes::listed(turn.announced->instance, turn.announced->port));
+			report_.raise<events::renamed>(service == raopService ? "raop" : "airplay", one.asked.instance,
+			                               turn.announced->instance);
+		instanceIs(service, turn.announced->instance);
 	}
 	if (turn.failed) {
-		handle_.say(notes::advertiseFailed(*turn.failed));
+		report_.raise<events::advertiseFailed>(*turn.failed);
+		// Before the erase: `service` is the watch's own capture, which the erase destroys.
+		instanceIs(service, "");
 		// Its watch goes before its advertiser, as at teardown: erasing destroys members in reverse order.
 		listed_.erase(found);
 	}
+}
+
+void Reports::instanceIs(std::string_view service, std::string_view instance) const {
+	// listingOf admits only the two services.
+	if (service == raopService) report_.set<fields::raopInstance>(instance);
+	else report_.set<fields::airplayInstance>(instance);
 }
 
 } // namespace ear::nodes::airplay

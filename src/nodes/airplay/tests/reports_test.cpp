@@ -128,4 +128,7 @@ TEST_CASE("listingOf refuses a listing missing a line, with a bad port, or one t
 	CHECK(why("service=raop\nname=a@K\nport=1\n") ==
 	      *ear::mdns::listingRefused({.service = "raop", .instance = "a@K", .host = "ear-kitchen", .port = 1}));
 	CHECK(why("service=_raop._tcp\nname=a@K\nport=1\ntxt=novalue\n") == "a TXT string needs key=value");
+	CHECK(why("service=_spotify-connect._tcp\nname=a@K\nport=1\n") ==
+	      "the listing's service _spotify-connect._tcp is neither _raop._tcp nor _airplay._tcp");
+	CHECK(why("service=_airplay._tcp\nname=Attic\nport=7000\n") == "accepted");
 }

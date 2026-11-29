@@ -5,7 +5,8 @@
 // The node composes three things the framework owns and names nothing they share: a pipe receiver on from_airplay (the
 // join), a port the framework picks, and shairport-sync as the configuration's program, its config file naming the
 // receiver's FIFO and its report feed, and in AirPlay 2 the nqptp channel it needs. Its audio passes straight through to
-// `out`; its reports reach the report loop, which announces its listings (reports.hpp).
+// `out`; its reports reach the report loop, which announces its listings and writes the status fields and events
+// declared here (reports.hpp).
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -93,9 +94,41 @@ inline constexpr auto out = bank::output<"out">;
 inline constexpr auto fromAirplay = bank::insideInput<"from_airplay">;
 class Reports;
 inline constexpr auto reports = loop::strand<"reports", Reports>;
-inline constexpr TypeSpec spec{.settings = SettingsTable<nameRow, airplay2Row>{"airplay"},
-                               .banks = Banks<out, fromAirplay>{},
-                               .loops = Loops<reports>{}};
+
+/// Every field is the report loop's: what shairport-sync's feed and the node's advertisers say, on its strand
+/// (docs/node-types.md#airplays-status-and-events).
+namespace fields {
+inline constexpr std::string_view sessions[] = {"idle", "playing"};
+inline constexpr auto session = status::choice<"session">(writer::loop(reports), sessions)
+                                    .initially("idle")
+                                    .display(Display::box)
+                                    .help("playing while a sender plays to it, even while the node is stopped");
+inline constexpr auto rtspPort = status::number<"rtspPort">(writer::loop(reports), 0, 65535, "")
+                                     .help("the port senders connect to; 0 until shairport-sync listed it");
+inline constexpr auto raopInstance =
+	status::text<"raopInstance">(writer::loop(reports), 63).help("its _raop._tcp instance once announced over mDNS");
+inline constexpr auto airplayInstance = status::text<"airplayInstance">(writer::loop(reports), 63)
+                                            .help("AirPlay 2: its _airplay._tcp instance once announced over mDNS");
+} // namespace fields
+
+namespace events {
+/// A listing's service by its word: _raop._tcp's raop, _airplay._tcp's airplay.
+inline constexpr std::string_view services[] = {"raop", "airplay"};
+inline constexpr auto renamed =
+	event::of<"renamed">(EventSeverity::info, "listed {service} as {published}, as another responder holds {asked}",
+                         arg::choice<"service">(services), arg::text<"asked">(63), arg::text<"published">(63));
+inline constexpr auto advertiseFailed = event::of<"advertise-failed">(
+	EventSeverity::warn,
+	"not advertised over mDNS, so senders cannot find it; one given its address can still play: {detail}",
+	arg::text<"detail">());
+} // namespace events
+
+inline constexpr TypeSpec spec{
+	.settings = SettingsTable<nameRow, airplay2Row>{"airplay"},
+	.banks = Banks<out, fromAirplay>{},
+	.loops = Loops<reports>{},
+	.status = StatusTable<fields::session, fields::rtspPort, fields::raopInstance, fields::airplayInstance>{},
+	.events = EventTable<events::renamed, events::advertiseFailed>{}};
 using Checked = CheckedOf<spec>;
 
 /// The mDNS host label the node's listing names: mdns::hostLabelOf("ear-" and the node's name). Two node names alike in

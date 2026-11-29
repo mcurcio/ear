@@ -1477,15 +1477,8 @@ route kitchen:out.2 desk:play.2;
   FNV-1a 64 of it>`), so no two nodes share one. shairport-sync writes no file of its own for either
   (its pairing keys come from the device id).
 
-**Notes** (`node <n> says <text>`, never a state; the texts are `src/nodes/airplay/notes.hpp`'s):
-
-| Note | Means |
-|---|---|
-| `renamed <device id>@<name> to <device id>@<name> (<n>)` | Another responder holds the instance shairport-sync named, so the listing goes by the second; said just before its `listed` |
-| `listed <instance> on port <port>` | A listing is on the network, once probing found its names free (about 0.5 to 1 s after shairport-sync reported it): the instance it holds, on its RTSP port. Said once per service: in AirPlay 2 twice, `<device id>@<name>` (`_raop._tcp`) and `<name>` (`_airplay._tcp`) |
-| `advertise-failed <detail>` | The listing could not be announced (the mDNS socket's or the listing's words): senders cannot find the speaker, though one given its address can still play |
-| `playing` | A sender began playing (shairport-sync's `pbeg`) |
-| `idle` | It stopped (`pend`) |
+**Status and events:** where it is listed, whether a sender plays to it, a rename and a failure to advertise
+([below](#airplays-status-and-events)).
 
 **Failures:**
 
@@ -1498,7 +1491,7 @@ route kitchen:out.2 desk:play.2;
 | AirPlay 2, shairport-sync up but its channel never appears | `failed start-failed: shairport-sync did not start, or find /ear-<node>, within 5 s` | Check that nqptp shares ear's `/dev/shm` |
 | The pipe receiver never runs | `failed engine-refused: ...` ([engine.md](engine.md#readiness-deadlines)) | `node.restart` |
 | No free TCP port | `failed start-failed: cannot find a free TCP port: <why>` | Free some |
-| The mDNS socket cannot open | `running`; `says advertise-failed` | A sender must be given the address |
+| The mDNS socket cannot open | `running`; the `advertise-failed` event, its instance field `""` | A sender must be given the address |
 
 **mDNS.** shairport-sync advertises nothing itself: its `metadata` mDNS backend (new in 5.6.3) hands
 each listing to the report feed as an `ssnc`/`svrg` item (lines `service=`, `name=`, `port=`, then
@@ -1515,6 +1508,43 @@ listings are withdrawn after shairport-sync was reaped, when the report loop's s
 items are read incrementally: one past 64 KiB or one that does not parse is dropped up
 to the next item. Cover art is never asked for (`include_cover_art = "no"`): nothing reads it, and a
 sender's images would only cross the feed to be dropped.
+
+### AirPlay's status and events
+
+The node reports through the framework
+([writing-a-node-type.md](writing-a-node-type.md#status-and-events)), as `sendspin` does
+([its status and events](#status-and-events)): its status fields are on the wire (a node's `status`,
+`node.statusChanged`) and on standard output as `status` records, one per change of a field, paced per
+field ([output-records.md](output-records.md#status)); its events are `node.eventRaised` and `event`
+records. Every field is the report loop's, from shairport-sync's feed and the node's advertisers. They
+belong to the configuration: a restart, a failure, a disable or a removal resets them (`node <n> status
+reset`), its listing withdrawn then anyway; a stop and a start keep them, shairport-sync and its listing
+still running. The node writes no `note` records.
+
+| Field | Kind | Means |
+|---|---|---|
+| `session` | `idle` or `playing`; `idle` at first | On the node's box. `playing` from a sender's `pbeg` to its `pend`: shairport-sync's sessions, never the node's state. A stopped node is still listed, so it may say `playing` while nothing of it is heard |
+| `rtspPort` | number | The port senders connect to, written as a listing is announced; 0 until then |
+| `raopInstance` | text | Its `_raop._tcp` instance (`<device id>@<name>`, or what probing renamed it to) once announced; `""` while probing, after an advertise failure, or before shairport-sync reported its listing |
+| `airplayInstance` | text | AirPlay 2 only: its `_airplay._tcp` instance (the speaker name, or its rename) once announced; `""` otherwise |
+
+| Event | Severity | Sentence |
+|---|---|---|
+| `renamed` | `info` | `listed {service} as {published}, as another responder holds {asked}`: `service` `raop` or `airplay`, `asked` the instance shairport-sync named, `published` the one probing found free (`<device id>@<name> (2)`, [mDNS](#mdns)). Raised just before the instance field holds `published` |
+| `advertise-failed` | `warn` | `not advertised over mDNS, so senders cannot find it; one given its address can still play: {detail}`, the advertiser's words (the mDNS socket's, a TXT update's) or the listing's (a missing line, a bad port, a service other than `_raop._tcp` and `_airplay._tcp`) |
+
+A listing writes `rtspPort`, then its instance field, once probing found its names free (about 0.5 to
+1 s after shairport-sync reported it): once per service, so AirPlay 2 writes both instance fields. A
+later listing of the instance shairport-sync asked for (a TXT update as a session starts and ends)
+writes nothing; one of another instance writes the field `""` until it is announced. `session` changes
+with each sender's start and end; its flapping threshold is the default (`ear.status-flapping` past 10
+changes in 10 s, [architecture.md](architecture.md#rates-and-bounds)), so a sender skipping tracks fast
+may raise it (whether a skip is a `pend` and `pbeg` pair or one flush is not yet checked on a real
+sender). *Why fields, not notes:* a listing and a session each have a value now, which is what a field
+is for ([writing-a-node-type.md](writing-a-node-type.md#status-and-events)); standard output's `status`
+records keep their history, and a client draws them from the type's schema with no type's name in it
+([editor.md](editor.md#status-events-and-diagnostics)). `sendspin`'s `instance` and `renamed` are the
+same model, so the two types read alike.
 
 ### AirPlay 2 and nqptp
 
@@ -1541,11 +1571,12 @@ ships in does not hold it: you run it beside ear.
   and removing nodes uses up its 16 places; restart nqptp (and then the nodes) to free them.
 
 Tested end to end in `ear_system_tests` ([testing.md](testing.md#the-airplay-sender)): a scripted
-AirPlay 1 sender finds the speaker by a multicast browse, plays a tone a `file` node records at its
-own level whatever the sender's volume, and sees the listing go when the node is removed; two nodes
-of one speaker name are told apart (one renamed), each found by its own name, and play at once into
+AirPlay 1 sender finds the speaker by a multicast browse on the port its `rtspPort` says, plays a tone
+a `file` node records at its own level whatever the sender's volume, `session` going `playing` then
+`idle` on the control port, and sees the listing go when the node is removed; two nodes of one speaker
+name are told apart (one renamed, raising `renamed`), each found by its own name, and play at once into
 their own `file` nodes. With `airplay2` and a test-run nqptp ([testing.md](testing.md#nqptp)): both
-listings under one device id, the same after a restart, found by an `_airplay._tcp` browse; nqptp
+listings (`raopInstance` and `airplayInstance`) under one device id, the same after a restart, found by an `_airplay._tcp` browse; nqptp
 missing fails `start-failed`, nqptp stopping fails `lost`. AirPlay 2's sound from a real sender is
 checked by hand ([testing.md](testing.md#what-ci-does-not-prove)).
 

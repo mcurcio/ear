@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:b439737a1dff1a53\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:9f3713f6f0f65f66\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,7 +40,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:b439737a1dff1a53",
+        "typeSchemaHash": "fnv1a64:9f3713f6f0f65f66",
         "types": [
           "airplay",
           "card",
@@ -65,12 +65,50 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:b439737a1dff1a53",
+        "hash": "fnv1a64:9f3713f6f0f65f66",
         "protocol": 1,
         "typeSchemas": [
           {
             "actions": [],
-            "events": [],
+            "events": [
+              {
+                "args": [
+                  {
+                    "kind": "choice",
+                    "name": "service",
+                    "values": [
+                      "raop",
+                      "airplay"
+                    ]
+                  },
+                  {
+                    "kind": "text",
+                    "maxBytes": 63,
+                    "name": "asked"
+                  },
+                  {
+                    "kind": "text",
+                    "maxBytes": 63,
+                    "name": "published"
+                  }
+                ],
+                "code": "renamed",
+                "sentence": "listed {service} as {published}, as another responder holds {asked}",
+                "severity": "info"
+              },
+              {
+                "args": [
+                  {
+                    "kind": "text",
+                    "maxBytes": 256,
+                    "name": "detail"
+                  }
+                ],
+                "code": "advertise-failed",
+                "sentence": "not advertised over mDNS, so senders cannot find it; one given its address can still play: {detail}",
+                "severity": "warn"
+              }
+            ],
             "inputs": [],
             "meters": [],
             "name": "airplay",
@@ -98,7 +136,60 @@
                 "restartReason": "shairport-sync reads it only at start"
               }
             ],
-            "status": []
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "playing while a sender plays to it, even while the node is stopped",
+                "initial": "idle",
+                "kind": "choice",
+                "name": "session",
+                "values": [
+                  "idle",
+                  "playing"
+                ]
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the port senders connect to; 0 until shairport-sync listed it",
+                "initial": 0,
+                "kind": "wholeNumber",
+                "max": 65535,
+                "min": 0,
+                "name": "rtspPort"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "its _raop._tcp instance once announced over mDNS",
+                "initial": "",
+                "kind": "text",
+                "maxBytes": 63,
+                "name": "raopInstance"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "AirPlay 2: its _airplay._tcp instance once announced over mDNS",
+                "initial": "",
+                "kind": "text",
+                "maxBytes": 63,
+                "name": "airplayInstance"
+              }
+            ]
           },
           {
             "actions": [],
@@ -1644,12 +1735,50 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:b439737a1dff1a53",
+        "hash": "fnv1a64:9f3713f6f0f65f66",
         "protocol": 1,
         "typeSchemas": [
           {
             "actions": [],
-            "events": [],
+            "events": [
+              {
+                "args": [
+                  {
+                    "kind": "choice",
+                    "name": "service",
+                    "values": [
+                      "raop",
+                      "airplay"
+                    ]
+                  },
+                  {
+                    "kind": "text",
+                    "maxBytes": 63,
+                    "name": "asked"
+                  },
+                  {
+                    "kind": "text",
+                    "maxBytes": 63,
+                    "name": "published"
+                  }
+                ],
+                "code": "renamed",
+                "sentence": "listed {service} as {published}, as another responder holds {asked}",
+                "severity": "info"
+              },
+              {
+                "args": [
+                  {
+                    "kind": "text",
+                    "maxBytes": 256,
+                    "name": "detail"
+                  }
+                ],
+                "code": "advertise-failed",
+                "sentence": "not advertised over mDNS, so senders cannot find it; one given its address can still play: {detail}",
+                "severity": "warn"
+              }
+            ],
             "inputs": [],
             "meters": [],
             "name": "airplay",
@@ -1677,7 +1806,60 @@
                 "restartReason": "shairport-sync reads it only at start"
               }
             ],
-            "status": []
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "playing while a sender plays to it, even while the node is stopped",
+                "initial": "idle",
+                "kind": "choice",
+                "name": "session",
+                "values": [
+                  "idle",
+                  "playing"
+                ]
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the port senders connect to; 0 until shairport-sync listed it",
+                "initial": 0,
+                "kind": "wholeNumber",
+                "max": 65535,
+                "min": 0,
+                "name": "rtspPort"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "its _raop._tcp instance once announced over mDNS",
+                "initial": "",
+                "kind": "text",
+                "maxBytes": 63,
+                "name": "raopInstance"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "AirPlay 2: its _airplay._tcp instance once announced over mDNS",
+                "initial": "",
+                "kind": "text",
+                "maxBytes": 63,
+                "name": "airplayInstance"
+              }
+            ]
           },
           {
             "actions": [],
@@ -3224,7 +3406,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:b439737a1dff1a53",
+        "hash": "fnv1a64:9f3713f6f0f65f66",
         "notModified": true
       }
     },
@@ -3269,7 +3451,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:b439737a1dff1a53",
+    "typeSchemaHash": "fnv1a64:9f3713f6f0f65f66",
     "types": [
       "airplay",
       "card",
