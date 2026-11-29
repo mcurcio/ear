@@ -82,6 +82,14 @@ export function boxStatus(node: GraphNode, schema?: TypeSchema): BoxStatus {
   return { line: values.join(" · "), callouts };
 }
 
+/**
+ * The box's one line (NodeBox's `line`): health.ts's line, then the box fields' values after it, joined by " · "; ""
+ * when there is neither.
+ */
+export function boxLine(health: string, fields: string): string {
+  return [health, fields].filter((part) => part !== "").join(" · ");
+}
+
 /** One badge on the box: an active diagnostic, its words and its tooltip. */
 export interface DiagnosticBadge {
   key: string;

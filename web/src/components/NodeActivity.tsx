@@ -1,6 +1,7 @@
 // The node panel's status list, its diagnostics and its activity (activity.ts, docs/editor.md#status-events-and-diagnostics):
 // every status field in words, every diagnostic the node was told with its count, and the events and diagnostics since
-// this page connected, newest first. None is drawn when there is nothing to list.
+// this page connected, newest first. None is drawn when there is nothing to list. The status is patchbay's KeyValue.
+import { KeyValue } from "@mcurcio/patchbay/primitives";
 import { diagnosticLabel, diagnosticTitle, statusRows } from "../activity";
 import type { GraphNode, TypeSchema } from "../protocol";
 import { useActivity } from "./hooks";
@@ -9,16 +10,12 @@ export function NodeStatus({ node, schema }: { node: GraphNode; schema?: TypeSch
   const rows = statusRows(node, schema);
   if (rows.length === 0) return null;
   return (
-    <section className="node-status" aria-label="status">
+    <section className="node-status">
       <h3>Status</h3>
-      <dl>
-        {rows.map((row) => (
-          <div key={row.name} title={row.help}>
-            <dt>{row.name}</dt>
-            <dd>{row.text}</dd>
-          </div>
-        ))}
-      </dl>
+      <KeyValue
+        label="status"
+        rows={rows.map((row) => ({ key: row.name, value: row.text, ...(row.help ? { title: row.help } : {}) }))}
+      />
     </section>
   );
 }

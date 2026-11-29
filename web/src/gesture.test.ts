@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { GestureControls, keepAliveMs, keyEndMs, noticeWaitMs, pendingMs, type BeginAnswer } from "./gesture";
 import { inputValueOf, rangeKey, valueOfInput } from "./live";
-import { isTextTarget, shortcutOf } from "./keys";
+import { findShortcut } from "@mcurcio/patchbay/hooks";
+import { shortcutTable } from "./keys";
 import type { NoticeInput } from "./notices";
 import type { Graph, GraphNode, Notifications, SettingSchema } from "./protocol";
 import { ConnectionClosedError, RpcError } from "./rpc";
@@ -373,10 +374,21 @@ describe("a gesture", () => {
     // Backspace and m are not the control's, and inside .nokey not a shortcut either: they send nothing.
     expect(rangeKey(gainDb, shown, "Backspace", false, false)).toBeUndefined();
     expect(rangeKey(gainDb, shown, "m", false, false)).toBeUndefined();
+    // Pressed in the knob's hidden range input, inside .nokey, `m` is no shortcut (docs/editor.md#shortcuts).
     const knobInput = { tagName: "INPUT", type: "range", closest: (selector: string) => (selector === ".nokey" ? {} : null) };
-    expect(isTextTarget(knobInput)).toBe(true);
-    const m = { key: "m", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
-    expect(shortcutOf(m, false, isTextTarget(knobInput))).toBeUndefined();
+    const m = {
+      key: "m",
+      code: "KeyM",
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      repeat: false,
+      isComposing: false,
+      defaultPrevented: false,
+      target: knobInput,
+    } as unknown as KeyboardEvent;
+    expect(findShortcut(m, shortcutTable(() => {}, { palette: false }), "other")).toBeUndefined();
     expect(h.methods()).toHaveLength(5);
   });
 
