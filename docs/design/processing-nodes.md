@@ -400,14 +400,24 @@ is):
 
 | Kind | Declared | The code writes, per block | A window's reading | On the wire |
 |---|---|---|---|---|
-| `reduction` | `meter::reduction<"reduction">(40.0).help(...)`: its `max` in dB, 1 to 120 | `io.meter<m>(db)`: the block's largest gain reduction, in dB, 0 or more | The largest written in the window, clamped to 0 to `max`; a value that is not finite reads `max` | A number, dB to 1 decimal |
+| `reduction` | `meter::reduction<"reduction">(40.0).help(...)`: its `max` in dB, 1 to 120 | `io.meter<m>(db)`: the block's largest gain reduction, in dB, 0 or more | The largest written in the window, 0 to `max` | A number, dB to 1 decimal |
 | `light` | `meter::light<"open">().help(...)` | `io.meter<m>(on)`: whether it was on in the block | On when it was on in any block of the window | `true` or `false` |
 
 A meter is the node's, not a channel's (D24): with `link` off, a `reduction` reads the most any channel reduced and a
 light is on when any channel's is. A per-channel meter would be an indexed meter, which waits for a user. A code
 writes every meter in every block it runs, as it writes every output sample, and `TypeHarness` fails a block that
 left one unwritten. A meter is a display, so the framework clamps a value outside its range rather than failing the
-node, as a status field's broken value does ([writing-a-node-type.md](../writing-a-node-type.md#status-fields)).
+node, as a status field's broken value does ([writing-a-node-type.md](../writing-a-node-type.md#status-fields)). It
+clamps in `io.meter`, before the fold, never at the read: a value that is not finite (NaN or an infinity) folds as
+`max`, a negative one as 0, and one above `max` as `max`. So the fold only ever holds a number from 0 to `max`, and its
+max is never `std::max` with a NaN, whose answer depends on the order of its arguments (a NaN would be lost or would
+stick for the window).
+
+*A pass-through has none.* A pass-through code never runs a `process`, so it never calls `io.meter`: a spec whose
+`.meters` is not empty refuses a `configure` or change version that answers with `passThrough(...)` at compile time, as
+a spec with `rt` status fields or log codes already does (`src/core/tests/compile_fail/realtime_bad.cpp`'s
+`pass_through_with_rt`). Without it a type that declares a meter and answers with a pass-through would build and read
+"no reading" forever, and the harness's check that every meter is written would never run.
 
 *On the realtime thread, wait-free.* Each meter's fold, a float and a written bit, lives in the configuration's
 realtime channels ([architecture.md](../architecture.md#the-realtime-channels)), so a code a change swaps in during a
@@ -419,9 +429,31 @@ hand over each meter's fold and written bit and clear both. The port block calls
 crosses the window's end, and writes the readings into the same mailbox slot as its ports' levels (`LevelWindow`
 gains them, sized when the block is made), so a node's meters and its ports' levels are always one window
 ([engine.md](../engine.md#levels)). `PortBlockFactory::make` takes the type's meter declarations (names and kinds,
-from its spec through its `NodeType`), and `NodeLevels` gains `meters` (`MeterLevel`: a name, a kind and a value). A
-window in which no code ran (a stop's silence) has no reading: the block calls no `takeMeters`, and the written bits
-stay clear.
+from its spec through its `NodeType`), and `NodeLevels` gains `meters` (`MeterLevel`: a name, a kind and a value).
+
+*A drive starts the fold afresh.* A stop and a start keep the configuration, and so its channels and their fold
+([architecture.md](../architecture.md#the-realtime-channels): the snap), and a stop usually lands partway through a
+window, after the code folded part of it. So the code's side clears every meter's fold and written bit when it sees
+the snap epoch move, in the first block of each drive (its first, and a start after a stop), before that block's
+`process`: `ErasedSpecCode` loads the generation word in every block when its spec has live members or meters (one
+acquire load, as the advance already does for live members), not only for live members. The epoch never moves before a
+swap, so a code a change swaps in still carries the fold on. Without the clear, a `gate` stopped while open would read
+`open` in the first window after it starts again closed.
+
+*One window in the mailbox.* `LevelMailbox` is a triple buffer whose every publish also carries the block's window
+before it (`PublishedLevels.previous`, copied from `last_`), and `FilterPortBlocks::latestLevels` takes that previous
+window from every block whose latest is newer than the snapshot's, so one snapshot is one window across blocks. The
+meters ride in the same three places as the ports' levels: `LevelWindow` gains the readings (a value and a reading bit
+per meter), the `LevelMailbox` constructor sizes them in `latest`, `previous` and `last_` for the block's meter count,
+and `publish` copies `last_`'s readings into `previous` and the new ones into `last_` as it does the levels. A snapshot
+that takes a block's previous window so takes that window's meters, never the newer window's or none.
+
+*No reading.* A window has a reading of a meter only when, at the window's end, a code is in the block and the fold's
+written bit is set. So a window whose end finds the block silent has none: one in which no code ran (a stop's silence),
+and also one in which the code ran for part of the window before a stop. The block calls `takeMeters` only through the
+code in it at the boundary (the code a stop released is not the block's to call), and the fold that partial window
+collected is cleared by the next drive's snap. A meter is a display, and a stopped node reads "no reading" from the
+first window that ends while it is silent.
 
 *On the wire: the feature `meters` (D25).* Additive, as slices 5 and 6 grew it
 ([control-port.md](../control-port.md#protocol-and-features)):
@@ -431,30 +463,43 @@ stay clear.
   a type with none: `{"name", "kind", "help"}`, and a `reduction`'s `max` in dB. `kind` is open: a client draws a
   kind it does not know as its name and its value in text.
 - Each `levels` notification gains `meters`: by node, then by meter name, each reading of the window. A node with no
-  reading (no code ran in the window, gone, or a type with none) is absent, and `meters` is `{}` when no node has
+  reading (silent at the window's end, gone, or a type with none) is absent, and `meters` is `{}` when no node has
   one. A snapshot is complete, so a meter missing from it reads "no reading", never its last value. A reading a
   client's schema does not declare is ignored.
+- `control-port.md#protocol-and-features` says it in two places: the feature's paragraph says what `meters` adds (each
+  schema's `meters` and the `levels` notification's `meters`), and **Every enum is open** gains a meter's `kind`.
+  `web/src/protocol.ts`'s `TypeSchema` has `meters?: MeterSchema[]`, optional as `status`, `events` and `actions` are
+  under their features, and the `levels` notification's `meters` is optional too, so an ear without the feature reads
+  as no meters.
 
 ```json
 {"jsonrpc":"2.0","method":"levels","params":{"nodes":{"bus":{"in.1":[0.9991,0.5779],"out.1":[0.8913,0.4102]}},"meters":{"bus":{"reduction":4.2},"door":{"reduction":90,"open":false}}}}
 ```
 
-The fixtures it touches, in the wire's one commit (P2a): every fixture whose Graph lists the features gains `meters`
-(16, as `gestures` did); `levels.json` gains a node `probe` of a test type `metered`, with a reading of each kind in
-one window and none in the next (stopped), and `"meters": {}` on the messages before it; `rows.json` gains
-`metered`'s schema with one meter of each kind (a test type's, as its rows are, so the editor's tests draw them before
-any built type has one); `types.json`, regenerated from the real ear, every schema's `"meters": []` and its new hash;
-`unknown-values.json` a meter kind and a reading a client does not know. No other fixture: a meter makes no record,
-event or change.
+The fixtures and expectations it touches, in the wire's one commit (P2a). The meters go on the existing test type
+`rows` (`src/control/tests/type_schemas_test.cpp`'s `rows::spec`, whose code is never run there), not on a second test
+type: one meter of each kind, so `rows.json` stays one schema and the editor's tests draw them from it before any built
+type has one. So: every fixture whose Graph lists the features gains `meters` (16, as `gestures` did); `rows.json`'s
+`rows` schema gains its two meters; `levels.json` gains a node `probe` of type `rows`, with a reading of each kind in
+one window and none in the next (stopped), and `"meters": {}` on the messages before it; `types.json`, regenerated from
+the real ear, every schema's `"meters": []` and its new hash; `unknown-values.json` a meter kind and a reading a client
+does not know. Every whole schema written inline in a test gains `"meters": []` (`type_schemas_test.cpp`'s `every`
+case, which compares the whole schema); a test that checks one field (`schema["status"]`) and `web/`'s inline schemas,
+whose `meters` is optional, need nothing. No other fixture: a meter makes no record, event or change.
 
 *In the editor (P5a, D26).* Drawn from the schema alone, nothing naming a type: each meter is a row of the node box
-under its output ports, its name toward the left and its reading where a port row's meter is. A `reduction` is a bar
+below every port row, its name toward the left and its reading where a port row's meter is. Patchbay stacks a box's
+ports (its inputs' rows, then its outputs', each the box's width: [editor.md](../editor.md#the-node-box) once master's
+#34 is merged), so the meter rows come after the last output row and before the box's line and footer, and never sit
+beside an input, however many inputs a node has (`compressor` with `key` on, `mix`). A `reduction` is a bar
 hanging from its right end (0 dB) toward the left over 0 to `max` on a linear dB scale, with its largest held 1.5 s
 as the level meter's peak is; a `light` is a lamp, `--pb-ok` while on, `--pb-quiet` while off; a meter with no
 reading draws its row empty and muted. The tooltip and the inspector say the reading in words ("reduction 4.2 dB",
 "open", "closed", "no reading"). `layout.ts`'s box size counts the meter rows. The level store keeps the readings
 with the levels, its listeners per node and meter as per port, so a reading redraws its row alone, and a closed
-connection clears them with the levels. Whether the bar and the lamp are patchbay's or ear's is owner question 1.
+connection clears them with the levels. The box's height is patchbay's `nodeBoxSize` for its ports, line and footer
+plus one port row's height per meter (or `nodeBoxSize` given the meter count, if patchbay draws them). Whether the bar
+and the lamp are patchbay's or ear's is owner question 1.
 
 ## 5. Shared DSP: the `ear_dsp` package
 
@@ -523,9 +568,9 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 | `ear_dsp`'s `ChannelStates`: lifetimes and starts | A reshape 4 → 2 superseded before its commit by another change: the running 4-channel code still reads blocks 3 and 4 intact (no block is freed while a code views it: the test counts each block's destruction), the superseded set's new blocks are freed with its code, and the next change builds from the running code's set. A stop and a start: the start's `prepare` resets the state, a change's `prepare` while the old code plays leaves it |
 | `mix`: per-input level, master, an input of no members | Two DC inputs come out as the weighted sum. `inputs 3` has banks `in4` to `in8` with no members, and paths from `in1` to `in3` alone. 8 inputs of 64 channels run with every output written |
 | `select`: crossfade | Two DC inputs at 1 and -1: the sum of squares of the weights stays 1 within 1e-6 across the fade, and a third step mid-fade fades from where it was. `fadeMs 0` cuts at the step's first frame with every output finite. An `input` above `inputs` plays silence and `playing` says `none`; `playing` names the input faded to from the step's block |
-| Type meters: the fold and the window | `ear_core`: `MeterTable`'s compile-time checks (a compile-fail test for two meters of one name, and for a `max` out of range); a `reduction` folds to the window's largest, a light to any block's, a value above `max` or not finite reads `max`, a negative one 0, and `takeMeters` clears the fold and its written bits; a code swapped in during a window carries the fold on. The harness: `meter<m>()` reads the fold since its last read, and a block that left a meter unwritten fails. `ear_pipewire`, on the real data loop: a test type's readings reach `latestLevels` in the same window as its ports' levels; a window of a stop's silence has none; a change in place during a window keeps the fold |
+| Type meters: the fold and the window | `ear_core`: `MeterTable`'s compile-time checks (compile-fail cases for two meters of one name, a `max` out of range, and a spec with meters answering with `passThrough`, beside `realtime_bad.cpp`'s `pass_through_with_rt`); a `reduction` folds to the window's largest, a light to any block's; `io.meter` of NaN, of an infinity and of a value above `max` folds `max`, of a negative value 0, in either order with a finite value; `takeMeters` clears the fold and its written bits; a code swapped in during a window carries the fold on; a moved snap epoch clears a fold written before it (a stop partway through a window and a start: the first window after reads only the start's blocks, a light on before the stop reads off). The harness: `meter<m>()` reads the fold since its last read, and a block that left a meter unwritten fails. `ear_pipewire`: `LevelMailbox` carries the meters in `previous` as it does the levels, and a reader that meets two blocks half way through a cycle (one has published window N, one not yet) gets window N - 1's levels and meters from both; on the real data loop, a test type's readings reach `latestLevels` in the same window as its ports' levels; a window of a stop's silence has none, nor does one in which the code ran before a stop partway through it; a gate-like test meter on at the stop reads off in the first window after the start; a change in place during a window keeps the fold |
 | Type meters: the wire | `src/control`'s encoders against `types.json`, `rows.json` and `levels.json` (a schema's `meters`, the levels' `meters` with a reading of each kind, `{}` with none); `web/`'s `protocol.test.ts` and `levels.test.ts` replaying `levels.json` and `unknown-values.json`; the system tests holding the real ear to `types.json` |
-| Type meters: the editor | `levels.test.ts`: a snapshot without a node's reading reads "no reading", its listener told only when its row changed; the bar's fraction over 0 to `max`, its 1.5 s hold, the lamp's on and off, and a kind not known drawn as text, from `rows.json`'s `metered`; `layout.test.ts`: the box's height counts its meter rows |
+| Type meters: the editor | `levels.test.ts`: a snapshot without a node's reading reads "no reading", its listener told only when its row changed; the bar's fraction over 0 to `max`, its 1.5 s hold, the lamp's on and off, and a kind not known drawn as text, from `rows.json`'s `rows`; `layout.test.ts`: the box's height is `nodeBoxSize`'s plus one row per meter, with a case of more inputs than outputs (three inputs, one output, two meters) whose meter rows start below the last port row |
 | `limiter`: ceiling | White noise at +12 dB never goes above the ceiling on any sample, and the declared latency equals the lookahead's frames. It holds on every sample while `ceilingDb` ramps down, while `link` steps both ways, and through changes of `lookaheadMs` 5 → 20, 20 → 0 and 0 → 5, each with a second change committed mid-fade. Its `reduction` reads the largest applied reduction of the block within 0.1 dB, and 0 for a signal under the ceiling |
 | `compressor`: static curve | Steady sines at levels across the knee come out on the computed curve within 0.1 dB. The `key` bank drives it while `in` is constant; steps of `kneeDb` and `link` at a level on the knee move the gain no faster than the attack and release allow. `key` turned off while playing moves the gain no faster than the attack and release allow; turned on, the gain releases at `releaseMs` while the new bank is unlinked, then the key's signal takes it down at the attack. Its `reduction` on a steady sine reads the curve's reduction within 0.1 dB, makeup not counted |
 | `gate`: open, hold, close, hysteresis | A burst opens it, the hold keeps it open, silence closes it. A level between the two thresholds doesn't chatter, nor does a 50 Hz sine just above the threshold. A step of `hysteresisDb` that closes it moves the gain at `releaseMs`, not at once. `open` is on for the blocks of the burst and its hold and off after, while `reduction` moves at the attack and release to `−rangeDb`, and reads 90 at `rangeDb -90` |
@@ -579,15 +624,25 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
    not. `architecture.md#packages` gains its row and its place in the dependency rules; `writing-a-node-type.md`
    gains how a type keeps state across a change and a start, which section 5 says.
 3. **P2a, the type meters: framework and wire** (none; placed here so P11, P12 and P13 have it). 4.11: `MeterTable`
-   and `meter::reduction`, `meter::light` in core with their compile-time checks, `TypeSpec`'s `.meters`, `io.meter`,
-   the fold in the realtime channels, `AudioCode::takeMeters` and `ErasedSpecCode`'s forward, the harness's
-   `meter<m>()` and its check that every meter is written every block; `PortBlockFactory::make` taking the meter
-   declarations, `LevelWindow` and `NodeLevels` carrying the readings in the window of the ports' levels; the feature
-   `meters`, each schema's `meters` and the `levels` notification's `meters` in `src/control`, `web/src/protocol.ts`
-   and the level store (`web/src/levels.ts`) keeping the readings; the fixtures 4.11 lists, `types.json` regenerated
-   from the real ear. The tests of section 6's first two type-meter rows. Docs:
-   `control-port.md#protocol-and-features`, `#type-schemas` and `#levels`, `writing-a-node-type.md` gains `### Meters`,
-   `architecture.md#the-realtime-channels` and `engine.md#levels` say the fold and the window. `feat(control)`.
+   and `meter::reduction`, `meter::light` in core with their compile-time checks, `TypeSpec`'s `.meters` and its
+   refusal of a pass-through (with its compile-fail case), `io.meter` clamping before it folds (non-finite to `max`,
+   negative to 0), the fold in the realtime channels, cleared when `ErasedSpecCode` sees the snap epoch move (the
+   generation word loaded in every block when the spec has live members or meters), `AudioCode::takeMeters` and
+   `ErasedSpecCode`'s forward, the harness's `meter<m>()` and its check that every meter is written every block;
+   `PortBlockFactory::make` taking the meter declarations, the block's `publish` taking the meters only through the
+   code in it at the boundary, `LevelWindow` carrying the readings, the `LevelMailbox` constructor sizing them in every
+   slot's `latest` and `previous` and in `last_`, `LevelMailbox::publish` copying them into `previous` and `last_` as it
+   does the levels, and `NodeLevels` carrying them from the snapshot's window; the feature `meters`, each schema's
+   `meters` and the `levels` notification's `meters` in `src/control`; on the web side only `web/src/protocol.ts`
+   (`meters` optional on `TypeSchema` and the notification) and the level store's data (`web/src/levels.ts` keeping the
+   readings and their listeners), nothing drawn, so it meets master's #34 (whose `levels.ts` change is its header
+   comment) in a small merge whichever lands first; the meters on the test type `rows` and the fixtures and inline
+   expectations 4.11 lists, `types.json` regenerated from the real ear. The tests of section 6's first two type-meter
+   rows. Docs: `control-port.md#protocol-and-features` (the feature's paragraph saying what `meters` adds, and a
+   meter's `kind` in **Every enum is open**), `#type-schemas` (a schema's `meters`) and `#levels` (the notification's
+   `meters`, and "no reading"), `writing-a-node-type.md` gains `### Meters` (declaring, `io.meter` and its clamp, no
+   pass-through), `architecture.md#the-realtime-channels` (the fold, and its clear on the snap) and `engine.md#levels`
+   (the window, the mailbox's previous window carrying the meters, "no reading"). `feat(control)`.
 4. **P3, `mix`** (P2). 4.2: banks `in1`..`in8` and `out`, the paths of the active inputs redeclared by the change
    version of `inputs`, live levels and mutes, reshapes of `inputs` and `channels` in place; the tests in section 6,
    one at 8 inputs of 64 channels.
@@ -598,11 +653,11 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
    `editor.md#faders-and-knobs`'s taper table; a range from -60 exactly is drawn too, as the C++ allows. Before P12,
    P13 and P15, so their -60 to 0 and -90 to 0 dB rows are never first drawn as linear faders.
 7. **P5a, the editor draws the type meters** (P2a, and the editor on patchbay, which master's #34 brings to this
-   branch through `claude/slice-6`). 4.11's editor part (D26): a meter row per declared meter under the box's outputs,
-   a `reduction` bar from 0 dB to `max` with its 1.5 s hold, a `light` lamp, "no reading" empty and muted, the
-   tooltip's and the inspector's words, `layout.ts` counting the rows; drawn by patchbay's components or ear's as
-   owner question 1 decides. Section 6's editor row of the type meters, from `rows.json`'s `metered`;
-   `editor.md#meters` says it.
+   branch through `claude/slice-6`). 4.11's editor part (D26): a meter row per declared meter below every port row
+   (after the stacked outputs, before the line and footer), a `reduction` bar from 0 dB to `max` with its 1.5 s hold,
+   a `light` lamp, "no reading" empty and muted, the tooltip's and the inspector's words, `layout.ts`'s `nodeSize` as
+   `nodeBoxSize` plus a row per meter; drawn by patchbay's components or ear's as owner question 1 decides. Section 6's
+   editor row of the type meters, from `rows.json`'s `rows`; `editor.md#meters` and `#the-node-box` say it.
 8. **P6, `ear_dsp`'s filter** (P2). `Svf` in TPT form with the eight RBJ responses (`bandPass` the constant 0 dB peak
    form), its state read, seeded and reset (D15), cascades, and Linkwitz-Riley 2, 4 and 8 with LR2's `high`
    inverted (D22); tests of the analytic magnitude within 0.01 dB, of a sweep under modulation per 32-frame piece with
@@ -678,8 +733,8 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D22 | `crossover`'s `high` is inverted at `lr2` | Only `low − high` of LR2 is allpass; the in-phase sum notches at fc. Inverting keeps the page's promise, a flat sum at every slope, and is what LR2 crossovers do |
 | D23 | A type meter is one of two kinds: `reduction` (dB, 0 to a declared `max`, the window's largest) and `light` (on when on in any block of the window); the kind is open on the wire | The set's readouts are a gain reduction and an open state. A window's largest reduction and any block's light keep a 2 ms limit or a brief opening visible at 30 windows a second, as a level meter's peak does; an average would hide them |
 | D24 | A type meter is the node's, not a channel's: the most reduction of any channel, a light on when any channel's is | A linked type has one gain; an unlinked one's readout is what the most-reduced channel does, the one a listener hears change. A per-channel meter is an indexed meter, which waits for a user |
-| D25 | Type meters are folded in the configuration's realtime channels, read by the port block in its level window and carried in the same `levels` notification, under the feature `meters` (each schema's `meters`, the notification's `meters`) | One window for a node's ports and meters, so a GR bar and its port's level never disagree; the fold and its read are on the one data loop in one callback, so it is wait-free with no atomic; a code swapped in carries it on. Additive wire, gated as slices 5 and 6 gated theirs ([control-port.md](../control-port.md#protocol-and-features)) |
-| D26 | The editor draws each declared meter as a row under the box's outputs: a `reduction` as a bar hanging from 0 dB over 0 to `max`, a `light` as a lamp, "no reading" muted, from the schema alone | Beside the level meters, on their rows' geometry, so the box grows by a row per meter and nothing in `web/` names a type; whose components draw it is owner question 1 |
+| D25 | Type meters are folded in the configuration's realtime channels, cleared by each drive's snap, read by the port block in its level window through the code in it at the window's end, carried through the level mailbox's previous window with the levels, and sent in the same `levels` notification, under the feature `meters` (each schema's `meters`, the notification's `meters`) | One window for a node's ports and meters, so a GR bar and its port's level never disagree, also when a snapshot takes a block's previous window; the fold and its read are on the one data loop in one callback, so it is wait-free with no atomic; a code swapped in carries it on, and a start never shows a reading from before its stop. Additive wire, gated as slices 5 and 6 gated theirs ([control-port.md](../control-port.md#protocol-and-features)) |
+| D26 | The editor draws each declared meter as a row below every port row (after the stacked outputs): a `reduction` as a bar hanging from 0 dB over 0 to `max`, a `light` as a lamp, "no reading" muted, from the schema alone | Beside the level meters, on their rows' geometry, so the box grows by a row per meter and nothing in `web/` names a type; below every port row, so no meter sits beside an input whatever the counts; whose components draw it is owner question 1 |
 
 **The owner's answers (2026-11-24, 2026-11-25 and 2026-11-29):**
 
