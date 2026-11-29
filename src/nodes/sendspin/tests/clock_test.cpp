@@ -1141,6 +1141,8 @@ private:
 			       lostNow > cycle.dropped + kDropSlack ? lostNow - cycle.dropped - kDropSlack : 0);
 		if (cycle.resumeSkipped > 0) settleLost_ -= std::min<std::uint64_t>(settleLost_, cycle.resumeSkipped);
 		// Taken back, the count is the pacer's, and the tick tells it again from its first on-time tick whatever it read.
+		// Its own last report stays what a cycle that tells nothing shows (tickTold_): a tick back on a loaded host can
+		// begin overdue, and then it is the next on-time one that tells.
 		if (cycle.stale) {
 			told_ = cycle.resumePlayed;
 			pendingTold_ = 0;
@@ -1408,12 +1410,12 @@ private:
 	/// What the code told the library on a cycle is that cycle: the frames counted played grow by exactly what it skipped
 	/// for the graph's lost time and read since it last told, told only on a cycle that began on time (or one the bound
 	/// forced), and the library's next frame plays at that cycle's end and what lies downstream, the cycle dated by when
-	/// it ran, nominally when on time (docs/node-types.md#clock); a cycle that told nothing leaves the count as it was.
-	/// No finish is ever behind the last one: a step back fails, naming both cycles' facts. Any other value is ear's
+	/// it ran, nominally when on time (docs/node-types.md#clock); a cycle that told nothing shows the tick's last report
+	/// as it was, whatever the pacer counted since (its reports are not the tick's, Tap::process). No finish is ever behind the last one: a step back fails, naming both cycles' facts. Any other value is ear's
 	/// bug, whatever the host did.
 	void checkProgress(std::size_t index, const Cycle& cycle) {
 		if (!cycle.published) {
-			if (cycle.progress.played != told_)
+			if (cycle.progress.played != tickTold_)
 				errors.bad.push_back("progress " + std::to_string(cycle.progress.played) + " told for nothing at " +
 				                     std::to_string(index));
 			return;
@@ -1447,6 +1449,7 @@ private:
 		lastFinish_ = cycle.progress.finishRawNs;
 		lastTold_ = {index, cycle};
 		told_ = cycle.progress.played;
+		tickTold_ = told_;
 	}
 
 	/// Between two whole cycles fed whole, with nothing skipped and the same downstream, the code's report moves by one
@@ -1653,7 +1656,8 @@ private:
 	std::optional<std::uint32_t> blendTailEnd_; // the ramp index to which the settles' soft sync may still blend
 	std::size_t tailBlends_ = 0;                // the blends it may still make
 	bool wasInLoss_ = false;                    // the last cycle lay in a loss of sync the library logged
-	std::uint64_t told_ = 0;                    // the frames the code last told the library were played
+	std::uint64_t told_ = 0;     // the count the next report continues from: the tick's last, or the pacer's once taken back
+	std::uint64_t tickTold_ = 0; // the count the tick itself last told, which a cycle that tells nothing still shows
 	std::uint64_t pendingTold_ = 0;             // skipped and read since, not told yet (overdue cycles tell nothing)
 	bool mustTell_ = false;                     // taken back from the pacer: the next report is owed whatever was read
 	// The pacer's timeline after a hand-over (timeline()): its state, the pacer's last finish, and the frames consumed and
