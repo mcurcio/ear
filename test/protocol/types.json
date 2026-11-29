@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:a373e53e24311e7e\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:2609d5c3cc82b8e8\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,10 +40,11 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:a373e53e24311e7e",
+        "typeSchemaHash": "fnv1a64:2609d5c3cc82b8e8",
         "types": [
           "airplay",
           "card",
+          "eq",
           "file",
           "gain",
           "mix",
@@ -58,7 +59,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:a373e53e24311e7e",
+        "hash": "fnv1a64:2609d5c3cc82b8e8",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -142,6 +143,150 @@
               }
             ],
             "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "eq",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "default": 1,
+                "help": "the bands that sound, from band 1; one added or removed fades over 20 ms",
+                "key": "bands",
+                "kind": "wholeNumber",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 8,
+                "min": 1,
+                "required": false,
+                "unit": "bands"
+              },
+              {
+                "change": "live",
+                "default": "peak",
+                "help": "the band's response; a change crossfades over 20 ms",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "type",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "peak",
+                  "lowShelf",
+                  "highShelf",
+                  "lowPass",
+                  "highPass",
+                  "notch",
+                  "bandPass",
+                  "allPass"
+                ]
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 1000,
+                "help": "the band's frequency; at or above half the graph rate it plays just below it",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24000,
+                "min": 10,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "help": "the band's gain: read by peak, lowShelf and highShelf",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "gainDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -24,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 3,
+                "default": 0.707,
+                "help": "the band's Q",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "q",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": 0.1,
+                "required": false,
+                "taper": "log"
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "a band's frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
           },
           {
             "actions": [],
@@ -901,7 +1046,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:a373e53e24311e7e",
+        "hash": "fnv1a64:2609d5c3cc82b8e8",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -985,6 +1130,150 @@
               }
             ],
             "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "eq",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "default": 1,
+                "help": "the bands that sound, from band 1; one added or removed fades over 20 ms",
+                "key": "bands",
+                "kind": "wholeNumber",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 8,
+                "min": 1,
+                "required": false,
+                "unit": "bands"
+              },
+              {
+                "change": "live",
+                "default": "peak",
+                "help": "the band's response; a change crossfades over 20 ms",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "type",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "peak",
+                  "lowShelf",
+                  "highShelf",
+                  "lowPass",
+                  "highPass",
+                  "notch",
+                  "bandPass",
+                  "allPass"
+                ]
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 1000,
+                "help": "the band's frequency; at or above half the graph rate it plays just below it",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24000,
+                "min": 10,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "help": "the band's gain: read by peak, lowShelf and highShelf",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "gainDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -24,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 3,
+                "default": 0.707,
+                "help": "the band's Q",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "q",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": 0.1,
+                "required": false,
+                "taper": "log"
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "a band's frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
           },
           {
             "actions": [],
@@ -1745,7 +2034,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:a373e53e24311e7e",
+        "hash": "fnv1a64:2609d5c3cc82b8e8",
         "notModified": true
       }
     },
@@ -1790,10 +2079,11 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:a373e53e24311e7e",
+    "typeSchemaHash": "fnv1a64:2609d5c3cc82b8e8",
     "types": [
       "airplay",
       "card",
+      "eq",
       "file",
       "gain",
       "mix",

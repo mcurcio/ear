@@ -1,6 +1,6 @@
 # Node types
 
-ear has nine built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has ten built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -15,6 +15,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 | `gain` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `mix` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
 | `select` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
+| `eq` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
@@ -191,6 +192,75 @@ route music:from.right zone:in2.2;
   a change of `inputs`. It holds no audio: a sample leaves on the frame it came in.
 - **Why not `mix` with mutes.** One control means exactly one source at a time, and the crossfade keeps the power
   steady, where a mute fading out under one fading in dips 3 dB in the middle.
+- It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
+
+## `eq`
+
+A parametric equaliser: 1 to 8 bands in series, the same on every channel, `out.N` being `in.N` through them; every
+adjustment live but the channel count. "Boost" in the tonal sense, a bass or treble shelf, is a band.
+
+```conf
+node eq room { bands 3; type.1 lowShelf; freqHz.1 120; gainDb.1 4; freqHz.2 2500; gainDb.2 -3; q.2 2;
+               type.3 highPass; freqHz.3 30; }
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `channels` | whole number | 1 to 64 | 2 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+| `bands` | whole number | 1 to 8, the bands that sound, from band 1 | 1 | live, stepped | `bands: must be a whole number of bands, 1-8` |
+| `type.1`..`type.8` | choice, a family by `bands` | `peak`, `lowShelf`, `highShelf`, `lowPass`, `highPass`, `notch`, `bandPass`, `allPass` | `peak` | live, stepped | `type.<n>: must be one of "peak", "lowShelf", "highShelf", "lowPass", "highPass", "notch", "bandPass" and "allPass"` |
+| `freqHz.1`..`freqHz.8` | decimal, a family by `bands` | 10 to 24000 Hz | 1000 | live, ramped over 20 ms on its logarithm | `freqHz.<n>: must be a number of Hz from 10 to 24000` |
+| `gainDb.1`..`gainDb.8` | decimal, a family by `bands` | -24 to 24 dB, read by `peak` and the shelves | 0 | live, ramped over 20 ms | `gainDb.<n>: must be a number of dB from -24 to 24` |
+| `q.1`..`q.8` | decimal, a family by `bands` | 0.1 to 24 | 0.707 | live, ramped over 20 ms on its logarithm | `q.<n>: must be a number from 0.1 to 24` |
+
+| Status field | Writer | Values | Shown |
+|---|---|---|---|
+| `clamped` | the code | `true` while an active band's frequency is at or above half the graph rate | in the node's panel |
+
+- **The bands.** Each is `ear_dsp`'s state-variable filter with the RBJ Audio EQ Cookbook's response its `type.N`
+  names ([writing-a-node-type.md](writing-a-node-type.md#filters)): its magnitude and phase are the cookbook biquad's
+  at every frequency, `bandPass` is the constant 0 dB peak form, and `gainDb.N` is read by `peak`, `lowShelf` and
+  `highShelf` alone. Band 1 plays first, then band 2, up to `bands`. A `peak` of 0 dB, the default band, is its input
+  exactly. The bands are the same on every channel, so a speaker of its own is an `eq` of its own (or `channels 1`).
+- **Live.** A change of `bands` or of any band's row is a [retune](architecture.md#retunes): no hook, no restart, no
+  `node` record. A frequency, gain or Q ramps over 20 ms (a frequency and a Q on the logarithm, as a log taper ramps),
+  and the code tunes each band from the ramped values per piece of at most 32 frames while one moves, and once a block
+  once all hold still; a band that does not sound is not tuned. A band swept by hand over its whole range of frequency
+  or Q within a second stays within 1 dB of the largest steady response it has passed; one moved across its whole
+  range in a single 20 ms ramp overshoots more, as any filter moved that fast does, and rings out to its new response
+  ([writing-a-node-type.md](writing-a-node-type.md#filters)).
+- **A band in or out fades over 20 ms.** Each band has a weight from 0, its output being its input, to 1, its
+  response: band k's output is its input plus the weight times (its response minus its input). The weight moves toward
+  1 while k is at most `bands` and toward 0 otherwise, a full travel per 20 ms, frame i of a fade being its (i + 1)th
+  step as a [ramp](writing-a-node-type.md#live-rows)'s is. The weights are the state, so a step of `bands` in the
+  middle of a fade turns each weight around from where it is (`bands 3 → 5 → 2` within 20 ms: bands 4 and 5 rise and
+  fall back, band 3 falls), never a jump. A band at weight 0 is not played, so its state goes stale; one whose weight
+  leaves 0 is reset to rest first, and its own onset is faded in from nothing, never a burst of what it held when it
+  was last on, possibly minutes ago.
+- **A change of type crossfades two cores over 20 ms.** Each band has two filter cores per channel; a step of
+  `type.N` seeds the second with the first's state (every response is a mix of one core's outputs, so the seed is a
+  warm start) and fades linearly from the old response to the new, then the new core plays alone. A step while a type
+  fade runs waits for it to end and is taken at the first block after, the latest winning: `peak → lowShelf →
+  highPass` within 20 ms fades peak to lowShelf, then lowShelf to highPass, and never cuts from a half-faded mix
+  ([writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)). A band that does not sound
+  takes its type at once.
+- **The families above `bands`.** `bands` is live, so every member of the four families follows its row whatever
+  `bands` holds ([writing-a-node-type.md](writing-a-node-type.md#live-rows)): a band enabled later plays the value its
+  rows have reached, its ramps already run.
+- **Clamping.** A frequency at or above half the graph rate (above 0.499 of it, `ear_dsp`'s `maxCycles`) plays just
+  below it, and the status flag `clamped` says so, rather than failing the node: a settings change never stops the audio
+  for a value the code can bound. It is worked out each block from each active band's row target, not its ramped
+  frames, so it changes only when a value set crosses the bound, never during a ramp. A gesture dragged back and forth
+  across half the rate changes it at each crossing: it is a fact, not latched.
+- **Channels in place.** A change of `channels` is a [reshape in place](architecture.md#reshapes), never a stop. The
+  filters' state and the fades are the instance's, not the code's, so the channels kept play on sample for sample
+  across the swap, a fade in flight included; a channel added starts from rest.
+- **A start begins from rest.** A start after a stop plays as a new node does: every filter at rest, each band's weight
+  settled on the `bands` it reads then and its type taken at once, with nothing left from before the stop; the start's
+  own 5 ms fade-in is the framework's ([architecture.md](architecture.md#fades)).
+- **Latency.** Its configuration declares `in` to `out` a path with no delay, as `gain`'s does
+  ([above](#gain)), and its change version declares none, so the path stays across a reshape. A filter's phase is no
+  held audio: an impulse through a 0 dB peak leaves on the frame it came in.
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 
 ## `file`

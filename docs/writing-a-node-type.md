@@ -293,7 +293,10 @@ touching anything else. Its value is a **slot** in the configuration's realtime 
   made with is held at its value with no ramp, so a member a reshape makes active plays its value
   from its first sample (one the same edit changed too), and no count change resizes anything. `io.count<family>()` gives the
   active members this block: the count row's stepped value when it is live, else the count the code
-  was made with (a change of that count gives a new code).
+  was made with (a change of that count gives a new code). A family whose count row is live has no
+  member held: no code is made with its count, so every member ramps and steps whatever the count
+  holds, and one the count later makes active plays the value its row has reached (`eq`'s bands,
+  [node-types.md](node-types.md#eq)).
 - **Reading elsewhere.** `s.get` of a live row, `s.count` of a family whose count row is live,
   `io.param` of a row that is not live, of a row of another spec, of a family without a member, or
   of a plain row with one, and `s.liveValue` of a row that is not live do not compile. `check`,
@@ -885,8 +888,10 @@ place or a reshape is no discontinuity. `gain`'s clip latch is kept the same way
   change and leaves the blocks as they are.
 - **A fade in flight finishes first.** A crossfade whose progress is the instance's (a delay's taps) is never cut
   short: a newer target that arrives while one runs, by a step or by a code a commit swaps in, waits until the fade
-  ends and fades from there, the latest winning, so at most two taps sound at once (`TapCrossfade`). A fade whose
-  weights are themselves the state (`select`'s inputs, `EqualPowerFade`: [node-types.md](node-types.md#select)) instead turns around from where it is.
+  ends and fades from there, the latest winning, so at most two taps sound at once (`TapCrossfade`; `eq`'s two cores
+  of a band whose type changes: [node-types.md](node-types.md#eq)). A fade whose weights are themselves the state
+  (`select`'s inputs, `EqualPowerFade`: [node-types.md](node-types.md#select); `eq`'s band weights) instead turns
+  around from where it is.
   Either way the fade's progress is the instance's, never `Stepped`'s `before` and `framesSince`, which restart on a
   second edge ([live rows](#live-rows)).
 
@@ -932,6 +937,11 @@ and passes to every call, so a code retunes a filter whenever it likes and its s
   more (a direct-form biquad's does too, the more for a frequency), and a damping that grows fast most of all: a Q
   falling from 24 to 0.1 within 20 ms overshoots by several dB, since the band term grows with the damping while the
   state still holds the narrow band's.
+- **What a type's ramps give.** A row's ramp is 20 ms, so one edit that moves a band across its whole range is a 20 ms
+  sweep, and overshoots as above before it rings out; an edit by hand (a gesture's ticks, each a ramp to where the hand
+  is) is a sweep as slow as the hand. `eq` keeps its 20 ms ramps rather than slowing them to the filter: a slower ramp
+  would lag every edit, and the overshoot of a fast one is the filter's, not a burst
+  ([node-types.md](node-types.md#eq)).
 
 ## Actions
 

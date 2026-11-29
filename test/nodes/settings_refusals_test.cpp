@@ -349,13 +349,48 @@ TEST_CASE("Select's refusals, in order", "[nodes][settings]") {
 	CHECK(says("select", R"({"fadeMs":-1,"zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Eq's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view bandsText = "bands: must be a whole number of bands, 1-8";
+	constexpr std::string_view typeText = R"(type.2: must be one of "peak", "lowShelf", "highShelf", "lowPass", )"
+										  R"("highPass", "notch", "bandPass" and "allPass")";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("eq", bad) ==
+		      R"(settings: must be an object with optional "channels", "bands", "type", "freqHz", "gainDb" and "q")");
+	}
+	CHECK(says("eq", "{}") == accepted);
+	CHECK(says("eq", with("channels", "0")) == channelsText);
+	CHECK(says("eq", with("bands", "0")) == bandsText);
+	CHECK(says("eq", with("bands", "9")) == bandsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("eq", with("bands", bad)) == bandsText);
+	for (const std::string_view bad : {R"("Peak")", R"("shelf")", R"("")", "1", "true", "null"})
+		CHECK(says("eq", with("type.2", bad)) == typeText);
+	CHECK(says("eq", with("type.8", R"("allPass")")) == accepted);
+	CHECK(says("eq", with("type.9", R"("peak")")) == "type.9: no such member (bands is at most 8)");
+	CHECK(says("eq", with("freqHz.1", "9.99")) == "freqHz.1: must be a number of Hz from 10 to 24000");
+	CHECK(says("eq", with("freqHz.1", "24000.5")) == "freqHz.1: must be a number of Hz from 10 to 24000");
+	CHECK(says("eq", with("freqHz.1", "24000")) == accepted);
+	CHECK(says("eq", with("gainDb.3", "-24.1")) == "gainDb.3: must be a number of dB from -24 to 24");
+	CHECK(says("eq", with("gainDb.3", "24")) == accepted);
+	CHECK(says("eq", with("q.4", "0.09")) == "q.4: must be a number from 0.1 to 24");
+	CHECK(says("eq", with("q.4", R"("2")")) == "q.4: must be a number from 0.1 to 24");
+	CHECK(says("eq", with("q.4", "24")) == accepted);
+	CHECK(says("eq", with("q", "1")) == "unknown key q");
+	// A band above the count is kept, inactive: never refused.
+	CHECK(says("eq", R"({"bands":1,"type.5":"notch","freqHz.8":100})") == accepted);
+	// Several problems: the first in order is told.
+	CHECK(says("eq", R"({"q.1":99,"bands":0})") == bandsText);
+	CHECK(says("eq", R"({"gainDb.1":99,"freqHz.2":1})") == "freqHz.2: must be a number of Hz from 10 to 24000");
+	CHECK(says("eq", R"({"q.1":99,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
 }
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
-	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix", "select"}) {
+	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }
