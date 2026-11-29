@@ -117,9 +117,10 @@ bool told(Harness& h, NodePhase phase) {
 } // namespace channel_states_test
 using namespace channel_states_test;
 
-TEST_CASE("A change's set keeps the current blocks of the channels that stay and makes the added ones; its pending set "
-          "becomes current once the next change's old count says it committed",
-          "[dsp][channel_states]") {
+TEST_CASE(
+	"A change's set keeps the current blocks of the channels that stay and makes the added ones, and its pending set "
+	"becomes current once the next change's old count says it committed",
+	"[dsp][channel_states]") {
 	clear();
 	ChannelStates<Counter> states;
 	std::optional<ChannelStates<Counter>::View> running = states.create(2, Counting::make);
