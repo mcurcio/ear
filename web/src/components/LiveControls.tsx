@@ -73,14 +73,17 @@ function rangeProps(node: GraphNode, row: SettingSchema, control: GestureControl
   };
 }
 
-/** The words under a control while its gesture says something: a lost connection's. */
+/** The words under a control while its gesture says something: a lost connection's, or a refused tick's. */
 function GestureWords({ view }: { view: GestureView }) {
-  if (view.lost === undefined) return null;
-  return (
-    <p className="settings-hint live-lost" role="status">
-      {view.lost}
-    </p>
-  );
+  if (view.lost !== undefined)
+    return (
+      <p className="settings-hint live-lost" role="status">
+        {view.lost}
+      </p>
+    );
+  // No live role: the toast announces it.
+  if (view.refused !== undefined) return <p className="settings-problem live-lost">{view.refused}</p>;
+  return null;
 }
 
 /** What patchbay's Field sets on its control: a live control passes them on to its input. */

@@ -14,7 +14,7 @@ import { LevelStore } from "./levels";
 import { Activity } from "./activity";
 import { memberNumber } from "./form";
 import { GestureControls, type GestureTimers } from "./gesture";
-import { noticeOfRefusal, noticeOfState, Notices } from "./notices";
+import { noticeOfGone, noticeOfRefusal, noticeOfState, Notices } from "./notices";
 import type { Methods, Notifications, SoundCards } from "./protocol";
 import { askedOf, Requests, type Asked, type AskedMethod } from "./requests";
 import { RpcClient, RpcError, type ConnectionStatus, type ParamsOf, type RpcClientOptions } from "./rpc";
@@ -131,6 +131,11 @@ export class Editor {
         if (raised !== undefined) this.notices.add(raised);
         if ("method" in message && message.method === "node.state") {
           const notice = noticeOfState(message.params as Notifications["node.state"]);
+          if (notice !== undefined) this.notices.add(notice);
+        }
+        // node.stopped (deprecated) says the same just before; only node.gone's is told, so it is one toast.
+        if ("method" in message && message.method === "node.gone") {
+          const notice = noticeOfGone(message.params as Notifications["node.gone"]);
           if (notice !== undefined) this.notices.add(notice);
         }
       },

@@ -54,6 +54,8 @@ export interface GestureView {
   range?: { min: number; max: number; decimals: number };
   /** While frozen: the words under the control until the reconnect's end is answered. */
   lost?: string;
+  /** After ear refused a tick (tick-refused): why, under the control until the person lets go. */
+  refused?: string;
 }
 
 const idleView: GestureView = Object.freeze({ state: "idle", pending: false });
@@ -90,6 +92,8 @@ export class GestureControl {
   private pointerDown = false;
   // A press while the last end is on its way: begun once that end is answered, at its last move.
   private queued: { value: number | undefined } | undefined;
+  // ear refused a tick, so this gesture is being let go at the value ear kept: why, for the words under the control.
+  private refused: string | undefined;
   private cancelPending: (() => void) | undefined;
   private cancelFrame: (() => void) | undefined;
   private cancelKeepAlive: (() => void) | undefined;
@@ -200,6 +204,23 @@ export class GestureControl {
   changed(params: Notifications["gesture.changed"]): void {
     const { state, id } = this.view;
     if (id === undefined || params.gesture !== id) return;
+    if (params.phase === "tick-refused") {
+      // ear plays on its last accepted value and says which it was only by ending the gesture: let go with no value, so
+      // ear commits the value it kept and the control shows it (docs/editor.md#gestures-in-the-editor).
+      if (state !== "active") return;
+      const why = params.detail ?? params.code ?? "refused";
+      this.refused = `ear refused ${params.key ?? this.key}: ${why}; it keeps the last value it took.`;
+      this.side.notify({
+        severity: "warning",
+        code: params.code ?? "tick-refused",
+        what: this.what(),
+        verb: "was let go",
+        detail: `ear refused a value while you held it (${why}) and kept the last value it took.`,
+        subject: { kind: "node", node: this.name },
+      });
+      this.ending(id, undefined, false, true);
+      return;
+    }
     if (params.phase === "aborted") {
       const reason = params.reason ?? "aborted";
       if (reason === "cancelled" && state !== "active" && state !== "frozen") return;
@@ -334,17 +355,26 @@ export class GestureControl {
     });
   }
 
-  private ending(id: string, value: number | undefined, reconnected: boolean): void {
+  /** Ends the gesture; `ears` (after a refused tick) shows ear's value meanwhile instead of the hand's. */
+  private ending(id: string, value: number | undefined, reconnected: boolean, ears = false): void {
     const token = ++this.token;
     this.stopTimers();
-    this.set({ ...this.view, state: "ending", pending: false });
+    const shown: GestureView = { ...this.view, state: "ending", pending: false };
+    if (ears) delete shown.value;
+    this.set(shown);
     this.side.client.end(id, value).then(
       () => {
         if (this.token !== token) return;
         const queued = this.queued;
         const held = this.pointerDown;
+        const refused = this.refused;
         this.close();
         if (queued !== undefined) this.resume(queued, held);
+        // Still held after a refused tick: let go until the control's end, its moves ignored, ear's value shown.
+        else if (refused !== undefined && held) {
+          this.pointerDown = true;
+          this.set({ state: "aborted", pending: false, refused });
+        }
       },
       (error: unknown) => {
         if (this.token !== token) return;
@@ -366,6 +396,7 @@ export class GestureControl {
   private close(): void {
     ++this.token;
     this.queued = undefined;
+    this.refused = undefined;
     this.stopTimers();
     this.pointerDown = false;
     const before = this.view.id;

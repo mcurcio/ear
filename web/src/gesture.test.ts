@@ -9,6 +9,7 @@ import { shortcutTable } from "./keys";
 import type { NoticeInput } from "./notices";
 import type { Graph, GraphNode, Notifications, SettingSchema } from "./protocol";
 import { ConnectionClosedError, RpcError } from "./rpc";
+import { fixtures, messagesOf } from "./testFixtures";
 
 const gainDb: SettingSchema = {
   key: "gainDb",
@@ -415,6 +416,50 @@ describe("a gesture", () => {
     h.control.release();
     expect(h.control.get().state).toBe("idle");
     expect(h.methods().at(-1)).toBe("gesture.change");
+  });
+
+  it("active: a refused tick lets go with no value, so ear commits what it kept; one toast; ear's value shown", async () => {
+    const h = await active();
+    h.control.move(30);
+    h.frame();
+    const refused = messagesOf(fixtures.gestures.messages).find(
+      (message) => "method" in message && message.method === "gesture.changed" && (message.params as { phase: string }).phase === "tick-refused",
+    ) as unknown as { params: Notifications["gesture.changed"] };
+    h.changed({ ...refused.params, gesture: "g1" });
+    expect(h.sent.at(-1)).toEqual({ method: "gesture.end", params: { gesture: "g1" } });
+    // While its end is on its way it shows ear's value, not the hand's.
+    expect(h.control.get().state).toBe("ending");
+    expect(h.control.get().value).toBeUndefined();
+    expect(h.notices).toHaveLength(1);
+    expect(h.notices[0]).toMatchObject({ severity: "warning", code: "invalid-settings", what: "amp gainDb", verb: "was let go" });
+    expect(h.notices[0]!.detail).toContain("must be a number of dB from -90 to 24");
+    // A second refusal (ear tells at most one a second) is no second toast and no second end.
+    h.changed({ ...refused.params, gesture: "g1" });
+    expect(h.notices).toHaveLength(1);
+    expect(h.methods().filter((method) => method === "gesture.end")).toHaveLength(1);
+    h.ends[0]!.resolve({ value: -6 });
+    await settle();
+    // Still held: let go until the control's end, its moves sending nothing, the words under it saying why.
+    expect(h.control.get()).toMatchObject({ state: "aborted" });
+    expect(h.control.get().refused).toBe("ear refused gainDb: must be a number of dB from -90 to 24; it keeps the last value it took.");
+    expect(h.control.get().value).toBeUndefined();
+    h.control.move(28);
+    h.frame();
+    expect(h.methods().filter((method) => method === "gesture.change")).toHaveLength(1);
+    h.control.release();
+    expect(h.control.get().state).toBe("idle");
+    expect(h.methods().at(-1)).toBe("gesture.end");
+  });
+
+  it("a refused tick of a gesture already let go goes idle at its end's reply", async () => {
+    const h = await active();
+    h.control.move(30);
+    h.frame();
+    h.changed({ gesture: "g1", phase: "tick-refused", code: "invalid-settings", key: "gainDb", detail: "too loud" });
+    h.control.release();
+    h.ends[0]!.resolve({ value: -6 });
+    await settle();
+    expect(h.control.get().state).toBe("idle");
   });
 
   it("any: a notice waiting for ear's value is told after 1 s at the latest", async () => {

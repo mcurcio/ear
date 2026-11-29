@@ -418,6 +418,12 @@ owner chose patchbay's toast model (2026-11-26); ear keeps the words, the key an
   the toast.
 - **Kept.** A closed connection clears none, so a reconnect drops nothing the person has not seen.
 
+A node gone whose sinks dropped frames over its whole life (`node.gone`'s `droppedFrames`,
+[control-port.md](control-port.md#notifications)) raises one warning toast that names the count ("rec is gone:
+dropped-frames 4096 frames dropped over its life", `notices.ts`'s `noticeOfGone`), as nothing else says it once the
+node is gone; the deprecated `node.stopped` before it says the same and raises none, and a node that dropped nothing
+raises none.
+
 A change in place that could not finish raises a warning toast of its own, about its node, from the `node.state` that
 begins its fallback (`fpp could not apply port in place, so it restarted: fell-back deadline 10s passed`): the node
 restarts with the new settings, which `ear.conf` holds, so the panel keeps the new value. A node's `warn` and `error`
@@ -791,6 +797,7 @@ moves them by hand. Each server text reaches the machines after the graph took i
 | active | 10 s with no tick | the last tick again (the begin's value if it never moved) | active |
 | active | the control's end (the pointer let go, `pointercancel`, `lostpointercapture`, Enter, the focus lost), window `blur`, `visibilitychange` to hidden | `gesture.end` with the shown value (none if it never moved) | ending |
 | active | the control's cancel (Escape) | `gesture.cancel` | idle |
+| active | `tick-refused` for its id | `gesture.end` with no value, so ear commits the value it kept | ending, showing ear's value, not the hand's; after the reply, while the control still holds it, aborted with the refusal's words under the control until the control's end, its moves sending nothing; one toast |
 | ending | the control's begin (a press, a reset) | nothing yet: kept with its newest change | ending |
 | ending | reply | — | idle; shows the committed value; a begin kept meanwhile begins now, held on while the control still holds it, else moved to its value and ended |
 | ending | refusal | — | idle; ear aborted it (`refused`); the committed value; a toast with the refusal |
@@ -811,10 +818,17 @@ The notices are toasts about the node ([above](#toasts)), each a warning (polite
 | `crossed` | "Another change left it outside what amp allows beside its other values; it stays -6.0 dB." |
 | `cancelled` (by another session, by the id) | "Another editor cancelled it; it stays -6.0 dB." |
 | an end refused | "was not committed (invalid-settings): … ; it stays -6.0 dB." |
+| a refused tick (`tick-refused`, its `code`) | "ear refused a value while you held it (must be a number of dB from -90 to 24) and kept the last value it took.", and under a form's fader "ear refused gainDb: …; it keeps the last value it took." |
 | `stale` | "ear heard nothing about amp gainDb for 30 s and kept -3.5 dB." |
 | `session-closed` | "Connection lost while you held amp gainDb; ear kept -3.5 dB." |
 | ended by another session, by the id | "Another connection ended it; ear kept -3.5 dB." |
 | the reconnect's end finding it gone (`unknown-gesture`) | "ear had already let go of it, keeping -3.5 dB." |
+
+*Why a refused tick lets go:* ear plays on the last value it accepted and tells the owner at most once a second,
+without saying which value that was ([control-port.md](control-port.md#gestures)), so a control that went on showing
+the hand would show what ear does not play. Ending with no value has ear commit what it kept and the reply and its
+`node.updated` say it, so the control shows ear's value; the person takes hold again with a new press (or, from the
+keys, after Enter or the focus leaving). One gesture, one toast, however long the hand stays where ear refuses it.
 
 *Why some notices wait:* ear tells `aborted` for a hand edit, a save or an edit before the change's
 `node.updated` ([control-port.md](control-port.md#gestures-and-the-graph-file)), so the words that
@@ -1210,7 +1224,9 @@ a diagnostic is drawn by its own words.
   unknown code by its own name with the `ear.` dropped), its tooltip the diagnostic's sentence, how often, and for
   flapping its threshold. An observation is never badged. The warning sign is hidden from screen readers; the list is
   labelled "diagnostics", so flapping is never shown by colour alone.
-- **The node panel** lists every status field in words (a flag yes or no, `null` unknown) in the
+- **The node panel** lists every status field in words (a flag yes or no, `null` unknown, a number at its field's
+  `decimals` with its `unit` after it, "48000 Hz", `activity.ts`'s `valueWords`; the box's fields and callouts the
+  same) in the
   schema's order (patchbay's `KeyValue`, a field's `help` its key's tooltip), every diagnostic the node was told
   (patchbay's `ConditionList`, named "diagnostics": active ones first, then the settled, each with its code, its
   subject, how many times it began, when it last changed and its sentence, `activity.ts`'s `conditionsOf`), and the
@@ -1323,7 +1339,7 @@ port. Node.js comes from `web/.nvmrc` and the packages from `web/package-lock.js
 The tests cover the reducer against every `test/protocol` fixture, the graph file's state and the
 pane's logic (drafts, stale files, Save, refusals), the node panel's knobly box (`nodeText.ts`), the add-node
 form (`addText.ts`), what the knobly boxes send (`sent.test.ts`), the reconnecting client with a fake socket,
-the connection rules, levels and layout, `health.ts`, `companions.ts`, `counters.ts` and `marks.ts`, `wires.ts` (replaying the `snapshot` and `unknown-values` routes), `meters.ts` (a meter's words, and patchbay's scale pinned as stated here), the handles' rule (`connect.ts`'s `connectRule`, with a held route's refusal), the box's sizes against patchbay's exported geometry, its rows of readings included (`layout.test.ts`), what draws a type meter and its reading (`meters.ts`), and the tokens and the theme's first paint (`theme.test.ts`: every `var()` names a token, and `index.html` inlines patchbay's theme script), the shell's words (`shell.ts`: the pill's countdown, the engine and protocol chips, the facts), the first sizes against AppShell's bounds and `editor.css`'s queries against patchbay's (`sizes.ts`), the inspector's subject and Delete's requests (`selection.ts`), the drawer's words and when it opens (`drawer.ts`), the JSON settings form's parse (`settings.ts`), the wire's status words (`wires.ts`), tidy (`layout.ts`), the client's retry wait and the editor's connection view (`rpc.test.ts`, `editor.test.ts`), the requests in flight, the ghost wires and the ghost node (`requests.ts`), the inspector's "Connect to" choices (`connect.ts`'s `portTargets`), the toast store on patchbay's queue and a refusal's words (`notices.ts`, replaying `errors.json`), the session's `ask` on a fake socket (`editor.test.ts`), the palette's commands as patchbay's `CommandPalette` takes and ranks them, replaying the `lifecycle` and `unknown-values` fixtures (`palette.ts`), the key bindings as patchbay's `findShortcut` runs them (`keys.ts`), what the browser keeps, with throwing storage, bad values and the 30-day expiry (`prefs.ts`), placement hints and kept places (`layout.ts`), and which quick add a double-click or a dropped wire asks for (`connect.ts`'s `quickAddKind`). patchbay's modules import their own stylesheets, which Node cannot load, so `vite.config.ts` has Vitest inline the package (and blank its styles) for the tests that call its pure helpers. There is no browser test runner:
+the connection rules, levels and layout, `health.ts`, `companions.ts`, `counters.ts` and `marks.ts`, `wires.ts` (replaying the `snapshot` and `unknown-values` routes), `meters.ts` (a meter's words, and patchbay's scale pinned as stated here), the handles' rule (`connect.ts`'s `connectRule`, with a held route's refusal), the box's sizes against patchbay's exported geometry, its rows of readings included (`layout.test.ts`), what draws a type meter and its reading (`meters.ts`), and the tokens and the theme's first paint (`theme.test.ts`: every `var()` names a token, and `index.html` inlines patchbay's theme script), the shell's words (`shell.ts`: the pill's countdown, the engine and protocol chips, the facts), the first sizes against AppShell's bounds and `editor.css`'s queries against patchbay's (`sizes.ts`), the inspector's subject and Delete's requests (`selection.ts`), the drawer's words and when it opens (`drawer.ts`), the JSON settings form's parse (`settings.ts`), the wire's status words (`wires.ts`), tidy (`layout.ts`), the client's retry wait and the editor's connection view (`rpc.test.ts`, `editor.test.ts`), the requests in flight, the ghost wires and the ghost node (`requests.ts`), the inspector's "Connect to" choices (`connect.ts`'s `portTargets`), the toast store on patchbay's queue, a refusal's words and a node gone's drop count (`notices.ts`, replaying `errors.json`, `lifecycle.json` and `edits.json`), the session's `ask` on a fake socket (`editor.test.ts`), the palette's commands as patchbay's `CommandPalette` takes and ranks them, replaying the `lifecycle` and `unknown-values` fixtures (`palette.ts`), the key bindings as patchbay's `findShortcut` runs them (`keys.ts`), what the browser keeps, with throwing storage, bad values and the 30-day expiry (`prefs.ts`), placement hints and kept places (`layout.ts`), and which quick add a double-click or a dropped wire asks for (`connect.ts`'s `quickAddKind`). patchbay's modules import their own stylesheets, which Node cannot load, so `vite.config.ts` has Vitest inline the package (and blank its styles) for the tests that call its pure helpers. There is no browser test runner:
 rendering is checked by eye. *Why:* a Playwright leg costs about 150 MB of browsers and a minute
 or two a CI run, while the logic sits in the reducer, client and rules, which Vitest covers
 against the same fixtures the server is tested with.
@@ -1344,7 +1360,7 @@ gzipped) and 77.12 KB. patchbay 0.9.0, with the inspector's one header row, made
 and 77.94 KB. patchbay 0.10.0, whose stylesheets carry its new connecting, adding and diagnostics parts before the
 editor uses them, made them 575.56 KB (184.36 KB gzipped) and 87.01 KB. Taking those parts (the diagnostics' list, the connect status
 line, the empty canvas's hint, "Connect to", the ghost node and the palette at a point) made them 582.82 KB
-(186.63 KB gzipped) and 86.74 KB. patchbay 0.11.0, with its slate `quiet` tone and empty-canvas slot, makes them 582.99 KB (186.70 KB gzipped) and 87.29 KB. patchbay 0.12.0, with its size tokens and the palette's keywords, makes them 583.53 KB (186.83 KB gzipped) and 88.52 KB. patchbay 0.13.0, whose own glyphs (the close, the theme switch's, the chevrons and the canvas tools') draw from its icon set on Lucide, makes them 588.60 KB (188.81 KB gzipped) and 88.59 KB; lucide-react comes in as patchbay's dependency, not ear's. Drawing the palette button's and the `ear.conf` toggle's icons from that set makes them 588.65 KB (188.80 KB gzipped) and 88.65 KB. patchbay 0.14.0, which draws every symbol from that set (the warning mark, the code boxes' severity marks), makes them 589.95 KB (189.21 KB gzipped) and 87.70 KB. The editor's later work (the type schemas' forms, gestures, status, actions and the card pick) brought them to 644.15 KB (205.75 KB gzipped) and 92.03 KB. patchbay 0.15.0, whose stylesheets carry its range controls, tables, logs and node box rows before the editor uses them, makes them 650.23 KB (207.74 KB gzipped) and 118.29 KB.
+(186.63 KB gzipped) and 86.74 KB. patchbay 0.11.0, with its slate `quiet` tone and empty-canvas slot, makes them 582.99 KB (186.70 KB gzipped) and 87.29 KB. patchbay 0.12.0, with its size tokens and the palette's keywords, makes them 583.53 KB (186.83 KB gzipped) and 88.52 KB. patchbay 0.13.0, whose own glyphs (the close, the theme switch's, the chevrons and the canvas tools') draw from its icon set on Lucide, makes them 588.60 KB (188.81 KB gzipped) and 88.59 KB; lucide-react comes in as patchbay's dependency, not ear's. Drawing the palette button's and the `ear.conf` toggle's icons from that set makes them 588.65 KB (188.80 KB gzipped) and 88.65 KB. patchbay 0.14.0, which draws every symbol from that set (the warning mark, the code boxes' severity marks), makes them 589.95 KB (189.21 KB gzipped) and 87.70 KB. The editor's later work (the type schemas' forms, gestures, status, actions and the card pick) brought them to 644.15 KB (205.75 KB gzipped) and 92.03 KB. patchbay 0.15.0, whose stylesheets carry its range controls, tables, logs and node box rows before the editor uses them, makes them 650.23 KB (207.74 KB gzipped) and 118.29 KB. Taking those parts (the type meters, the range controls, switches and steppers, the node box's callout and controls rows, the tables, the disclosures, the joined lifecycle bar, the event log and condition list, the entity links, relative times and section titles) made them 671.82 KB (213.42 KB gzipped) and 114.38 KB.
 
 React Flow (`@xyflow/react`) was chosen over Rete.js (its own editor framework) and LiteGraph
 (drawn on a canvas, which makes per-port meters custom work).

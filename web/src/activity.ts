@@ -19,11 +19,16 @@ export const activityCap = 100;
 /** At most one new toast per node in this long; the notices queue coalesces the same code within it too. */
 export const noticePerNodeMs = 5000;
 
-/** A value in words: a flag yes or no, null unknown, a number or a text as it is. */
-export function valueWords(value: StatusValue | undefined): string {
+/**
+ * A value in words: a flag yes or no, null unknown, a text as it is; a number at its field's `decimals` (a decimal's
+ * places; a whole number as it is) and with its `unit` after it ("48000 Hz", "-3.5 dB"), as its schema says.
+ */
+export function valueWords(value: StatusValue | undefined, field?: Pick<StatusFieldSchema, "decimals" | "unit">): string {
   if (value === null || value === undefined) return "unknown";
   if (typeof value === "boolean") return value ? "yes" : "no";
-  return String(value);
+  if (typeof value !== "number") return String(value);
+  const number = field?.decimals !== undefined && Number.isFinite(value) ? value.toFixed(field.decimals) : String(value);
+  return field?.unit !== undefined && field.unit !== "" ? `${number} ${field.unit}` : number;
 }
 
 /** One row of the panel's status list: every field the node holds, in the schema's order when it is held. */
@@ -41,7 +46,7 @@ export function statusRows(node: GraphNode, schema?: TypeSchema): StatusRow[] {
   for (const field of schema?.status ?? []) {
     if (!(field.name in status)) continue;
     named.add(field.name);
-    rows.push({ name: field.name, text: valueWords(status[field.name]), ...(field.help ? { help: field.help } : {}) });
+    rows.push({ name: field.name, text: valueWords(status[field.name], field), ...(field.help ? { help: field.help } : {}) });
   }
   for (const [name, value] of Object.entries(status))
     if (!named.has(name)) rows.push({ name, text: valueWords(value) });
@@ -75,9 +80,9 @@ export function boxStatus(node: GraphNode, schema?: TypeSchema): BoxStatus {
   for (const field of schema.status) {
     const value = node.status[field.name];
     if (value === null || value === undefined) continue;
-    if (field.display === "box") values.push(valueWords(value));
+    if (field.display === "box") values.push(valueWords(value, field));
     else if (field.display === "callout" && !isInitial(field, value))
-      callouts.push({ name: field.name, text: valueWords(value), kind: field.kind });
+      callouts.push({ name: field.name, text: valueWords(value, field), kind: field.kind });
   }
   return { line: values.join(" · "), callouts };
 }

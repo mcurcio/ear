@@ -16,7 +16,7 @@ import {
 } from "./activity";
 import { reduce, type GraphState } from "./graph";
 import type { GraphNode, ServerMessage, TypeSchema } from "./protocol";
-import { fixtures, messagesOf } from "./testFixtures";
+import { fixtures, messagesOf, typeSchema } from "./testFixtures";
 
 const schema: TypeSchema = {
   name: "sendspin",
@@ -52,6 +52,23 @@ describe("a node's status in the editor", () => {
       { name: "streamRate", text: "0" },
     ]);
     expect(valueWords(true)).toBe("yes");
+  });
+
+  it("writes a number at its field's decimals and with its unit, as its schema says", () => {
+    expect(valueWords(48000, { unit: "Hz" })).toBe("48000 Hz");
+    expect(valueWords(24, { unit: "bits" })).toBe("24 bits");
+    expect(valueWords(-3.456, { decimals: 1, unit: "dB" })).toBe("-3.5 dB");
+    expect(valueWords(2, { decimals: 2 })).toBe("2.00");
+    expect(valueWords(7)).toBe("7");
+    expect(valueWords(null, { unit: "Hz" })).toBe("unknown");
+    expect(valueWords(true, { unit: "Hz" })).toBe("yes");
+    // The real sendspin schema: its stream's rate and bits carry their units in the panel.
+    const sendspin = typeSchema("sendspin");
+    const node = { name: "ss", type: "sendspin", state: "running", status: { streamRate: 48000, streamBits: 24 } } as unknown as GraphNode;
+    expect(statusRows(node, sendspin).map((row) => [row.name, row.text])).toStrictEqual([
+      ["streamRate", "48000 Hz"],
+      ["streamBits", "24 bits"],
+    ]);
   });
 
   it("draws box fields and a callout not at its initial value, only while running, and never a null", () => {
