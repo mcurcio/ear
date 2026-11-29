@@ -286,13 +286,46 @@ TEST_CASE("Gain's refusals, in order", "[nodes][settings]") {
 	CHECK(says("gain", R"({"gainDb":99,"zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Mix's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view inputsText = "inputs: must be a whole number of inputs, 1-8";
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view masterText = "masterDb: must be a number of dB from -90 to 12";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("mix", bad) ==
+		      R"(settings: must be an object with optional "inputs", "channels", "levelDb", "mute" and "masterDb")");
+	}
+	CHECK(says("mix", "{}") == accepted);
+	CHECK(says("mix", R"({"gainDb":1})") == "unknown key gainDb");
+	CHECK(says("mix", with("inputs", "0")) == inputsText);
+	CHECK(says("mix", with("inputs", "9")) == inputsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("mix", with("inputs", bad)) == inputsText);
+	CHECK(says("mix", with("channels", "65")) == channelsText);
+	CHECK(says("mix", with("masterDb", "-90.5")) == masterText);
+	CHECK(says("mix", with("masterDb", "12.01")) == masterText);
+	CHECK(says("mix", with("masterDb", R"("-6")")) == masterText);
+	CHECK(says("mix", with("masterDb", "-90")) == accepted);
+	CHECK(says("mix", with("masterDb", "12")) == accepted);
+	CHECK(says("mix", with("levelDb.1", "12.5")) == "levelDb.1: must be a number of dB from -90 to 12");
+	CHECK(says("mix", with("levelDb.8", "-90")) == accepted);
+	CHECK(says("mix", with("levelDb.9", "0")) == "levelDb.9: no such member (inputs is at most 8)");
+	CHECK(says("mix", with("levelDb", "0")) == "unknown key levelDb");
+	CHECK(says("mix", with("mute.2", "1")) == "mute.2: must be true or false");
+	CHECK(says("mix", with("mute.9", "true")) == "mute.9: no such member (inputs is at most 8)");
+	// A member above the count is kept, inactive: never refused.
+	CHECK(says("mix", R"({"inputs":1,"levelDb.3":-6,"mute.8":true})") == accepted);
+	// Several problems: the first in order is told.
+	CHECK(says("mix", R"({"inputs":0,"channels":0})") == inputsText);
+	CHECK(says("mix", R"({"levelDb.2":99,"masterDb":99})") == "levelDb.2: must be a number of dB from -90 to 12");
+	CHECK(says("mix", R"({"masterDb":99,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
 }
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
-	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain"}) {
+	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }

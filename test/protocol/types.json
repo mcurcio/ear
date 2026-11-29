@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:66f8dd57cc03d4ce\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:d5c09cb6cc2be0c7\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,12 +40,13 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:66f8dd57cc03d4ce",
+        "typeSchemaHash": "fnv1a64:d5c09cb6cc2be0c7",
         "types": [
           "airplay",
           "card",
           "file",
           "gain",
+          "mix",
           "rtp",
           "sendspin",
           "white"
@@ -56,7 +57,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:66f8dd57cc03d4ce",
+        "hash": "fnv1a64:d5c09cb6cc2be0c7",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -293,6 +294,106 @@
                 "name": "clipping"
               }
             ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in1",
+              "in2",
+              "in3",
+              "in4",
+              "in5",
+              "in6",
+              "in7",
+              "in8"
+            ],
+            "meters": [],
+            "name": "mix",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "inputs",
+                "kind": "wholeNumber",
+                "max": 8,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "inputs"
+              },
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "indexed": {
+                  "by": "inputs",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "levelDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 12,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": false,
+                "indexed": {
+                  "by": "inputs",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "mute",
+                "kind": "flag",
+                "live": {
+                  "ms": 10,
+                  "transition": "ramp"
+                },
+                "required": false
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "key": "masterDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 12,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              }
+            ],
+            "status": []
           },
           {
             "actions": [],
@@ -695,7 +796,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:66f8dd57cc03d4ce",
+        "hash": "fnv1a64:d5c09cb6cc2be0c7",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -932,6 +1033,106 @@
                 "name": "clipping"
               }
             ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in1",
+              "in2",
+              "in3",
+              "in4",
+              "in5",
+              "in6",
+              "in7",
+              "in8"
+            ],
+            "meters": [],
+            "name": "mix",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "inputs",
+                "kind": "wholeNumber",
+                "max": 8,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "inputs"
+              },
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "indexed": {
+                  "by": "inputs",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "levelDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 12,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": false,
+                "indexed": {
+                  "by": "inputs",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "mute",
+                "kind": "flag",
+                "live": {
+                  "ms": 10,
+                  "transition": "ramp"
+                },
+                "required": false
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "key": "masterDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 12,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              }
+            ],
+            "status": []
           },
           {
             "actions": [],
@@ -1335,7 +1536,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:66f8dd57cc03d4ce",
+        "hash": "fnv1a64:d5c09cb6cc2be0c7",
         "notModified": true
       }
     },
@@ -1380,12 +1581,13 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:66f8dd57cc03d4ce",
+    "typeSchemaHash": "fnv1a64:d5c09cb6cc2be0c7",
     "types": [
       "airplay",
       "card",
       "file",
       "gain",
+      "mix",
       "rtp",
       "sendspin",
       "white"

@@ -1,6 +1,7 @@
 # Processing nodes: level, dynamics, tone and speaker management
 
-Status: designed against what slices 3d, 5 and 6 built; not built but for `gain` ([node-types.md](../node-types.md#gain)),
+Status: designed against what slices 3d, 5 and 6 built; not built but for `gain` and `mix`
+([node-types.md](../node-types.md#gain), [#mix](../node-types.md#mix)),
 `ear_dsp`'s first blocks ([architecture.md](../architecture.md#packages)) and the type meters' framework and wire
 ([writing-a-node-type.md](../writing-a-node-type.md#meters)). The owner answered its
 questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
@@ -64,7 +65,7 @@ A **restart** (a 5 ms fade out, a gap while it reconfigures and a 5 ms fade in:
 | Tier | Type | Ports | What it is for |
 |---|---|---|---|
 | 1 Level | `gain` | `in.1..N` → `out.1..N` | Volume, mute, per-channel trim, polarity. Built ([node-types.md](../node-types.md#gain)) |
-| 1 Level | `mix` | `in1.1..C` … `in8.1..C` → `out.1..C` | A console: up to 8 C-channel inputs, each with its own level and mute, plus a master level |
+| 1 Level | `mix` | `in1.1..C` … `in8.1..C` → `out.1..C` | A console: up to 8 C-channel inputs, each with its own level and mute, plus a master level. Built ([node-types.md](../node-types.md#mix)) |
 | 1 Level | `select` | `in1.*` … `in8.*` → `out.*` | A source selector that crossfades: radio, AirPlay or Sendspin into one zone |
 | 2 Dynamics | `limiter` | `in.*` → `out.*` | A brickwall ceiling with lookahead: protects speakers and keeps a summed bus out of clipping |
 | 2 Dynamics | `compressor` | `in.*` (+ `key.*`) → `out.*` | Evens out level. With its `key` input it ducks: music drops under an announcement |
@@ -118,29 +119,10 @@ No type here has a `check` across rows, so none can refuse a retune, and no gest
 Built, with its latency path from `in` to `out` and its clip latch kept by the instance
 ([node-types.md](../node-types.md#gain)). Nothing is to be added.
 
-### 4.2 `mix`
+### 4.2 `mix` (built)
 
-| Row | Kind | Default | Change |
-|---|---|---|---|
-| `inputs` | whole number, 1 to 8 | 2 | reshape in place |
-| `channels` | whole number, 1 to 64 | 2 | reshape in place |
-| `levelDb.N` | decimal family by `inputs`, -90 to +12 dB, `minIsSilence`, db taper | 0 | live, ramp 20 |
-| `mute.N` | boolean family by `inputs` | `false` | live, ramp 10 |
-| `masterDb` | decimal, -90 to +12 dB, `minIsSilence`, db taper | 0 | live, ramp 20 |
-
-The banks are `in1` to `in8` and `out`. Bank `inK` has `channels` members when K is at most `inputs`, and none
-otherwise (D3). `out.c` is the sum over the active inputs of `inK.c × level(K) × (1 − mute.K)`, times the master. A
-level or the master at -90 is exact zeros. An input a reshape adds needs no ramp in: its bank is new and has no
-links, so it reads zeros until a route reaches it, and its level is the member's value from its first sample (the
-built rule for a member a reshape makes active).
-
-The code declares a path of no delay from each active input bank to `out`, `in1` to `out` … `inK` to `out`. Since a
-change version that declares any path replaces the whole plan, the change version of `inputs` declares every active
-input's path again; one of `channels` alone declares none. At its maximum, 8 inputs of 64 channels, the block has 576
-ports; step P3 runs it there once.
-
-*Why `mix` when fan-in sums:* fan-in sums at unity, with no level, no mute and nothing for the editor to draw as a
-fader per source. `mix` is the console strip. Fan-in stays the answer for a fixed unity sum.
+Built, with its banks `in1` to `in8`, its paths from each active input and its reshapes in place
+([node-types.md](../node-types.md#mix)). Nothing is to be added.
 
 ### 4.3 `select`
 
@@ -151,7 +133,7 @@ fader per source. `mix` is the console strip. Fan-in stays the answer for a fixe
 | `input` | choice: `none`, `in1` … `in8` | `in1` | live, step |
 | `fadeMs` | whole number, 0 to 2000 | 50 | live, step: the next crossfade takes it; one in flight finishes at its own. 0 is a cut at the step's first frame: the code sets the weights and computes no fade rate, so nothing divides by it |
 
-The banks are as `mix`'s, and the paths too. `input` is a choice of the bank names (D14), so `ear.conf` reads
+The banks are as `mix`'s ([node-types.md](../node-types.md#mix)), and the paths too. `input` is a choice of the bank names (D14), so `ear.conf` reads
 `input in2;`, a client draws a select, and `none` is silence. An input above `inputs` plays as `none` rather than
 refusing the edit, as a family member above its count is kept inactive, so lowering `inputs` past the selected one
 never refuses a file; the status field `playing` (a `writer::rt` choice of the same names) says what sounds: the
@@ -463,7 +445,6 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 
 | What | Proved by |
 |---|---|
-| `mix`: per-input level, master, an input of no members | Two DC inputs come out as the weighted sum. `inputs 3` has banks `in4` to `in8` with no members, and paths from `in1` to `in3` alone. 8 inputs of 64 channels run with every output written |
 | `select`: crossfade | Two DC inputs at 1 and -1: the sum of squares of the weights stays 1 within 1e-6 across the fade, and a third step mid-fade fades from where it was. `fadeMs 0` cuts at the step's first frame with every output finite. An `input` above `inputs` plays silence and `playing` says `none`; `playing` names the input faded to from the step's block |
 | Type meters: the editor | `levels.test.ts`: a snapshot without a node's reading reads "no reading", its listener told only when its row changed; the bar's fraction over 0 to `max`, its 1.5 s hold, the lamp's on and off, and a kind not known drawn as text, from `rows.json`'s `rows`; `layout.test.ts`: the box's height is `nodeBoxSize`'s plus one row per meter, with a case of more inputs than outputs (three inputs, one output, two meters) whose meter rows start below the last port row |
 | `limiter`: ceiling | White noise at +12 dB never goes above the ceiling on any sample, and the declared latency equals the lookahead's frames. It holds on every sample while `ceilingDb` ramps down, while `link` steps both ways, and through changes of `lookaheadMs` 5 → 20, 20 → 0 and 0 → 5, each with a second change committed mid-fade. Its `reduction` reads the largest applied reduction of the block within 0.1 dB, and 0 for a signal under the ceiling |
@@ -474,7 +455,7 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 | `crossover`: flat sum | `low` plus `high` for white noise has a flat magnitude within 0.01 dB at every slope (`high` inverted at `lr2`), and each output is down 6 dB at the crossover frequency. A change of slope crossfades in 50 ms: no sample steps further than the steady responses allow, each output's level away from the crossover frequency (below fc/2 and above 2·fc) stays within 0.1 dB of the steady, and the dip near fc lasts no longer than the 50 ms fade; a step mid-fade turns it around |
 | `delay`: exact frames, a start from rest | An impulse comes out at exactly `round(ms × rate / 1000)` frames on each channel, and the declared latency is `{min, max}`. `ms.1 500` with noise in, then a stop, silence in and a start: nothing but zeros comes out, no sample left from before the stop |
 | `delay` and `limiter`: changed in place | A sine through a change of `ms.1` (and of `lookaheadMs`) stays continuous: no sample steps further than the 20 ms crossfade allows, also when a second change commits while the first fade runs, the node goes `reconfiguring` and back to `running`, never `stopping`, and the declared latency moves at the commit point |
-| Reshapes in place | `mix` from 2 inputs to 3 and back, `eq`, `compressor` and `delay` from 2 channels to 4 and back, and `compressor`'s `key`: the inputs and channels that stay play on sample for sample (their filter, envelope and line state carried, D12), never `stopping` |
+| Reshapes in place | `eq`, `compressor` and `delay` from 2 channels to 4 and back, and `compressor`'s `key`: the inputs and channels that stay play on sample for sample (their filter, envelope and line state carried, D12), never `stopping` |
 | `tone` | Its sine at `freqHz` and `levelDb`, a glide with no phase jump, and the page's worked example equal to its files (D17) |
 | End to end | A system test (step P16) runs a chain from `ear.conf` through the real ear and checks the WAV, and a `levels.subscribe` client sees the limiter's `reduction` above 0 while the noise is over the ceiling |
 
@@ -503,9 +484,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
    [writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)).
 3. **P2a, the type meters: framework and wire**: built ([writing-a-node-type.md](../writing-a-node-type.md#meters),
    [control-port.md](../control-port.md#levels)).
-4. **P3, `mix`** (P2). 4.2: banks `in1`..`in8` and `out`, the paths of the active inputs redeclared by the change
-   version of `inputs`, live levels and mutes, reshapes of `inputs` and `channels` in place; the tests in section 6,
-   one at 8 inputs of 64 channels.
+4. **P3, `mix`**: built ([node-types.md](../node-types.md#mix)).
 5. **P4, `select`** (P2). 4.3: `input` a live stepped choice, the weights in the instance, the equal-power fade from
    the current mix, `fadeMs 0` a cut, `playing` a `writer::rt` choice naming the input faded to; the crossfade test
    with a step mid-fade and a reshape mid-fade.
@@ -573,7 +552,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 |---|---|---|
 | D1 | No `sum`, `split`, `matrix` or `meter` type | Routes and port meters already do these jobs (section 2) |
 | D2 | Mute is a row of `gain` and `mix`, not a type. "Boost" is `gain`'s and `mix`'s range and `eq`'s shelf | One type per job. Each would be a `gain` with one row |
-| D3 | `mix` and `select` declare a fixed `in1` to `in8`, and the unused ones have no members | A spec's banks are fixed at compile time. Banks with no members are already legal. One bank per input keeps routes readable (`zone:in2.1`) |
+| D3 | `mix` and `select` declare a fixed `in1` to `in8`, and the unused ones have no members. Built for `mix` ([node-types.md](../node-types.md#mix)) | A spec's banks are fixed at compile time. Banks with no members are already legal. One bank per input keeps routes readable (`zone:in2.1`) |
 | D4 | Shared DSP lives in a new `ear_dsp` package below the node types. Built ([architecture.md](../architecture.md#packages)) | No type links another. `ear_mdns` already sets the precedent |
 | D5 | Dynamics are linked across channels by default | A stereo image must not shift when one side peaks |
 | D6 | A limiter's lookahead and a delay's delay are declared latency on `in` to `out` | Both really hold audio, and sinks and sources downstream stamp and buffer by declared latency ([engine.md](../engine.md#latency-per-bank-pair)) |

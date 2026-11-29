@@ -1,8 +1,8 @@
 // Every type's live rows through the harness (docs/writing-a-node-type.md#what-every-type-must-also-pass;
 // docs/writing-a-node-type.md#live-rows): each moved to its minimum and its maximum is a retune that leaves the ports
 // and the node as they were; each ramped row ramps from its default to its maximum with every output sample written;
-// each row whose minimum is silence (minIsSilence) gives exact zeros there, whatever the other live rows hold. The
-// types come from the generated list; this file names none, and a sweep that finds no type with a live row fails.
+// each row whose minimum is silence (minIsSilence) gives exact zeros there (a family with every member there),
+// whatever the other live rows hold. The types come from the generated list; this file names none, and a sweep that finds no type with a live row fails.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -177,8 +177,14 @@ TEST_CASE("Every type's live row whose minimum is silence gives exact zeros ther
 		for (const ear::SettingRow* row : schema.settings) {
 			const auto* decimal = std::get_if<ear::DecimalRule>(&row->rule);
 			if (!ear::setting::isLive(*row) || decimal == nullptr || !decimal->hints.minIsSilence) continue;
-			for (const std::string& key : keysOf(*row, schema, valid)) {
-				INFO(key);
+			// A family's member silences its own share (a mix input's level), so a family is silent with every member
+			// at its minimum; a plain row is silent alone.
+			std::vector<std::string> keys;
+			if (row->maxMembers == 0) keys.push_back(std::string(row->key));
+			for (std::uint32_t member = 1; member <= row->maxMembers; ++member)
+				keys.push_back(std::string(row->key) + "." + std::to_string(member));
+			{
+				INFO(keys.front());
 				// The other live rows at their minimum, then at their maximum, then as the valid settings give them.
 				for (const std::optional<bool> others :
 				     {std::optional<bool>(false), std::optional<bool>(true), std::optional<bool>()}) {
@@ -190,7 +196,7 @@ TEST_CASE("Every type's live row whose minimum is silence gives exact zeros ther
 							loud[other] = *others ? high : low;
 						}
 					ear::NodeSettings quiet = loud;
-					quiet[key] = decimal->low;
+					for (const std::string& key : keys) quiet[key] = decimal->low;
 					INFO(quiet.dump());
 					// Parsed there from the start (the slots seeded: no ramp at the first drive), and moved there live
 					// from the loud settings, its ramp over.

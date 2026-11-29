@@ -1,6 +1,6 @@
 # Node types
 
-ear has seven built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has eight built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -13,6 +13,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 |---|---|---|---|
 | `white` | none | `noise.mono` | none |
 | `gain` | `in.1`..`in.N` | `out.1`..`out.N` | none |
+| `mix` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
@@ -82,6 +83,52 @@ node gain amp2 { channels 4; gainDb -6; trimDb.3 -1.5; invert.2 true; }
   `sendspin` node's `to`) stamps its chunks with what lies upstream of `in`, and a source upstream (an `airplay` node's)
   is told the playback latency of the card behind `out`. Its change version declares none, so the path stays across a
   reshape (`in` and `out` are the same banks at any count). It holds no audio: a sample leaves on the frame it came in.
+- It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
+
+## `mix`
+
+A console: up to 8 inputs of `channels` channels each, summed channel by channel into `out`, each input at its own
+level and mute, times a master level; every adjustment live but the two counts.
+
+```conf
+node airplay radio;
+node mix desk { inputs 3; levelDb.1 -6; mute.3 true; masterDb -3; }
+route radio:out.1 desk:in1.1;
+route radio:out.2 desk:in1.2;
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `inputs` | whole number | 1 to 8 | 2 | in place, changes the ports | `inputs: must be a whole number of inputs, 1-8` |
+| `channels` | whole number | 1 to 64 | 2 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+| `levelDb.1`..`levelDb.8` | decimal, a family by `inputs` | -90 to 12 dB; -90 is silence | 0 | live, ramped over 20 ms | `levelDb.<n>: must be a number of dB from -90 to 12` |
+| `mute.1`..`mute.8` | boolean, a family by `inputs` | the input's mute | `false` | live, ramped over 10 ms | `mute.<n>: must be true or false` |
+| `masterDb` | decimal | -90 to 12 dB; -90 is silence | 0 | live, ramped over 20 ms | `masterDb: must be a number of dB from -90 to 12` |
+
+- **The banks.** A spec's banks are fixed, so all of `in1` to `in8` are declared and bank `inK` has `channels`
+  members when K is at most `inputs`, none otherwise; one bank per input keeps a route readable (`desk:in2.1`).
+- **The sum.** `out.c` is the sum over the active inputs K of `inK.c × 10^(levelDb.K/20) × (1 − mute.K)`, times
+  `10^(masterDb/20)`, each live value as its ramp has it on that frame
+  ([writing-a-node-type.md](writing-a-node-type.md#live-rows)): a mute fades its input out over 10 ms, a level or the
+  master moves over 20 ms, never a click. A level or the master at -90 is exact zeros (its row's `minIsSilence`): an
+  input at -90 adds nothing, and the master at -90 silences every output whatever the levels. It never limits: a sum
+  above full scale is passed on.
+- **Live.** A change of a level, a mute or the master is a [retune](architecture.md#retunes), as `gain`'s are: no hook,
+  no restart, no `node` record. A level or mute is taken for every input up to 8, whatever `inputs` is; one above the
+  count is kept, inactive, and plays its value from the first sample of the input a later reshape makes active.
+- **Counts in place.** A change of `inputs` or `channels` is a [reshape in place](architecture.md#reshapes): the inputs
+  and channels kept play on with no gap and the node never stops. An input a reshape adds is a new bank with no links,
+  so it reads zeros until a route reaches it. The code holds nothing between blocks (every factor is a live slot's), so
+  the code a reshape swaps in has nothing to carry.
+- **Latency.** Its configuration declares a path with no delay from each active input bank to `out`, `in1` to `out`
+  … `inK` to `out` ([writing-a-node-type.md](writing-a-node-type.md#latency)), so it is no latency barrier: a sink
+  downstream hears the paths through every input side by side, and a source upstream of any input is told the playback
+  latency behind `out`. A bank with no members has no path. A change version that declares any path replaces the plan,
+  so a change of `inputs` declares every active input's path again; one of `channels` alone declares none, and the
+  paths stay. It holds no audio: a sample leaves on the frame it came in.
+- **Why a type when fan-in sums.** Several routes into one input port already sum at unity; `mix` is for a level, a
+  mute and a fader per source. Fan-in stays the answer for a fixed unity sum. At its most, 8 inputs of 64 channels,
+  the block has 576 ports.
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 
 ## `file`

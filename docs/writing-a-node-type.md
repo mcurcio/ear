@@ -152,7 +152,7 @@ A decimal row reads as `double`. Its range is two finite bounds, low not above h
 |---|---|---|
 | `decimals` | 2 | the places a control shows |
 | `taper` | `linear` | how a control maps its travel to the value: `linear`; `log`, on the value's logarithm (a frequency), which needs a low above 0; `db`, a level, which needs a range from -60 dB or lower to 0 dB or higher |
-| `minIsSilence` | `false` | the row's low end means silence: a control shows -inf there |
+| `minIsSilence` | `false` | the row's low end means silence: a control shows -inf there, and the code plays exact zeros there; on a family, each member silences its own share (`mix`'s `levelDb.N`, its input), so the family is silent with every member at its low end |
 
 A bound that is not finite, low above high, a log taper with a low of 0 or less, a dB taper that
 does not reach from -60 to 0, and a default outside the range each do not compile. The walk takes
@@ -1942,9 +1942,9 @@ harness's own record, its cycles, cut cycles and stalls.
   ports, the node's phase and its code as they were (no health told, no swap), every output sample
   written; each ramped row ramps from its default to its maximum with every output sample written,
   in blocks that end inside the ramp; and each decimal row whose minimum is silence (`minIsSilence`)
-  gives exact zeros on every output at its minimum, whatever the other live rows hold (every one at
-  its minimum, at its maximum, or as the valid settings give it), parsed there and moved there
-  live. A sweep that finds no live row in any type fails, so the guard never checks nothing.
+  gives exact zeros on every output at its minimum (a family with every member there), whatever
+  the other live rows hold (every one at its minimum, at its maximum, or as the valid settings
+  give it), parsed there and moved there live. A sweep that finds no live row in any type fails, so the guard never checks nothing.
 - **Refusals.** Add a test case to `test/nodes/settings_refusals_test.cpp` giving each refusal's
   exact text and which of several problems is told first.
 - **The schema.** The same valid settings hold the type's schema to the type

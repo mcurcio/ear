@@ -25,6 +25,7 @@ inline const std::vector<NodeSettings>& validSettings(std::string_view type) {
 		{"white", {NodeSettings::object()}},
 		// A family's key is given by a member (docs/writing-a-node-type.md#indexed-families).
 		{"gain", {{{"channels", 2}, {"gainDb", -6.0}, {"mute", false}, {"trimDb.1", 0.5}, {"invert.2", true}}}},
+		{"mix", {{{"inputs", 3}, {"channels", 2}, {"levelDb.1", -6.0}, {"mute.2", true}, {"masterDb", -3.0}}}},
 		{"airplay", {{{"name", "Kitchen"}, {"airplay2", true}}}},
 		{"file", {{{"path", "a.wav"}}}},
 		{"card", {{{"card", "Pro24"}, {"playback", 2}, {"capture", 2}}}},
