@@ -48,7 +48,7 @@ Tiers are ordered by how much a router needs them. Each row's mark is chosen by 
 |---|---|---|
 | A level, a frequency, a Q, a threshold, a ratio | `.live(setting::ramp(20))` (decimal) | `levelDb.N`, `masterDb`, `freqHz`, `freqHz.N`, `gainDb.N`, `q.N`, `ceilingDb`, `thresholdDb`, `ratio`, `makeupDb`, `rangeDb`, `levelDb` |
 | A toggle that would click | `.live(setting::ramp(10))` (boolean, a weight from 0 to 1) | `mute.N` |
-| A time constant, a knee, a hysteresis, a link | `.live(setting::step)`: the envelope already smooths the switch | `attackMs`, `holdMs`, `releaseMs`, `kneeDb`, `hysteresisDb`, `link`, `fadeMs` |
+| A time constant, a knee, a hysteresis, a link | `.live(setting::step)`: the dynamics types smooth their gain after the gain computer (D20), so a step of what feeds the computer is smoothed like any change of level; the limiter crossfades its `link` (4.4) | `attackMs`, `holdMs`, `releaseMs`, `kneeDb`, `hysteresisDb`, `link`, `fadeMs` |
 | A choice the code crossfades | `.live(setting::step)` (choice or whole number); the code crossfades on `changed()` | `select`'s `input`, `eq`'s `bands` and `type.N`, `crossover`'s `slope` |
 | A row that changes the declared latency | `.inPlace()`, a change version that swaps in a new code and declares the new latency (rule 3 of the change marks; D11) | `delay`'s `ms.N`, `limiter`'s `lookaheadMs` |
 | A row that changes the ports | `.shapesPorts().inPlace()`, a reshape in place: none of these types has a companion, so it is never a restart ([architecture.md](../architecture.md#reshapes)) | `channels`, `inputs`, `key` |
@@ -92,7 +92,17 @@ banks take that many members. Ranges are inclusive. A ramp's milliseconds are wi
 live members, each family counted at its count row's maximum, are under the built limit of 256 (the most is
 `eq`'s 33; the built `gain` has 130). Every type declares a path from each input bank to each output bank, of no delay unless the row says
 otherwise (D13), so latency downstream reaches every source upstream. Every type keeps its signal state in the
-instance, not the code (D12), so a code a change or a reshape swaps in carries on sample for sample.
+instance, not the code (D12), so a code a change or a reshape swaps in carries on sample for sample, and a start after
+a stop begins from rest (section 5). `gain`'s `clipping` latch is not signal state, but it moves to the instance too
+(4.1), so a reshape keeps it.
+
+**A fade in flight finishes first (D21).** A crossfade a code runs from a state the instance keeps (a delay's taps, an
+`eq` band's type) is never cut short: a newer target that arrives while one runs, by a step or by a code a commit
+swaps in, waits in the instance until the fade ends and then fades from there, the latest target winning. So at most
+two taps or two cores sound at once, and a step in the middle of a fade never jumps from a half-faded mix. A fade
+whose weights are themselves the state (`select`'s inputs, `eq`'s band weights, `crossover`'s slopes) instead turns
+around from where it is. Either way the fade's progress is the instance's, never `Stepped`'s `before` and
+`framesSince`, which restart on a second edge ([writing-a-node-type.md](../writing-a-node-type.md#live-rows)).
 
 A dB row's taper is `db` when its range reaches from -60 or lower to 0 or higher (`mix`'s levels, every threshold,
 `rangeDb`, `tone`'s `levelDb`), else `linear` (`ceilingDb`, `makeupDb`, `eq`'s `gainDb.N`); a frequency's and a Q's is
@@ -112,7 +122,12 @@ What it lacks is one line: its `configure` declares no path from `in` to `out`, 
 A sink downstream of it (a `sendspin` node's `to`) stamps its chunks with no upstream latency, and a source upstream of
 it (an `airplay` node's) is told no playback latency from the card behind it. It must declare `in` to `out` with no
 delay (D13, step P1). Its reshape's change version needs no declaration of its own: one that declares none keeps the
-configuration's, and `in` and `out` are the same banks at any channel count. Nothing else is to be added.
+configuration's, and `in` and `out` are the same banks at any channel count.
+
+Its `clipping` latch is `GainCode`'s `latched` member today, and the change version makes a new `GainCode{}`, so a
+reshape of `channels` clears `clipping` though nothing reset it. P1 moves the latch to the instance, read and written
+by the code that plays (only one code runs at a time), so only `reset-clip` clears it; a stop and a start keep it, as
+they keep the configuration. Nothing else is to be added.
 
 ### 4.2 `mix`
 
@@ -145,12 +160,13 @@ fader per source. `mix` is the console strip. Fan-in stays the answer for a fixe
 | `inputs` | whole number, 2 to 8 | 2 | reshape in place |
 | `channels` | whole number, 1 to 64 | 2 | reshape in place |
 | `input` | choice: `none`, `in1` … `in8` | `in1` | live, step |
-| `fadeMs` | whole number, 0 to 2000 | 50 | live, step: the next crossfade takes it; one in flight finishes at its own |
+| `fadeMs` | whole number, 0 to 2000 | 50 | live, step: the next crossfade takes it; one in flight finishes at its own. 0 is a cut at the step's first frame: the code sets the weights and computes no fade rate, so nothing divides by it |
 
 The banks are as `mix`'s, and the paths too. `input` is a choice of the bank names (D14), so `ear.conf` reads
 `input in2;`, a client draws a select, and `none` is silence. An input above `inputs` plays as `none` rather than
 refusing the edit, as a family member above its count is kept inactive, so lowering `inputs` past the selected one
-never refuses a file; the status field `playing` (a `writer::rt` choice of the same names) says what sounds.
+never refuses a file; the status field `playing` (a `writer::rt` choice of the same names) says what sounds: the
+input the latest step fades to, from the step's block on, so it changes once per step and never while a fade runs.
 
 On a step of `input` the code fades over `fadeMs` from the current mix to the new input: each input's weight `g_k`
 falls on a quarter cosine and the new one's rises to keep `Σ g_k² = 1`, an equal-power crossfade from whatever was
@@ -166,15 +182,30 @@ the middle.
 | `ceilingDb` | decimal, -30 to 0 dBFS | -1 | live, ramp 20 |
 | `releaseMs` | decimal, 1 to 2000 | 100 | live, step |
 | `lookaheadMs` | decimal, 0 to 20 | 5 | in place: it changes the declared latency (D11) |
-| `link` | boolean | `true` | live, step: the gain envelope already smooths the switch |
+| `link` | boolean | `true` | live, step: the applied gain crossfades from the old envelope to the new over 20 ms |
 
 It detects sample peaks (Q3). With `link`, it detects across every channel and applies one gain to all of them, so a
 stereo image never shifts (D5). Gain falls to its target within the lookahead (a sliding minimum of the needed gain
 over the lookahead, then a ramp down that reaches it by the time the peak plays), so no output sample goes above the
-ceiling; with no lookahead the gain falls in the sample itself. It recovers with a one-pole release. The lookahead is
-declared as the latency on `in` to `out` (D6). The delay line is sized for 20 ms when the node is configured and kept
-by the instance, so a change of lookahead only moves the read tap, with `delay`'s crossfade, and declares the new
-latency at the commit point (D11). It shows no gain reduction in v1 (D16, owner question 1).
+ceiling; with no lookahead the gain falls in the sample itself. It recovers with a one-pole release. The needed gain
+of a sample is worked out when it enters the line, L frames before it plays, so while `ceilingDb` ramps it uses the
+lower of the ceiling's current value and its target (`Smoothed::target()`): the ceiling at the time it plays is never
+lower. The lookahead is declared as the latency on `in` to `out` (D6). The delay line is sized for 20 ms when the
+node is configured and kept by the instance, so a change of lookahead only moves the read tap, with `delay`'s
+crossfade, and declares the new latency at the commit point (D11). It shows no gain reduction in v1 (D16, owner
+question 1).
+
+*The ceiling across a change of lookahead.* While the tap crossfade runs, the output mixes `x[t−L1]` and `x[t−L2]`,
+and an envelope timed to one tap lets a peak through the other: one reaching the shorter tap first plays before the
+ramp completes, and a change to 0 ms has no lookahead at all. So the instance runs one envelope per sounding tap,
+each a sliding minimum and ramp timed to its own tap, and the applied gain is the lower of the two until the fade
+ends. The new tap's envelope is primed on the new code's first block from the line, which already holds every
+sample that tap will play next (a scan of at most the 20 ms line, bounded). The tap crossfade is linear, its two
+weights summing to 1, so `|g·(a·x1 + b·x2)| ≤ a·c + b·c = c` when `g` meets the ceiling for each tap's sample. A
+second change within the fade waits for it (a fade in flight finishes first, section 4), so there are never more than
+two taps or two envelopes. `link` keeps the linked and each channel's envelope running at all times, and a step of
+it crossfades the applied gain linearly from one to the other over 20 ms: each meets the ceiling, so their linear
+mix does.
 
 ### 4.5 `compressor`
 
@@ -189,10 +220,20 @@ latency at the commit point (D11). It shows no gain reduction in v1 (D16, owner 
 | `link` | boolean | `true` | live, step |
 | `key` | boolean | `false` | reshape in place: adds the `key` bank, `channels` members (D8) |
 
-It is a feed-forward compressor: the detector is a peak follower with separate attack and release, the gain computer
-has a soft knee, and the work is done in dB. With `key`, the detector reads the `key` bank instead of `in`. A change of
-`key` gives a new code, which crossfades its detector's input from the old bank to the new over 20 ms from its first
-block, the detector's envelope being the instance's (D12), so the gain never jumps. That is a duck:
+It is a feed-forward compressor in dB with its smoothing in the gain domain, after the gain computer (D20; Giannoulis,
+Massberg and Reiss's decoupled peak smoothing of the gain reduction): the level is the sample's `20·log10|x|` (with
+`link`, of the largest across the channels), the gain computer maps it through the threshold, ratio and soft knee to a
+gain reduction, and a peak follower with separate attack and release smooths that reduction before makeup. So a step
+of `kneeDb` or `link`, or a threshold or ratio that moves, moves the computed reduction, and the follower takes it at
+the attack and release like any change of level: no step reaches the output. The threshold's and ratio's ramps are
+kept anyway, as cheap. The follower's state is the instance's (D12).
+
+With `key`, the level is read from the `key` bank instead of `in`. A change of `key` gives a new code, which reads
+the level from the new bank from its first block; there is no crossfade of the detector's input, since turning `key`
+off removes the `key` bank at the swap and the new code has no key ports to fade from. The gain follower carries the
+switch: the reduction moves no faster than the attack and release allow. Turning `key` on, the new bank reads zeros
+until its routes link, so the level falls to silence first and the gain releases toward no reduction at `releaseMs`,
+until the key's signal arrives and the attack takes it down again. That is a duck:
 
 ```conf
 node compressor duck { key true; thresholdDb -40; ratio 10; attackMs 5; releaseMs 400; }
@@ -217,8 +258,12 @@ latency downstream; the change version of `key` declares both again, or `in` alo
 | `attackMs`, `holdMs`, `releaseMs` | decimal, 0.1 to 50, 0 to 2000 and 1 to 5000 | 1, 50, 200 | live, step |
 | `link`, `key` | as `compressor`'s | `true`, `false` | as `compressor`'s |
 
-It uses the same detector as `compressor`. Its gain moves between 0 dB and `rangeDb` with the attack and release, and
-the hold keeps it open for a while after the level falls. It shows no open flag in v1, for the reason D16 gives.
+It reads its level as `compressor` does (`link`, `key`), but through a fixed peak hold: the largest `|x|` over the last
+20 ms (`SlidingMin` run on `−|x|`), so a sine of 50 Hz or above never falls between its peaks and chatters. That level
+opens it above `thresholdDb` and closes it below `thresholdDb - hysteresisDb`, and the hold keeps it open for
+`holdMs` after the level falls. `attackMs` and `releaseMs` are the gain's, not the detector's: the gain moves between
+0 dB and `rangeDb` in the gain domain with them (D20), so a step of `hysteresisDb` or `link` that opens or closes the
+gate moves the gain at the attack or release, never at once. It shows no open flag in v1, for the reason D16 gives.
 
 ### 4.7 `eq`
 
@@ -232,25 +277,65 @@ the hold keeps it open for a while after the level falls. It shows no open flag 
 
 Each band is a state-variable filter in its topology-preserving (TPT) form, one per channel, with the RBJ Audio EQ
 Cookbook's responses (D10); the bands are the same on every channel, so a speaker of its own is an `eq` of its own (or
-`channels 1`). The instance holds all 8 bands' state, so `bands` only enables them. While a frequency, gain or Q
-ramps, the code recomputes the band's coefficients per piece of at most 32 frames from the ramped values, by the
-built `forSegments`, and pays nothing once every view is steady. A step of `type.N` runs a second core for 20 ms,
-seeded with the old core's two state variables (every TPT response is a mix of the same core's outputs, so the seed
-is a warm start, not a burst) and crossfades from old to new by the step's `before`, `value` and `framesSince`, which
-the channels keep across a swap. A step of `bands` crossfades the band in or out the same way. A frequency at or above
-half the graph rate is clamped just below it and the `writer::rt` flag `clamped` says so, rather than failing the
-node: a settings change must never stop the audio for a value the code can bound.
+`channels 1`). The instance holds all 8 bands' state, so `bands` only enables them. `bandPass` is the cookbook's
+constant 0 dB peak gain form, `H(s) = (s/Q) / (s² + s/Q + 1)`.
+
+*The families above `bands`.* `bands` is live, so the families' count row is live, and the built framework then holds
+no member: `SettingsTable::familyCounts` leaves the count at 0 for a family whose count row is live, and
+`ErasedSpecCode::bind` marks members idle only where that count is above 0 (`type_spec.hpp`). So every member of the
+four families ramps and steps whatever `bands` holds, and a band enabled later plays the value its row has reached.
+`writing-a-node-type.md#live-rows` says only "above the count its code was made with", which reads ambiguously for a
+live count row; P7 says it there.
+
+*Retunes.* While a frequency, gain or Q ramps, the code recomputes the band's coefficients per piece of at most 32
+frames from the ramped values, by the built `forSegments`, and pays nothing once every view is steady. It passes
+`forSegments` only the views of bands whose weight is above 0, so a band that is off and ramping cuts no pieces.
+
+*Bands in and out.* Each band has a weight in the instance, from 0 (its output is its input) to 1, which moves toward
+1 while the band's index is below `io.count` and toward 0 otherwise, at a full travel per 20 ms: a step of `bands`
+in the middle of a fade turns the weight around from where it is, and `bands 3 → 5 → 2` never jumps. A band not
+processed keeps whatever state it held when it was last on, possibly minutes old, so a band whose weight leaves 0 is
+reset to rest first; its start-up transient is faded in from nothing.
+
+*Type changes.* A step of `type.N` runs a second core for 20 ms, seeded with the old core's two state variables
+(every TPT response is a mix of a core's outputs, so the seed is a warm start, not a burst), and crossfades from old
+to new. The fade's weight, both cores and the type waiting are the instance's: a step while one runs waits for it to
+end, the latest winning (a fade in flight finishes first, section 4), so `peak → lowShelf → highPass` within 20 ms
+fades peak to lowShelf, then lowShelf to highPass, and never cuts from a half-faded mix.
+
+*Clamping.* A frequency at or above half the graph rate is clamped just below it and the `writer::rt` flag `clamped`
+says so, rather than failing the node: a settings change must never stop the audio for a value the code can bound.
+`clamped` is worked out from each active band's row target (`Smoothed::target()`), not its ramped frames, so it changes
+only when a value set crosses the bound, never during a ramp. A gesture dragged back and forth across half the graph
+rate does change it at each crossing; that is a fact changing, set by a hand, and not latched: a latch would say
+`clamped` of a band no longer clamped.
 
 ### 4.8 `crossover`
 
 | Row | Kind | Default | Change |
 |---|---|---|---|
 | `freqHz` | decimal, 20 to 20000 Hz, log taper | 80 | live, ramp 20: both outputs' filters move together, so `low` plus `high` stays flat while it ramps |
-| `slope` | choice: `lr2`, `lr4`, `lr8` (12, 24 and 48 dB per octave) | `lr4` | live, step: the new slope's filters start from rest and the code crossfades both outputs over 50 ms (D15) |
+| `slope` | choice: `lr2`, `lr4`, `lr8` (12, 24 and 48 dB per octave) | `lr4` | live, step: all three slopes' cascades always run, and the code crossfades both outputs to the new slope over 50 ms (D15) |
 
 The banks are `in`, `low` and `high`, each with `channels` members, and it declares `in` to `low` and `in` to `high`.
-Linkwitz-Riley: `low` plus `high` sums to an allpass, flat in magnitude. A frequency at or above half the graph rate
-is clamped and flagged as `eq`'s is. A sub and its satellites:
+Linkwitz-Riley: `low` plus `high` sums to an allpass, flat in magnitude, at every slope. That needs `high` inverted at
+`lr2` (D22): LR2 is a first-order Butterworth squared, whose in-phase sum `(1 + s²)/(1 + s)²` has a notch at the
+crossover frequency; only `low − high`, `(1 − s)/(1 + s)`, is allpass. So at `lr2` the `high` output is the high-pass
+negated, and `node-types.md` says so; `lr4` and `lr8` are in phase. A frequency at or above half the graph rate is
+clamped and flagged as `eq`'s is.
+
+*A change of slope.* The instance runs all three slopes' cascades on every channel at all times (at most 4 second-order
+sections per output for `lr8`, 2 for `lr4`, 2 first-order for `lr2`), so the slope faded to has been running and
+carries no start-up transient. Each slope has a weight in the instance, the target's moving to 1 and the others to 0
+over 50 ms, and a step mid-fade turns them around from where they are. The fade still mixes filters of different
+phase near the crossover frequency (LR2 against LR4 is 90° apart at it, LR4 against LR8 180°), so mid-fade each
+output dips there, to a null between `lr4` and `lr8`, for a few milliseconds in a narrow band around it. That dip is
+accepted: a change of slope is rare, and a restart would be a gap of the whole signal. Section 6 bounds it.
+
+A three-way split is two crossovers chained, the second splitting the first's `high`. It is exact when the first's
+`low` is given the second's phase by allpass `eq` bands at the second's frequency: one `allPass` band of Q 0.707 for
+`lr4`, two of Q 0.541 and 1.307 for `lr8` (an RBJ `allPass` is second order). `lr2` needs a first-order allpass, which
+`eq` doesn't offer, so a three-way chain at `lr2` is not exact. A sub and its satellites:
 
 ```conf
 node crossover xo { channels 2; freqHz 80; }
@@ -272,9 +357,14 @@ It delays each channel by the nearest whole frame. It declares `Latency{min, max
 largest of its active channels' delays (D6). A change of delay changes that latency, which only a change version can
 declare, so `ms.N` is in place rather than live. Each channel's line is sized for the row's maximum at the graph rate
 when the channel is made (about 190 kB at 48 kHz) and kept by the instance with its write position (D12); the change
-version swaps in a code that reads the same line from the new tap and crossfades from the old tap over 20 ms, and
-declares the new latency at the commit point: no hold, no gap and no click (D11). A change of `channels` declares the
-latency again, its smallest and largest taken over the new count.
+version swaps in a code that reads the same line from the new tap and crossfades linearly from the old tap over
+20 ms, and declares the new latency at the commit point: no hold, no gap and no click (D11). The crossfade's taps,
+weight and waiting tap are the instance's, beside the line: a second change of `ms.N` that commits while a fade runs
+(a script or an editor can commit, change, prepare and swap within a few milliseconds) waits for the fade to end and
+then fades from that tap to its own (a fade in flight finishes first, section 4), so `TapCrossfade` never needs more
+than two taps. For those few milliseconds the declared latency is the new one while the old tap still sounds, as it
+is through any fade. A change of `channels` declares the latency again, its smallest and largest taken over the new
+count.
 
 ### 4.10 `tone`
 
@@ -296,7 +386,7 @@ refuses only the packages it lists, so a type may link `ear_dsp` with no change 
 
 | Target | Owns | Never |
 |---|---|---|
-| `ear_dsp` (`src/dsp`) | Realtime-safe building blocks, all `noexcept` and allocation-free after construction: dB and factor conversion (`gain_spec.hpp`'s two functions move here); `Svf` (a TPT state-variable filter with the RBJ responses, safe to retune per piece, its state readable to seed another); cascades; Linkwitz-Riley as cascaded Butterworth; `DelayLine` (fixed size, given at construction) and `TapCrossfade` (two read taps on it, crossfaded); `SlidingMin` (the limiter's lookahead); `PeakFollower` (attack and release coefficients from milliseconds at a `SampleRate`); `GainComputer` (threshold, ratio, soft knee); `EqualPowerFade`; `ChannelStates<T>` (D12) | A thread, a clock, PipeWire, or anything of ear's but `ear_core`'s `SampleRate` and `FrameClock` |
+| `ear_dsp` (`src/dsp`) | Realtime-safe building blocks, all `noexcept` and allocation-free after construction: dB and factor conversion (`gain_spec.hpp`'s two functions move here); `Svf` (a TPT state-variable filter with the RBJ responses, safe to retune per piece, its state readable to seed another); cascades; Linkwitz-Riley as cascaded Butterworth; `DelayLine` (fixed size, given at construction) and `TapCrossfade` (two read taps on it, crossfaded linearly, and the tap waiting while a fade runs: section 4); `SlidingMin` (the limiter's lookahead, and on `−|x|` the gate's peak hold); `PeakFollower` (attack and release coefficients from milliseconds at a `SampleRate`, run on a gain reduction in dB: D20); `GainComputer` (threshold, ratio, soft knee); `EqualPowerFade`; `ChannelStates<T>`, its blocks owned jointly by the instance and the codes that view them, its pending set, and the count of prepared codes that tells a start from a change (D12) | A thread, a clock, PipeWire, or anything of ear's but `ear_core`'s `SampleRate` and `FrameClock` |
 
 The rules that apply to it:
 
@@ -314,9 +404,32 @@ each type keeps its signal state (filter states, envelopes, delay lines and thei
 in its instance, one block per channel in a `ChannelStates<T>` plus one for what the channels share (a linked
 detector), and its code is a view of them. Only one code runs at a time (the swap is one invoke between two cycles),
 so the new code carries on from the last sample the old one wrote. A reshape's change version makes blocks for the
-added channels and hands the new code the kept ones; the removed channels' blocks are retired, not freed, since the
-old code reads them until the swap, and freed at the start of the next change version or with the instance, by which
-time the old code has been released ([architecture.md](../architecture.md#changes-in-place)).
+added channels and hands the new code the kept ones.
+
+*A block lives as long as the codes that view it.* A change version is not called only once the last swap's old code
+was released: a newer change in `changing` ends the change uncommitted (`dropChange`) and calls the change version
+again while the original code still plays, since only a commit swaps it
+([architecture.md](../architecture.md#changes-in-place)). Freeing a removed channel's block at the next change version
+would then free what the running code reads. So each block is owned jointly by the instance's current set and by every
+code that views it, a count that only the main loop touches (a code is made, prepared, released and destroyed there),
+and it is freed on the main loop when the last owner lets go: the old code destroyed after its swap, or a superseded
+change's code destroyed unrun. A change version builds its set from the instance's current set and does not replace
+it; the instance keeps the new set aside as pending, with the settings it was made for (`now`). The next change
+version's `old` is the settings the configuration applies, so it tells which happened: `old` equal to the pending
+set's settings means that change committed, and the pending set becomes current; anything else means it was
+superseded, stopped or fell back, and its pending set is dropped, the current set untouched (its new blocks go with
+its code). No type is told of a commit, and none needs to be.
+
+*A start begins from rest.* A stop and a start keep the configuration and its instance, and the start prepares the
+code it then has again (a stop's silence releases it: `node_host.cpp`'s change flow and the lifecycle test "every
+silence for a stop releases and prepares the code afresh"). With the state in the instance, a restarted `delay` would
+play up to 1 s left over from before the stop, and filters and envelopes would start from stale state. `prepare` is
+called both for a start and for a change while the old code plays, and at a change it must not touch the state. The
+instance tells them apart by counting its codes that are prepared and not yet released (main loop only): a code's
+`prepare` that finds another prepared is a change while the old code plays, and carries the state; one that finds
+none is a start (the first, or after a stop, or of a code a change made while stopped) and resets the state it views
+to rest before the first block. `release` lowers the count. `gain`'s latch is not signal state and is never reset by it
+(4.1).
 
 ## 6. Tests
 
@@ -328,17 +441,18 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 
 | What | Proved by |
 |---|---|
-| `gain`: latency through it | The harness's plan carries `in` to `out` with no delay, and a sink behind it is told what lies upstream of `in` |
+| `gain`: latency through it, the latch kept | The harness's plan carries `in` to `out` with no delay, and a sink behind it is told what lies upstream of `in`. A clip latched, then `channels 2 → 4`: `clipping` is still true until `reset-clip` |
+| `ear_dsp`'s `ChannelStates`: lifetimes and starts | A reshape 4 → 2 superseded before its commit by another change: the running 4-channel code still reads blocks 3 and 4 intact (no block is freed while a code views it: the test counts each block's destruction), the superseded set's new blocks are freed with its code, and the next change builds from the running code's set. A stop and a start: the start's `prepare` resets the state, a change's `prepare` while the old code plays leaves it |
 | `mix`: per-input level, master, an input of no members | Two DC inputs come out as the weighted sum. `inputs 3` has banks `in4` to `in8` with no members, and paths from `in1` to `in3` alone. 8 inputs of 64 channels run with every output written |
-| `select`: crossfade | Two DC inputs at 1 and -1: the sum of squares of the weights stays 1 within 1e-6 across the fade, and a third step mid-fade fades from where it was. An `input` above `inputs` plays silence and `playing` says `none` |
-| `limiter`: ceiling | White noise at +12 dB never goes above the ceiling on any sample, and the declared latency equals the lookahead's frames |
-| `compressor`: static curve | Steady sines at levels across the knee come out on the computed curve within 0.1 dB. The `key` bank drives it while `in` is constant; `key` turned on and off while playing moves the gain with no step |
-| `gate`: open, hold, close, hysteresis | A burst opens it, the hold keeps it open, silence closes it. A level between the two thresholds doesn't chatter |
+| `select`: crossfade | Two DC inputs at 1 and -1: the sum of squares of the weights stays 1 within 1e-6 across the fade, and a third step mid-fade fades from where it was. `fadeMs 0` cuts at the step's first frame with every output finite. An `input` above `inputs` plays silence and `playing` says `none`; `playing` names the input faded to from the step's block |
+| `limiter`: ceiling | White noise at +12 dB never goes above the ceiling on any sample, and the declared latency equals the lookahead's frames. It holds on every sample while `ceilingDb` ramps down, while `link` steps both ways, and through changes of `lookaheadMs` 5 → 20, 20 → 0 and 0 → 5, each with a second change committed mid-fade |
+| `compressor`: static curve | Steady sines at levels across the knee come out on the computed curve within 0.1 dB. The `key` bank drives it while `in` is constant; steps of `kneeDb` and `link` at a level on the knee move the gain no faster than the attack and release allow. `key` turned off while playing moves the gain no faster than the attack and release allow; turned on, the gain releases at `releaseMs` while the new bank is unlinked, then the key's signal takes it down at the attack |
+| `gate`: open, hold, close, hysteresis | A burst opens it, the hold keeps it open, silence closes it. A level between the two thresholds doesn't chatter, nor does a 50 Hz sine just above the threshold. A step of `hysteresisDb` that closes it moves the gain at `releaseMs`, not at once |
 | `eq`: each band type | The magnitude at f0 and at two other frequencies matches the analytic response of the cookbook's transfer function within 0.01 dB |
-| `eq`: retuned while playing | A sine through a band swept by ramps from 20 Hz to 20 kHz, and its Q from 0.1 to 24, never steps by more than the steady response allows and never exceeds the larger of the two steady outputs by more than 0.1 dB; a band added, removed and its type changed each crossfade in 20 ms with no step |
-| `crossover`: flat sum | `low` plus `high` for white noise has a flat magnitude within 0.01 dB at every slope, and each output is down 6 dB at the crossover frequency; a change of slope crossfades in 50 ms with no step |
-| `delay`: exact frames | An impulse comes out at exactly `round(ms × rate / 1000)` frames on each channel, and the declared latency is `{min, max}` |
-| `delay` and `limiter`: changed in place | A sine through a change of `ms.1` (and of `lookaheadMs`) stays continuous: no sample steps further than the 20 ms crossfade allows, the node goes `reconfiguring` and back to `running`, never `stopping`, and the declared latency moves at the commit point |
+| `eq`: retuned while playing | A sine through a band swept by ramps from 20 Hz to 20 kHz, and its Q from 0.1 to 24, never steps by more than the steady response allows and never exceeds, by more than 0.1 dB, the largest steady response over the frequencies (or Qs) the sweep has passed (a +gain peak swept past a fixed sine reaches +gain dB mid-sweep, above both ends); a band added, removed and its type changed each crossfade in 20 ms with no step, and so do `type.1` peak → lowShelf → highPass and `bands` 3 → 5 → 2 stepped within 20 ms, each fade finishing or turning around rather than cutting. A band enabled after minutes off fades in from rest, with no burst of its old state. `clamped` changes once as a set frequency crosses half the graph rate and not during a ramp |
+| `crossover`: flat sum | `low` plus `high` for white noise has a flat magnitude within 0.01 dB at every slope (`high` inverted at `lr2`), and each output is down 6 dB at the crossover frequency. A change of slope crossfades in 50 ms: no sample steps further than the steady responses allow, each output's level away from the crossover frequency (below fc/2 and above 2·fc) stays within 0.1 dB of the steady, and the dip near fc lasts no longer than the 50 ms fade; a step mid-fade turns it around |
+| `delay`: exact frames, a start from rest | An impulse comes out at exactly `round(ms × rate / 1000)` frames on each channel, and the declared latency is `{min, max}`. `ms.1 500` with noise in, then a stop, silence in and a start: nothing but zeros comes out, no sample left from before the stop |
+| `delay` and `limiter`: changed in place | A sine through a change of `ms.1` (and of `lookaheadMs`) stays continuous: no sample steps further than the 20 ms crossfade allows, also when a second change commits while the first fade runs, the node goes `reconfiguring` and back to `running`, never `stopping`, and the declared latency moves at the commit point |
 | Reshapes in place | `mix` from 2 inputs to 3 and back, `eq`, `compressor` and `delay` from 2 channels to 4 and back, and `compressor`'s `key`: the inputs and channels that stay play on sample for sample (their filter, envelope and line state carried, D12), never `stopping` |
 | `tone` | Its sine at `freqHz` and `levelDb`, a glide with no phase jump, and the page's worked example equal to its files (D17) |
 | End to end | A system test (step P16) runs a chain from `ear.conf` through the real ear and checks the WAV |
@@ -363,49 +477,65 @@ the tables section 7 names, `all_types.hpp`, `types.json` regenerated from the r
 it built. The level tier comes first, as M1 asks, then the speaker types the MOTU rig needs, then dynamics. P5 and
 P14 are the editor's (`make web-test` as well as `make test`), and neither changes the wire.
 
-1. **P1, `gain` declares its latency path** (none before it). `Gain::configure` declares `in` to `out` with
-   `Latency{0, 0}` (4.1, D13); its change version declares nothing, keeping it. A harness test: the plan carries the
-   pair, and a peer's latency beyond `out` is told on `in`. `node-types.md#gain` says it; `engine.md`'s "no shipped
-   type does today" goes. `fix(gain)`.
+1. **P1, `gain` declares its latency path and keeps its latch** (none before it). `Gain::configure` declares `in` to
+   `out` with `Latency{0, 0}` (4.1, D13); its change version declares nothing, keeping it. The `clipping` latch moves
+   from `GainCode` to the instance (4.1). Harness tests: the plan carries the pair, a peer's latency beyond `out` is
+   told on `in`, and a latch survives `channels 2 → 4`. `node-types.md#gain` says both; `engine.md`'s "no shipped type
+   does today" goes. `fix(gain)`.
 2. **P2, `ear_dsp`'s first blocks** (none). The package (`src/dsp`, `ear_dsp`, linking `ear_core` for `SampleRate`
    and `FrameClock` only) with dB and factor conversion (moved from `gain_spec.hpp`, `gain` linking `ear_dsp`),
-   `DelayLine`, `TapCrossfade`, `EqualPowerFade` and `ChannelStates<T>` with its retired list (D12), each with unit
-   tests at block sizes 1, 7, 256 and 1000; `architecture.md#packages` gains its row and its place in the dependency
-   rules. Check first that a change version runs only after the last swap's old code was released, which D12's
-   freeing relies on, and say where `architecture.md#changes-in-place` already does.
+   `DelayLine`, `TapCrossfade` (two taps, linear, a waiting tap: D21), `EqualPowerFade` and `ChannelStates<T>` with
+   D12's rules: blocks owned jointly by the instance's current set and the codes viewing them, freed on the main loop
+   by the last owner; the pending set kept or dropped by the next change version's `old`; the count of prepared codes,
+   a `prepare` with none resetting to rest. Unit tests at block sizes 1, 7, 256 and 1000, and harness tests of the
+   rules through a small test type: a reshape 4 → 2 superseded before its commit leaves the running code's blocks 3
+   and 4 alive and the next change builds from the running set; a stop and a start reset, a change while playing does
+   not. `architecture.md#packages` gains its row and its place in the dependency rules; `writing-a-node-type.md`
+   gains how a type keeps state across a change and a start, which section 5 says.
 3. **P3, `mix`** (P2). 4.2: banks `in1`..`in8` and `out`, the paths of the active inputs redeclared by the change
    version of `inputs`, live levels and mutes, reshapes of `inputs` and `channels` in place; the tests in section 6,
    one at 8 inputs of 64 channels.
 4. **P4, `select`** (P2). 4.3: `input` a live stepped choice, the weights in the instance, the equal-power fade from
-   the current mix, `playing` a `writer::rt` choice; the crossfade test with a step mid-fade and a reshape mid-fade.
+   the current mix, `fadeMs 0` a cut, `playing` a `writer::rt` choice naming the input faded to; the crossfade test
+   with a step mid-fade and a reshape mid-fade.
 5. **P5, the editor's `db` taper to 0 dB** (none). D18 in `web/src/taper.ts` and its tests, and
-   `editor.md#faders-and-knobs`'s taper table; a range from -60 exactly is drawn too, as the C++ allows.
-6. **P6, `ear_dsp`'s filter** (P2). `Svf` in TPT form with the eight RBJ responses, its state read and seeded (D15),
-   cascades and Linkwitz-Riley 2, 4 and 8; tests of the analytic magnitude within 0.01 dB, of a sweep under
-   modulation per 32-frame piece with no burst, and of LR's flat sum.
-7. **P7, `eq`** (P6). 4.7: `bands` a live stepped count row read by `io.count`, the four families, `forSegments`
-   by 32, the type and band crossfades from `Stepped`'s `before`, `value` and `framesSince`, the `clamped` flag. Check
-   first how the slots of members above a live count row's value behave, and say it in
-   `writing-a-node-type.md#live-rows` if it does not already.
+   `editor.md#faders-and-knobs`'s taper table; a range from -60 exactly is drawn too, as the C++ allows. Before P12,
+   P13 and P15, so their -60 to 0 and -90 to 0 dB rows are never first drawn as linear faders.
+6. **P6, `ear_dsp`'s filter** (P2). `Svf` in TPT form with the eight RBJ responses (`bandPass` the constant 0 dB peak
+   form), its state read, seeded and reset (D15), cascades, and Linkwitz-Riley 2, 4 and 8 with LR2's `high`
+   inverted (D22); tests of the analytic magnitude within 0.01 dB, of a sweep under modulation per 32-frame piece with
+   no burst, and of each slope's flat sum.
+7. **P7, `eq`** (P6). 4.7: `bands` a live stepped count row read by `io.count`, the four families, `forSegments` by
+   32 over the bands that sound, the band weights in the instance turning around mid-fade and a band reset to rest as
+   it comes in, the type fade's cores, weight and waiting type in the instance (D21), the `clamped` flag from the rows'
+   targets. `writing-a-node-type.md#live-rows` says that a family whose count row is live has no member held: every
+   member ramps and steps whatever the count (4.7, from `familyCounts` and `ErasedSpecCode::bind`).
 8. **P8, `crossover`** (P6). 4.8: banks `in`, `low` and `high` and both paths, the live ramped frequency moving both
-   outputs together, the slope's 50 ms crossfade from rest.
-9. **P9, `delay`** (P2). 4.9: lines and write positions in the instance, the change version of `ms.N` swapping in a
-   code with the new taps and declaring `{min, max}`, a reshape declaring it again; the change-in-place test of
-   section 6 (no step past the crossfade's bound, `reconfiguring` then `running`, the latency moved at the commit).
-10. **P10, `ear_dsp`'s dynamics** (P2). `PeakFollower`, `GainComputer` with its soft knee, and `SlidingMin` over a
-    lookahead of any length up to its size, with tests of the static curve and of attack and release times.
-11. **P11, `limiter`** (P9, P10). 4.4: the lookahead line and its tap crossfade as `delay`'s, linked detection, the
-    ceiling never passed on any sample, `lookaheadMs` in place with its latency.
-12. **P12, `compressor`** (P10). 4.5: `key` a reshape in place adding the `key` bank and its path, the detector
-    crossfading between banks over 20 ms from the new code's first block.
-13. **P13, `gate`** (P12). 4.6: the compressor's detector and `key`, hold and hysteresis, `rangeDb` to silence.
-14. **P14, the editor's family tables** (P3 or P7, to see it on a real type). D19 in `web/src/form.ts` and
-    `components/SettingsForm.tsx`, from the schema's count rows alone; inactive members greyed as today; tests in
-    `form.test.ts`; `editor.md#the-settings-form` says it.
-15. **P15, `tone`** (P2). 4.10 as `src/nodes/tone`, and D17: `writing-a-node-type.md#worked-example-tone` shows its
+   outputs together, all three slopes' cascades running, the slope weights in the instance and their 50 ms fade with
+   its dip bounded as section 6 says, `high` inverted at `lr2` and said in `node-types.md`.
+9. **P9, `delay`** (P2). 4.9: lines, write positions and the tap fade in the instance, the change version of `ms.N`
+   swapping in a code with the new taps and declaring `{min, max}`, a second change mid-fade waiting for it, a reshape
+   declaring the latency again, a start from rest; the change-in-place test of section 6 (no step past the
+   crossfade's bound, `reconfiguring` then `running`, the latency moved at the commit) and the stop-and-start test.
+10. **P10, `ear_dsp`'s dynamics** (P2). `PeakFollower` on a gain reduction in dB (D20), `GainComputer` with its soft
+    knee, and `SlidingMin` over a lookahead of any length up to its size, with tests of the static curve and of
+    attack and release times.
+11. **P11, `limiter`** (P2, P10). 4.4: the lookahead line and its tap fade on P2's `DelayLine` and `TapCrossfade` (no
+    type links another, so nothing of `delay`'s), one envelope per sounding tap with the lower applied, the new tap's
+    envelope primed from the line, the ceiling's lower of current and target, `link`'s gain crossfade, `lookaheadMs`
+    in place with its latency; the ceiling test of section 6 through every change.
+12. **P12, `compressor`** (P5, P10). 4.5: smoothing after the gain computer (D20), `key` a reshape in place adding the
+    `key` bank and its path, the level read from the new bank from the new code's first block; the tests of section
+    6 for the knee, `link` and `key` both ways.
+13. **P13, `gate`** (P5, P12). 4.6: the level as `compressor`'s through a 20 ms peak hold, the gain's attack and
+    release, hold and hysteresis, `rangeDb` to silence.
+14. **P14, the editor's family tables** (none: built against `gain`, whose `trimDb.N` and `invert.N` share
+    `channels`). D19 in `web/src/form.ts` and `components/SettingsForm.tsx`, from the schema's count rows alone;
+    inactive members greyed as today; tests in `form.test.ts`; `editor.md#the-settings-form` says it.
+15. **P15, `tone`** (P2, P5). 4.10 as `src/nodes/tone`, and D17: `writing-a-node-type.md#worked-example-tone` shows its
     files, and `ear_doc_example_extract` (`test/doc_example.cmake`) checks each fenced block equal to its file rather
     than compiling a copy; the example's prose about refusing at configure becomes the clamp.
-16. **P16, a chain through the real ear** (P3, P7, P8, P9, P11). A system test: `white` through `eq`, `crossover`,
+16. **P16, a chain through the real ear** (P7, P8, P9, P11). A system test: `white` through `eq`, `crossover`,
     `delay` and `limiter` into a `file` node, retuned by `node.set` and a gesture, `ms.1` changed in place and
     `channels` reshaped while it records, the WAV checked continuous and under the ceiling, the records in order.
 17. **P17, delete this page** (all). With its row in `docs/design/README.md`, once every type is built and its
@@ -428,14 +558,17 @@ P14 are the editor's (`make web-test` as well as `make test`), and neither chang
 | D9 | No row restarts its node: each is live, in place, or a reshape in place | M3. A restart stops the audio for a change the code can make while it plays. None of these types has a companion, the one reason a reshape still restarts |
 | D10 | Filters (`eq`, `crossover`) are TPT state-variable filters with the cookbook's responses, retuned per piece of at most 32 frames while a parameter ramps (`forSegments`) | A direct-form biquad whose coefficients move can burst; a TPT filter stays stable and smooth under modulation, with the same steady response |
 | D11 | A change of delay (`delay`'s `ms.N`, `limiter`'s `lookaheadMs`) is in place: a line sized for the maximum, kept by the instance, read by a new code from a new tap that crossfades from the old over 20 ms, the new latency declared at the commit point | Only a change version declares latency (the built rule 3 of the change marks); the crossfade avoids the click a jumping tap makes |
-| D12 | Each type's signal state lives in its instance, per channel (`ChannelStates<T>`), and its code is a view of it; removed channels' blocks are retired until the next change version | A swapped-in code otherwise starts afresh, and its `prepare` may not read what the old code is using. So a change in place or a reshape keeps every kept channel's filters, envelopes and lines sample for sample |
+| D12 | Each type's signal state lives in its instance, per channel (`ChannelStates<T>`), and its code is a view of it; a block is freed on the main loop when the last code viewing it and the instance's current set let go, a superseded change's set is dropped with its code, and a `prepare` with no other code prepared (a start) resets the state to rest | A swapped-in code otherwise starts afresh, and its `prepare` may not read what the old code is using. So a change in place or a reshape keeps every kept channel's filters, envelopes and lines sample for sample. A change version can run while the original code still plays (a supersession), so no block may be freed by the calendar of change versions; and a start must not play what was left before its stop |
 | D13 | Every processing type declares a path from each input bank to each output bank, with no delay unless it holds audio; `gain` too | Without a path a code is a latency barrier: a sink behind it stamps too late and a source before it is told no playback latency. A change version that declares any path replaces the plan, so it declares every path again |
 | D14 | `select`'s `input` is a choice of `none` and the bank names; one above `inputs` plays as `none`, and the `playing` field says what sounds | A choice reads as its bank in `ear.conf` and draws as a select. Refusing it would make lowering `inputs` refuse a file, which a family member above its count never does |
-| D15 | `eq`'s change of `type.N` seeds the new core with the old core's state and crossfades 20 ms; `crossover`'s change of `slope` starts the new filters from rest and crossfades 50 ms | A TPT band's responses share one core's state, so the seed is a warm start. Cascades of different orders share none, and a filter started from rest needs longer before it is faded fully in; slope changes are rare |
+| D15 | `eq`'s change of `type.N` seeds the new core with the old core's state and crossfades 20 ms; `crossover` runs all three slopes' cascades at all times and crossfades 50 ms between them, accepting a brief dip near the crossover frequency | A TPT band's responses share one core's state, so the seed is a warm start. Cascades of different orders share none: one started from rest would add a start-up transient (a period at 80 Hz is 12.5 ms), and running all three costs at most 8 sections per output per channel. Their phases differ near fc (up to 180°), so the mid-fade dip there is inherent to any crossfade; slope changes are rare, and a restart would be a gap of everything |
 | D16 | No gain-reduction field (`limiter`, `compressor`) and no open flag (`gate`) in v1 | A value that moves every block would write a status record each time it changes on standard output and to every client, and trip `ear.status-flapping` (10 changes in 10 s by default): status is for facts, not meters. Owner question 1 |
 | D17 | `tone` replaces the worked example: `writing-a-node-type.md`'s example becomes `src/nodes/tone`'s files, and the doc check holds each fenced block equal to its file instead of compiling an extract | Two types named `tone` cannot share one build, and the example today teaches `.restarts("tone has no change in place yet")`, which M3 retires; the real type teaches live rows, a reshape's change version and D12 |
 | D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | The C++ allows a `db` taper from -60 to 0 and the editor draws it only above 0 today (`taper.ts`), so every threshold and `tone`'s level would be a linear fader |
 | D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
+| D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
+| D21 | A fade whose progress is the instance's finishes before a newer target starts (`delay`'s and `limiter`'s taps, `eq`'s type), or turns around from where it is when its weights are the state (`select`, `eq`'s bands, `crossover`'s slopes); never from `Stepped`'s `before` and `framesSince` | Those restart on a second edge, and a second commit can land within a fade; finishing first bounds what sounds at once to two taps or two cores, so the limiter's ceiling can be proved over two envelopes |
+| D22 | `crossover`'s `high` is inverted at `lr2` | Only `low − high` of LR2 is allpass; the in-phase sum notches at fc. Inverting keeps the page's promise, a flat sum at every slope, and is what LR2 crossovers do |
 
 **The owner's answers (2026-11-24 and 2026-11-25):**
 
@@ -445,7 +578,7 @@ P14 are the editor's (`make web-test` as well as `make test`), and neither chang
 | Q2 | Is 8 the right cap on `mix` and `select` inputs? | 8, as recommended. More inputs means a second `mix` feeding the first |
 | Q3 | Should `limiter` detect true peaks (4× oversampled, ITU-R BS.1770) rather than sample peaks? | No preference; the designer's choice stands: sample peaks in v1. True peaks matter for lossy re-encoding (`sendspin` out), and wait for a user |
 | Q4 | Should `eq`'s `freqHz`, `gainDb` and `q` be live? | All of them, and every other adjustment too: restarts must be justified (M3, D9, D10) |
-| Q5 | Should `crossover` be three-way natively? | No, as recommended. Chaining two is exact for Linkwitz-Riley once the low band gets a matching allpass, which is an `eq` band (`allPass`) |
+| Q5 | Should `crossover` be three-way natively? | No, as recommended. Chaining two is exact for Linkwitz-Riley once the low band gets the second crossover's phase from allpass `eq` bands: one `allPass` band for `lr4`, two (Q 0.541 and 1.307) for `lr8`; `lr2` would need a first-order allpass `eq` doesn't have (4.8) |
 
 **Open for the owner:**
 
