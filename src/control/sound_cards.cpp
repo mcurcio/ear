@@ -18,8 +18,8 @@ json encodeDirection(const SoundCardDirection& direction) {
 json encodeSoundCards(const SoundCardList& list) {
 	json cards = json::array();
 	for (const SoundCardEntry& card : list.cards) {
-		json out = {{"index", card.index},     {"id", card.id},
-		            {"driver", card.driver},   {"name", card.name},
+		json out = {{"index", card.index},       {"id", card.id},
+		            {"driver", card.driver},     {"name", card.name},
 		            {"longName", card.longName}, {"reachable", card.reachable}};
 		if (!card.settable) out["settable"] = false;
 		if (card.playback) out["playback"] = encodeDirection(*card.playback);

@@ -15,8 +15,8 @@ namespace {
 namespace fs = std::filesystem;
 using ear::pipewire::SeenCard;
 using ear::pipewire::SeenCards;
-using ear::pipewire::soundCardsSeen;
 using ear::pipewire::SoundCardRoots;
+using ear::pipewire::soundCardsSeen;
 
 void write(const fs::path& path, std::string_view text) {
 	fs::create_directories(path.parent_path());
@@ -44,42 +44,41 @@ struct Host {
 };
 
 constexpr std::string_view twoCards = " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
-                                      "                      HDA Intel PCH at 0xf7f10000 irq 32\n"
-                                      " 1 [D24Ao          ]: USB-Audio - MOTU 24Ao\n"
-                                      "                      MOTU 24Ao at usb-0000:00:14.0-7, high speed\n";
+									  "                      HDA Intel PCH at 0xf7f10000 irq 32\n"
+									  " 1 [D24Ao          ]: USB-Audio - MOTU 24Ao\n"
+									  "                      MOTU 24Ao at usb-0000:00:14.0-7, high speed\n";
 
 /// sound/usb/proc.c's stream0: playback of two altsets (8 channels at 44.1 and 48 kHz; 24 at 48 and 96 kHz), capture
 /// of one, continuous.
-constexpr std::string_view usbStream =
-	"MOTU 24Ao at usb-0000:00:14.0-7, high speed : USB Audio\n"
-	"\n"
-	"Playback:\n"
-	"  Status: Stop\n"
-	"  Interface 1\n"
-	"    Altset 1\n"
-	"    Format: S24_3LE\n"
-	"    Channels: 8\n"
-	"    Endpoint: 0x01 (1 OUT) (ASYNC)\n"
-	"    Rates: 44100, 48000\n"
-	"    Data packet interval: 125 us\n"
-	"    Bits: 24\n"
-	"  Interface 1\n"
-	"    Altset 2\n"
-	"    Format: S24_3LE\n"
-	"    Channels: 24\n"
-	"    Endpoint: 0x01 (1 OUT) (ASYNC)\n"
-	"    Rates: 48000, 96000\n"
-	"    Bits: 24\n"
-	"\n"
-	"Capture:\n"
-	"  Status: Stop\n"
-	"  Interface 2\n"
-	"    Altset 1\n"
-	"    Format: S24_3LE\n"
-	"    Channels: 2\n"
-	"    Endpoint: 0x82 (2 IN) (ASYNC)\n"
-	"    Rates: 8000 - 192000 (continuous)\n"
-	"    Bits: 24\n";
+constexpr std::string_view usbStream = "MOTU 24Ao at usb-0000:00:14.0-7, high speed : USB Audio\n"
+									   "\n"
+									   "Playback:\n"
+									   "  Status: Stop\n"
+									   "  Interface 1\n"
+									   "    Altset 1\n"
+									   "    Format: S24_3LE\n"
+									   "    Channels: 8\n"
+									   "    Endpoint: 0x01 (1 OUT) (ASYNC)\n"
+									   "    Rates: 44100, 48000\n"
+									   "    Data packet interval: 125 us\n"
+									   "    Bits: 24\n"
+									   "  Interface 1\n"
+									   "    Altset 2\n"
+									   "    Format: S24_3LE\n"
+									   "    Channels: 24\n"
+									   "    Endpoint: 0x01 (1 OUT) (ASYNC)\n"
+									   "    Rates: 48000, 96000\n"
+									   "    Bits: 24\n"
+									   "\n"
+									   "Capture:\n"
+									   "  Status: Stop\n"
+									   "  Interface 2\n"
+									   "    Altset 1\n"
+									   "    Format: S24_3LE\n"
+									   "    Channels: 2\n"
+									   "    Endpoint: 0x82 (2 IN) (ASYNC)\n"
+									   "    Rates: 8000 - 192000 (continuous)\n"
+									   "    Bits: 24\n";
 
 const SeenCard& card(const SeenCards& seen, std::string_view id) {
 	for (const SeenCard& one : seen.cards)
