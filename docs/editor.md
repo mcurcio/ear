@@ -405,7 +405,8 @@ owner chose patchbay's toast model (2026-11-26); ear keeps the words, the key an
 - **One action.** patchbay's toast has one action button, which dismisses the toast once it ran.
 - **Set again.** A gesture's notice that ear let go of a value the person held has a button that
   sets it again by `node.set` ("Set -3.5 dB again", [below](#gestures-in-the-editor)). It takes the action, as the
-  notice is about the node whose control the person held.
+  notice is about the node whose control the person held, and also does what Show would (selects that node and pans
+  to it), so the toast still takes the person to the node.
 - **Show.** Any other toast for a node or route ear holds has Show, which selects it and pans to it, then dismisses
   the toast.
 - **Kept.** A closed connection clears none, so a reconnect drops nothing the person has not seen.
