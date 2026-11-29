@@ -1,8 +1,9 @@
 # Processing nodes: level, dynamics, tone and speaker management
 
 Status: designed against what slices 3d, 5 and 6 built; not built but for `gain` (section 4.1). The owner answered its
-questions on 2026-11-24 and 2026-11-25 (section 9), the last of them that every adjustment is live and a restart must
-be justified. It sets out the catalogue of processing node types (transforms, in [the timing
+questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
+justified, and the dynamics types' readouts (gain reduction, a gate's open light) are in this set, as the type meters
+of section 4.11. It sets out the catalogue of processing node types (transforms, in [the timing
 model](../architecture.md#the-timing-model)'s words) a graph needs besides its sources and sinks, the shared DSP code
 under them, and the steps that build them (section 8). Every framework piece they ride on is built: decimal, choice
 and boolean rows, indexed families with count rows ([writing-a-node-type.md](../writing-a-node-type.md#decimal-rows),
@@ -20,6 +21,7 @@ latency per bank pair ([engine.md](../engine.md#latency-per-bank-pair)). This pa
 | M1 | "add basic mixer nodes, like volume, mute, etc. what are the basic nodes that would be useful when building a graph? compressor? boost? gate?" | 2026-11-24 | A catalogue, a recommended first set and its order (sections 3 and 8); volume and mute first, then the rest of the level tier |
 | M2 | Asked whether `gain` should be built restart-only now or wait for slice 6: "I can wait til slice 6" | 2026-11-24 | `gain` came with slice 6 and is built ([node-types.md](../node-types.md#gain)) |
 | M3 | Asked whether `eq`'s frequency, gain and Q should be live: "Ideally all adjustments are live. Node restarts should be justified." | 2026-11-25 | Every row of every type here changes without a restart: live, in place or a reshape in place (decision D9). None restarts |
+| M4 | Asked whether the gain-reduction readout for `limiter` and `compressor`, and the open light for `gate`, are in this set or a later slice: "In this set" | 2026-11-29 | The type meters (4.11): computed by the code on the realtime thread and carried with the port levels, never as status (D16, D23 to D26), built by P2a and P5a and shown by each dynamics type's step |
 
 ## 2. What a graph can already do, and what it cannot
 
@@ -192,8 +194,9 @@ of a sample is worked out when it enters the line, L frames before it plays, so 
 lower of the ceiling's current value and its target (`Smoothed::target()`): the ceiling at the time it plays is never
 lower. The lookahead is declared as the latency on `in` to `out` (D6). The delay line is sized for 20 ms when the
 node is configured and kept by the instance, so a change of lookahead only moves the read tap, with `delay`'s
-crossfade, and declares the new latency at the commit point (D11). It shows no gain reduction in v1 (D16, owner
-question 1).
+crossfade, and declares the new latency at the commit point (D11). Its type meter `reduction` (4.11, max 40 dB) is
+the applied gain's reduction, `−20·log10 g` of the gain the output gets (the lower of the two envelopes while a tap
+fade runs, the crossfaded gain while `link` steps), the block's largest across its channels.
 
 *The ceiling across a change of lookahead.* While the tap crossfade runs, the output mixes `x[t−L1]` and `x[t−L2]`,
 and an envelope timed to one tap lets a peak through the other: one reaching the shorter tap first plays before the
@@ -226,7 +229,9 @@ Massberg and Reiss's decoupled peak smoothing of the gain reduction): the level 
 gain reduction, and a peak follower with separate attack and release smooths that reduction before makeup. So a step
 of `kneeDb` or `link`, or a threshold or ratio that moves, moves the computed reduction, and the follower takes it at
 the attack and release like any change of level: no step reaches the output. The threshold's and ratio's ramps are
-kept anyway, as cheap. The follower's state is the instance's (D12).
+kept anyway, as cheap. The follower's state is the instance's (D12). Its type meter `reduction` (4.11, max 40 dB) is
+the follower's smoothed reduction, what the output gets before makeup (makeup is not reduction), the block's largest
+across its channels; a duck shows its depth there.
 
 With `key`, the level is read from the `key` bank instead of `in`. A change of `key` gives a new code, which reads
 the level from the new bank from its first block; there is no crossfade of the detector's input, since turning `key`
@@ -263,7 +268,10 @@ It reads its level as `compressor` does (`link`, `key`), but through a fixed pea
 opens it above `thresholdDb` and closes it below `thresholdDb - hysteresisDb`, and the hold keeps it open for
 `holdMs` after the level falls. `attackMs` and `releaseMs` are the gain's, not the detector's: the gain moves between
 0 dB and `rangeDb` in the gain domain with them (D20), so a step of `hysteresisDb` or `link` that opens or closes the
-gate moves the gain at the attack or release, never at once. It shows no open flag in v1, for the reason D16 gives.
+gate moves the gain at the attack or release, never at once. It has two type meters (4.11): `reduction` (max 90 dB),
+the gain's distance below 0 dB as it moves (a settled closed gate reads `−rangeDb`, and `rangeDb -90`, silence, reads
+90), and the light `open`, the detector's state with its hold, on for a block in which any channel's gate was open, so
+the light says what the threshold decided and the bar what the gain is doing.
 
 ### 4.7 `eq`
 
@@ -378,6 +386,76 @@ The same sine on every channel, its phase the instance's, so a reshape or a glid
 above half the graph rate is clamped and flagged as `eq`'s is, where the worked example today fails at configure. It
 replaces the worked example (D17).
 
+### 4.11 Type meters (a framework piece, not a type)
+
+The owner wants the dynamics readouts in this set (M4). A **type meter** is a value a type's code computes on the
+realtime thread every block, which the control port carries with the port levels in the same `levels` notification
+and window ([control-port.md](../control-port.md#levels)), 30 a second, and never as status (D16): a status field that
+moves every block writes a record each time it changes, on standard output and to every client, and trips
+`ear.status-flapping`. A meter writes no record, is never on standard output, and nothing latches it.
+
+*Declared in the spec.* Two kinds (D23), each with a camelCase name and a help line, in a `MeterTable` that
+`TypeSpec` gains as `.meters` (empty by default; at most 8, distinct names, checked at compile time as the status table
+is):
+
+| Kind | Declared | The code writes, per block | A window's reading | On the wire |
+|---|---|---|---|---|
+| `reduction` | `meter::reduction<"reduction">(40.0).help(...)`: its `max` in dB, 1 to 120 | `io.meter<m>(db)`: the block's largest gain reduction, in dB, 0 or more | The largest written in the window, clamped to 0 to `max`; a value that is not finite reads `max` | A number, dB to 1 decimal |
+| `light` | `meter::light<"open">().help(...)` | `io.meter<m>(on)`: whether it was on in the block | On when it was on in any block of the window | `true` or `false` |
+
+A meter is the node's, not a channel's (D24): with `link` off, a `reduction` reads the most any channel reduced and a
+light is on when any channel's is. A per-channel meter would be an indexed meter, which waits for a user. A code
+writes every meter in every block it runs, as it writes every output sample, and `TypeHarness` fails a block that
+left one unwritten. A meter is a display, so the framework clamps a value outside its range rather than failing the
+node, as a status field's broken value does ([writing-a-node-type.md](../writing-a-node-type.md#status-fields)).
+
+*On the realtime thread, wait-free.* Each meter's fold, a float and a written bit, lives in the configuration's
+realtime channels ([architecture.md](../architecture.md#the-realtime-channels)), so a code a change swaps in during a
+window carries the fold on, and a restart's new configuration starts from none. `io.meter` folds into it (a max or an
+or) and the block reads it, both on the one data loop within one `process` callback (the code's `process`, then the
+block's publish), so the fold needs no atomic, lock or allocation. `AudioCode` gains `takeMeters(std::span<MeterReading>)
+noexcept`, a no-op by default (a pass-through has no meters); `ErasedSpecCode` forwards it to its channels, which
+hand over each meter's fold and written bit and clear both. The port block calls it in `publish`, in the cycle that
+crosses the window's end, and writes the readings into the same mailbox slot as its ports' levels (`LevelWindow`
+gains them, sized when the block is made), so a node's meters and its ports' levels are always one window
+([engine.md](../engine.md#levels)). `PortBlockFactory::make` takes the type's meter declarations (names and kinds,
+from its spec through its `NodeType`), and `NodeLevels` gains `meters` (`MeterLevel`: a name, a kind and a value). A
+window in which no code ran (a stop's silence) has no reading: the block calls no `takeMeters`, and the written bits
+stay clear.
+
+*On the wire: the feature `meters` (D25).* Additive, as slices 5 and 6 grew it
+([control-port.md](../control-port.md#protocol-and-features)):
+
+- `graph.get`'s `features` gains `meters`.
+- Each type schema gains `meters` ([control-port.md](../control-port.md#type-schemas)), in declaration order, `[]` for
+  a type with none: `{"name", "kind", "help"}`, and a `reduction`'s `max` in dB. `kind` is open: a client draws a
+  kind it does not know as its name and its value in text.
+- Each `levels` notification gains `meters`: by node, then by meter name, each reading of the window. A node with no
+  reading (no code ran in the window, gone, or a type with none) is absent, and `meters` is `{}` when no node has
+  one. A snapshot is complete, so a meter missing from it reads "no reading", never its last value. A reading a
+  client's schema does not declare is ignored.
+
+```json
+{"jsonrpc":"2.0","method":"levels","params":{"nodes":{"bus":{"in.1":[0.9991,0.5779],"out.1":[0.8913,0.4102]}},"meters":{"bus":{"reduction":4.2},"door":{"reduction":90,"open":false}}}}
+```
+
+The fixtures it touches, in the wire's one commit (P2a): every fixture whose Graph lists the features gains `meters`
+(16, as `gestures` did); `levels.json` gains a node `probe` of a test type `metered`, with a reading of each kind in
+one window and none in the next (stopped), and `"meters": {}` on the messages before it; `rows.json` gains
+`metered`'s schema with one meter of each kind (a test type's, as its rows are, so the editor's tests draw them before
+any built type has one); `types.json`, regenerated from the real ear, every schema's `"meters": []` and its new hash;
+`unknown-values.json` a meter kind and a reading a client does not know. No other fixture: a meter makes no record,
+event or change.
+
+*In the editor (P5a, D26).* Drawn from the schema alone, nothing naming a type: each meter is a row of the node box
+under its output ports, its name toward the left and its reading where a port row's meter is. A `reduction` is a bar
+hanging from its right end (0 dB) toward the left over 0 to `max` on a linear dB scale, with its largest held 1.5 s
+as the level meter's peak is; a `light` is a lamp, `--pb-ok` while on, `--pb-quiet` while off; a meter with no
+reading draws its row empty and muted. The tooltip and the inspector say the reading in words ("reduction 4.2 dB",
+"open", "closed", "no reading"). `layout.ts`'s box size counts the meter rows. The level store keeps the readings
+with the levels, its listeners per node and meter as per port, so a reading redraws its row alone, and a closed
+connection clears them with the levels. Whether the bar and the lamp are patchbay's or ear's is owner question 1.
+
 ## 5. Shared DSP: the `ear_dsp` package
 
 No type may link another ([architecture.md](../architecture.md#packages)), so the code the dynamics and filter types
@@ -445,9 +523,12 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 | `ear_dsp`'s `ChannelStates`: lifetimes and starts | A reshape 4 → 2 superseded before its commit by another change: the running 4-channel code still reads blocks 3 and 4 intact (no block is freed while a code views it: the test counts each block's destruction), the superseded set's new blocks are freed with its code, and the next change builds from the running code's set. A stop and a start: the start's `prepare` resets the state, a change's `prepare` while the old code plays leaves it |
 | `mix`: per-input level, master, an input of no members | Two DC inputs come out as the weighted sum. `inputs 3` has banks `in4` to `in8` with no members, and paths from `in1` to `in3` alone. 8 inputs of 64 channels run with every output written |
 | `select`: crossfade | Two DC inputs at 1 and -1: the sum of squares of the weights stays 1 within 1e-6 across the fade, and a third step mid-fade fades from where it was. `fadeMs 0` cuts at the step's first frame with every output finite. An `input` above `inputs` plays silence and `playing` says `none`; `playing` names the input faded to from the step's block |
-| `limiter`: ceiling | White noise at +12 dB never goes above the ceiling on any sample, and the declared latency equals the lookahead's frames. It holds on every sample while `ceilingDb` ramps down, while `link` steps both ways, and through changes of `lookaheadMs` 5 → 20, 20 → 0 and 0 → 5, each with a second change committed mid-fade |
-| `compressor`: static curve | Steady sines at levels across the knee come out on the computed curve within 0.1 dB. The `key` bank drives it while `in` is constant; steps of `kneeDb` and `link` at a level on the knee move the gain no faster than the attack and release allow. `key` turned off while playing moves the gain no faster than the attack and release allow; turned on, the gain releases at `releaseMs` while the new bank is unlinked, then the key's signal takes it down at the attack |
-| `gate`: open, hold, close, hysteresis | A burst opens it, the hold keeps it open, silence closes it. A level between the two thresholds doesn't chatter, nor does a 50 Hz sine just above the threshold. A step of `hysteresisDb` that closes it moves the gain at `releaseMs`, not at once |
+| Type meters: the fold and the window | `ear_core`: `MeterTable`'s compile-time checks (a compile-fail test for two meters of one name, and for a `max` out of range); a `reduction` folds to the window's largest, a light to any block's, a value above `max` or not finite reads `max`, a negative one 0, and `takeMeters` clears the fold and its written bits; a code swapped in during a window carries the fold on. The harness: `meter<m>()` reads the fold since its last read, and a block that left a meter unwritten fails. `ear_pipewire`, on the real data loop: a test type's readings reach `latestLevels` in the same window as its ports' levels; a window of a stop's silence has none; a change in place during a window keeps the fold |
+| Type meters: the wire | `src/control`'s encoders against `types.json`, `rows.json` and `levels.json` (a schema's `meters`, the levels' `meters` with a reading of each kind, `{}` with none); `web/`'s `protocol.test.ts` and `levels.test.ts` replaying `levels.json` and `unknown-values.json`; the system tests holding the real ear to `types.json` |
+| Type meters: the editor | `levels.test.ts`: a snapshot without a node's reading reads "no reading", its listener told only when its row changed; the bar's fraction over 0 to `max`, its 1.5 s hold, the lamp's on and off, and a kind not known drawn as text, from `rows.json`'s `metered`; `layout.test.ts`: the box's height counts its meter rows |
+| `limiter`: ceiling | White noise at +12 dB never goes above the ceiling on any sample, and the declared latency equals the lookahead's frames. It holds on every sample while `ceilingDb` ramps down, while `link` steps both ways, and through changes of `lookaheadMs` 5 → 20, 20 → 0 and 0 → 5, each with a second change committed mid-fade. Its `reduction` reads the largest applied reduction of the block within 0.1 dB, and 0 for a signal under the ceiling |
+| `compressor`: static curve | Steady sines at levels across the knee come out on the computed curve within 0.1 dB. The `key` bank drives it while `in` is constant; steps of `kneeDb` and `link` at a level on the knee move the gain no faster than the attack and release allow. `key` turned off while playing moves the gain no faster than the attack and release allow; turned on, the gain releases at `releaseMs` while the new bank is unlinked, then the key's signal takes it down at the attack. Its `reduction` on a steady sine reads the curve's reduction within 0.1 dB, makeup not counted |
+| `gate`: open, hold, close, hysteresis | A burst opens it, the hold keeps it open, silence closes it. A level between the two thresholds doesn't chatter, nor does a 50 Hz sine just above the threshold. A step of `hysteresisDb` that closes it moves the gain at `releaseMs`, not at once. `open` is on for the blocks of the burst and its hold and off after, while `reduction` moves at the attack and release to `−rangeDb`, and reads 90 at `rangeDb -90` |
 | `eq`: each band type | The magnitude at f0 and at two other frequencies matches the analytic response of the cookbook's transfer function within 0.01 dB |
 | `eq`: retuned while playing | A sine through a band swept by ramps from 20 Hz to 20 kHz, and its Q from 0.1 to 24, never steps by more than the steady response allows and never exceeds, by more than 0.1 dB, the largest steady response over the frequencies (or Qs) the sweep has passed (a +gain peak swept past a fixed sine reaches +gain dB mid-sweep, above both ends); a band added, removed and its type changed each crossfade in 20 ms with no step, and so do `type.1` peak → lowShelf → highPass and `bands` 3 → 5 → 2 stepped within 20 ms, each fade finishing or turning around rather than cutting. A band enabled after minutes off fades in from rest, with no burst of its old state. `clamped` changes once as a set frequency crosses half the graph rate and not during a ramp |
 | `crossover`: flat sum | `low` plus `high` for white noise has a flat magnitude within 0.01 dB at every slope (`high` inverted at `lr2`), and each output is down 6 dB at the crossover frequency. A change of slope crossfades in 50 ms: no sample steps further than the steady responses allow, each output's level away from the crossover frequency (below fc/2 and above 2·fc) stays within 0.1 dB of the steady, and the dip near fc lasts no longer than the 50 ms fade; a step mid-fade turns it around |
@@ -455,7 +536,7 @@ all-type tests (`test/nodes/`, with `live_rows_test.cpp`'s sweep of every live r
 | `delay` and `limiter`: changed in place | A sine through a change of `ms.1` (and of `lookaheadMs`) stays continuous: no sample steps further than the 20 ms crossfade allows, also when a second change commits while the first fade runs, the node goes `reconfiguring` and back to `running`, never `stopping`, and the declared latency moves at the commit point |
 | Reshapes in place | `mix` from 2 inputs to 3 and back, `eq`, `compressor` and `delay` from 2 channels to 4 and back, and `compressor`'s `key`: the inputs and channels that stay play on sample for sample (their filter, envelope and line state carried, D12), never `stopping` |
 | `tone` | Its sine at `freqHz` and `levelDb`, a glide with no phase jump, and the page's worked example equal to its files (D17) |
-| End to end | A system test (step P16) runs a chain from `ear.conf` through the real ear and checks the WAV |
+| End to end | A system test (step P16) runs a chain from `ear.conf` through the real ear and checks the WAV, and a `levels.subscribe` client sees the limiter's `reduction` above 0 while the noise is over the ceiling |
 
 ## 7. What it changes in the built system
 
@@ -463,10 +544,12 @@ When built: `docs/node-types.md` gains a section per type, a row in its ports ta
 `docs/architecture.md`'s packages table gains `ear_dsp` and the node types' row each type; `docs/engine.md`'s "no
 shipped type does today" of `declareLatency` goes; `test/nodes/all_types.hpp` gains each type's valid settings;
 `test/protocol/types.json` gains each type's schema and its new hash, regenerated from the real ear in the type's
-commit ([control-port.md](../control-port.md#type-schemas)). The wire itself does not change: every kind and mark the
-types use is already on it. The editor draws any type from its schema; it gains two things nothing in `web/` names a
-type for: the `db` taper on ranges that end at 0 dB (D18) and families that share a count row drawn as one table
-(D19). A type folder registers itself ([writing-a-node-type.md](../writing-a-node-type.md#layout-and-registration)),
+commit ([control-port.md](../control-port.md#type-schemas)). The wire changes once, by the feature `meters` (4.11,
+D25, step P2a), with `docs/control-port.md`, its fixtures, `src/control/` and `web/src/protocol.ts` in one commit;
+every kind and mark the types' rows use is already on it. The type meters add a `### Meters` section to
+`writing-a-node-type.md`, and say themselves in `architecture.md#the-realtime-channels` and `engine.md#levels`. The
+editor draws any type from its schema; it gains three things nothing in `web/` names a type for: the `db` taper on
+ranges that end at 0 dB (D18), families that share a count row drawn as one table (D19), and the type meters (D26). A type folder registers itself ([writing-a-node-type.md](../writing-a-node-type.md#layout-and-registration)),
 so nothing else names it. The worked example becomes `tone`'s own files (D17).
 
 ## 8. Steps
@@ -474,8 +557,11 @@ so nothing else names it. The worked example becomes `tone`'s own files (D17).
 Each step is one engineer's, in one or a few green commits, in this order; a step depends only on those it names.
 Each type's step carries, in its own commit: the folder, its tests, its section in `docs/node-types.md` and its rows in
 the tables section 7 names, `all_types.hpp`, `types.json` regenerated from the real ear, and this page trimmed of what
-it built. The level tier comes first, as M1 asks, then the speaker types the MOTU rig needs, then dynamics. P5 and
-P14 are the editor's (`make web-test` as well as `make test`), and neither changes the wire.
+it built. The level tier comes first, as M1 asks, then the speaker types the MOTU rig needs, then dynamics. P2a is the
+one step that changes the wire, in one commit with `docs/control-port.md`, `test/protocol/`, `src/control/` and
+`web/src/protocol.ts` ([control-port.md](../control-port.md#changing-the-wire)), and so runs `make web-test` as well as
+`make test`; P5, P5a and P14 are the editor's (both too), and none of them changes the wire. The numbers below are the
+order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step added after the first list.
 
 1. **P1, `gain` declares its latency path and keeps its latch** (none before it). `Gain::configure` declares `in` to
    `out` with `Latency{0, 0}` (4.1, D13); its change version declares nothing, keeping it. The `clipping` latch moves
@@ -492,54 +578,75 @@ P14 are the editor's (`make web-test` as well as `make test`), and neither chang
    and 4 alive and the next change builds from the running set; a stop and a start reset, a change while playing does
    not. `architecture.md#packages` gains its row and its place in the dependency rules; `writing-a-node-type.md`
    gains how a type keeps state across a change and a start, which section 5 says.
-3. **P3, `mix`** (P2). 4.2: banks `in1`..`in8` and `out`, the paths of the active inputs redeclared by the change
+3. **P2a, the type meters: framework and wire** (none; placed here so P11, P12 and P13 have it). 4.11: `MeterTable`
+   and `meter::reduction`, `meter::light` in core with their compile-time checks, `TypeSpec`'s `.meters`, `io.meter`,
+   the fold in the realtime channels, `AudioCode::takeMeters` and `ErasedSpecCode`'s forward, the harness's
+   `meter<m>()` and its check that every meter is written every block; `PortBlockFactory::make` taking the meter
+   declarations, `LevelWindow` and `NodeLevels` carrying the readings in the window of the ports' levels; the feature
+   `meters`, each schema's `meters` and the `levels` notification's `meters` in `src/control`, `web/src/protocol.ts`
+   and the level store (`web/src/levels.ts`) keeping the readings; the fixtures 4.11 lists, `types.json` regenerated
+   from the real ear. The tests of section 6's first two type-meter rows. Docs:
+   `control-port.md#protocol-and-features`, `#type-schemas` and `#levels`, `writing-a-node-type.md` gains `### Meters`,
+   `architecture.md#the-realtime-channels` and `engine.md#levels` say the fold and the window. `feat(control)`.
+4. **P3, `mix`** (P2). 4.2: banks `in1`..`in8` and `out`, the paths of the active inputs redeclared by the change
    version of `inputs`, live levels and mutes, reshapes of `inputs` and `channels` in place; the tests in section 6,
    one at 8 inputs of 64 channels.
-4. **P4, `select`** (P2). 4.3: `input` a live stepped choice, the weights in the instance, the equal-power fade from
+5. **P4, `select`** (P2). 4.3: `input` a live stepped choice, the weights in the instance, the equal-power fade from
    the current mix, `fadeMs 0` a cut, `playing` a `writer::rt` choice naming the input faded to; the crossfade test
    with a step mid-fade and a reshape mid-fade.
-5. **P5, the editor's `db` taper to 0 dB** (none). D18 in `web/src/taper.ts` and its tests, and
+6. **P5, the editor's `db` taper to 0 dB** (none). D18 in `web/src/taper.ts` and its tests, and
    `editor.md#faders-and-knobs`'s taper table; a range from -60 exactly is drawn too, as the C++ allows. Before P12,
    P13 and P15, so their -60 to 0 and -90 to 0 dB rows are never first drawn as linear faders.
-6. **P6, `ear_dsp`'s filter** (P2). `Svf` in TPT form with the eight RBJ responses (`bandPass` the constant 0 dB peak
+7. **P5a, the editor draws the type meters** (P2a, and the editor on patchbay, which master's #34 brings to this
+   branch through `claude/slice-6`). 4.11's editor part (D26): a meter row per declared meter under the box's outputs,
+   a `reduction` bar from 0 dB to `max` with its 1.5 s hold, a `light` lamp, "no reading" empty and muted, the
+   tooltip's and the inspector's words, `layout.ts` counting the rows; drawn by patchbay's components or ear's as
+   owner question 1 decides. Section 6's editor row of the type meters, from `rows.json`'s `metered`;
+   `editor.md#meters` says it.
+8. **P6, `ear_dsp`'s filter** (P2). `Svf` in TPT form with the eight RBJ responses (`bandPass` the constant 0 dB peak
    form), its state read, seeded and reset (D15), cascades, and Linkwitz-Riley 2, 4 and 8 with LR2's `high`
    inverted (D22); tests of the analytic magnitude within 0.01 dB, of a sweep under modulation per 32-frame piece with
    no burst, and of each slope's flat sum.
-7. **P7, `eq`** (P6). 4.7: `bands` a live stepped count row read by `io.count`, the four families, `forSegments` by
+9. **P7, `eq`** (P6). 4.7: `bands` a live stepped count row read by `io.count`, the four families, `forSegments` by
    32 over the bands that sound, the band weights in the instance turning around mid-fade and a band reset to rest as
    it comes in, the type fade's cores, weight and waiting type in the instance (D21), the `clamped` flag from the rows'
    targets. `writing-a-node-type.md#live-rows` says that a family whose count row is live has no member held: every
    member ramps and steps whatever the count (4.7, from `familyCounts` and `ErasedSpecCode::bind`).
-8. **P8, `crossover`** (P6). 4.8: banks `in`, `low` and `high` and both paths, the live ramped frequency moving both
+10. **P8, `crossover`** (P6). 4.8: banks `in`, `low` and `high` and both paths, the live ramped frequency moving both
    outputs together, all three slopes' cascades running, the slope weights in the instance and their 50 ms fade with
    its dip bounded as section 6 says, `high` inverted at `lr2` and said in `node-types.md`.
-9. **P9, `delay`** (P2). 4.9: lines, write positions and the tap fade in the instance, the change version of `ms.N`
+11. **P9, `delay`** (P2). 4.9: lines, write positions and the tap fade in the instance, the change version of `ms.N`
    swapping in a code with the new taps and declaring `{min, max}`, a second change mid-fade waiting for it, a reshape
    declaring the latency again, a start from rest; the change-in-place test of section 6 (no step past the
    crossfade's bound, `reconfiguring` then `running`, the latency moved at the commit) and the stop-and-start test.
-10. **P10, `ear_dsp`'s dynamics** (P2). `PeakFollower` on a gain reduction in dB (D20), `GainComputer` with its soft
+12. **P10, `ear_dsp`'s dynamics** (P2). `PeakFollower` on a gain reduction in dB (D20), `GainComputer` with its soft
     knee, and `SlidingMin` over a lookahead of any length up to its size, with tests of the static curve and of
     attack and release times.
-11. **P11, `limiter`** (P2, P10). 4.4: the lookahead line and its tap fade on P2's `DelayLine` and `TapCrossfade` (no
-    type links another, so nothing of `delay`'s), one envelope per sounding tap with the lower applied, the new tap's
+13. **P11, `limiter`** (P2, P2a, P10). 4.4: the lookahead line and its tap fade on P2's `DelayLine` and
+    `TapCrossfade` (no type links another, so nothing of `delay`'s), one envelope per sounding tap with the lower applied, the new tap's
     envelope primed from the line, the ceiling's lower of current and target, `link`'s gain crossfade, `lookaheadMs`
-    in place with its latency; the ceiling test of section 6 through every change.
-12. **P12, `compressor`** (P5, P10). 4.5: smoothing after the gain computer (D20), `key` a reshape in place adding the
-    `key` bank and its path, the level read from the new bank from the new code's first block; the tests of section
-    6 for the knee, `link` and `key` both ways.
-13. **P13, `gate`** (P5, P12). 4.6: the level as `compressor`'s through a 20 ms peak hold, the gain's attack and
-    release, hold and hysteresis, `rangeDb` to silence.
-14. **P14, the editor's family tables** (none: built against `gain`, whose `trimDb.N` and `invert.N` share
+    in place with its latency, its `reduction` meter from the applied gain; the ceiling test of section 6 through
+    every change and its reading.
+14. **P12, `compressor`** (P2a, P5, P10). 4.5: smoothing after the gain computer (D20), `key` a reshape in place
+    adding the `key` bank and its path, the level read from the new bank from the new code's first block, its
+    `reduction` meter from the follower; the tests of section 6 for the knee, `link`, `key` both ways and the
+    reading.
+15. **P13, `gate`** (P2a, P5, P12). 4.6: the level as `compressor`'s through a 20 ms peak hold, the gain's attack
+    and release, hold and hysteresis, `rangeDb` to silence, its `reduction` meter and `open` light.
+16. **P14, the editor's family tables** (none: built against `gain`, whose `trimDb.N` and `invert.N` share
     `channels`). D19 in `web/src/form.ts` and `components/SettingsForm.tsx`, from the schema's count rows alone;
     inactive members greyed as today; tests in `form.test.ts`; `editor.md#the-settings-form` says it.
-15. **P15, `tone`** (P2, P5). 4.10 as `src/nodes/tone`, and D17: `writing-a-node-type.md#worked-example-tone` shows its
+17. **P15, `tone`** (P2, P5). 4.10 as `src/nodes/tone`, and D17: `writing-a-node-type.md#worked-example-tone` shows its
     files, and `ear_doc_example_extract` (`test/doc_example.cmake`) checks each fenced block equal to its file rather
     than compiling a copy; the example's prose about refusing at configure becomes the clamp.
-16. **P16, a chain through the real ear** (P7, P8, P9, P11). A system test: `white` through `eq`, `crossover`,
+18. **P16, a chain through the real ear** (P2a, P7, P8, P9, P11). A system test: `white` through `eq`, `crossover`,
     `delay` and `limiter` into a `file` node, retuned by `node.set` and a gesture, `ms.1` changed in place and
-    `channels` reshaped while it records, the WAV checked continuous and under the ceiling, the records in order.
-17. **P17, delete this page** (all). With its row in `docs/design/README.md`, once every type is built and its
-    lasting parts are in the library docs; open question 1, if still open, moves to the page that designs the meter.
+    `channels` reshaped while it records, the WAV checked continuous and under the ceiling, the records in order,
+    and the limiter's `reduction` read from `levels` above 0 while the noise is over the ceiling (P2a's meters through
+    the real ear).
+19. **P17, delete this page** (all). With its row in `docs/design/README.md`, once every type is built and its
+    lasting parts are in the library docs; an owner question still open moves to the design page of what it holds
+    (owner question 1, if open then, to a page for the editor's meters).
 
 ## 9. Decisions taken, and the owner's answers
 
@@ -562,15 +669,19 @@ P14 are the editor's (`make web-test` as well as `make test`), and neither chang
 | D13 | Every processing type declares a path from each input bank to each output bank, with no delay unless it holds audio; `gain` too | Without a path a code is a latency barrier: a sink behind it stamps too late and a source before it is told no playback latency. A change version that declares any path replaces the plan, so it declares every path again |
 | D14 | `select`'s `input` is a choice of `none` and the bank names; one above `inputs` plays as `none`, and the `playing` field says what sounds | A choice reads as its bank in `ear.conf` and draws as a select. Refusing it would make lowering `inputs` refuse a file, which a family member above its count never does |
 | D15 | `eq`'s change of `type.N` seeds the new core with the old core's state and crossfades 20 ms; `crossover` runs all three slopes' cascades at all times and crossfades 50 ms between them, accepting a brief dip near the crossover frequency | A TPT band's responses share one core's state, so the seed is a warm start. Cascades of different orders share none: one started from rest would add a start-up transient (a period at 80 Hz is 12.5 ms), and running all three costs at most 8 sections per output per channel. Their phases differ near fc (up to 180°), so the mid-fade dip there is inherent to any crossfade; slope changes are rare, and a restart would be a gap of everything |
-| D16 | No gain-reduction field (`limiter`, `compressor`) and no open flag (`gate`) in v1 | A value that moves every block would write a status record each time it changes on standard output and to every client, and trip `ear.status-flapping` (10 changes in 10 s by default): status is for facts, not meters. Owner question 1 |
+| D16 | Revised 2026-11-29 (M4): `limiter`'s, `compressor`'s and `gate`'s gain reduction and `gate`'s open light are in this set, as type meters on the levels channel (4.11), never status fields. (It said first: none in v1, since a status field cannot carry them) | A value that moves every block would, as status, write a record each time it changes on standard output and to every client, and trip `ear.status-flapping` (10 changes in 10 s by default): status is for facts, not meters. The levels channel is already a meter's: a latest value per window, 30 a second, never queued, never on standard output |
 | D17 | `tone` replaces the worked example: `writing-a-node-type.md`'s example becomes `src/nodes/tone`'s files, and the doc check holds each fenced block equal to its file instead of compiling an extract | Two types named `tone` cannot share one build, and the example today teaches `.restarts("tone has no change in place yet")`, which M3 retires; the real type teaches live rows, a reshape's change version and D12 |
 | D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | The C++ allows a `db` taper from -60 to 0 and the editor draws it only above 0 today (`taper.ts`), so every threshold and `tone`'s level would be a linear fader |
 | D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
 | D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
 | D21 | A fade whose progress is the instance's finishes before a newer target starts (`delay`'s and `limiter`'s taps, `eq`'s type), or turns around from where it is when its weights are the state (`select`, `eq`'s bands, `crossover`'s slopes); never from `Stepped`'s `before` and `framesSince` | Those restart on a second edge, and a second commit can land within a fade; finishing first bounds what sounds at once to two taps or two cores, so the limiter's ceiling can be proved over two envelopes |
 | D22 | `crossover`'s `high` is inverted at `lr2` | Only `low − high` of LR2 is allpass; the in-phase sum notches at fc. Inverting keeps the page's promise, a flat sum at every slope, and is what LR2 crossovers do |
+| D23 | A type meter is one of two kinds: `reduction` (dB, 0 to a declared `max`, the window's largest) and `light` (on when on in any block of the window); the kind is open on the wire | The set's readouts are a gain reduction and an open state. A window's largest reduction and any block's light keep a 2 ms limit or a brief opening visible at 30 windows a second, as a level meter's peak does; an average would hide them |
+| D24 | A type meter is the node's, not a channel's: the most reduction of any channel, a light on when any channel's is | A linked type has one gain; an unlinked one's readout is what the most-reduced channel does, the one a listener hears change. A per-channel meter is an indexed meter, which waits for a user |
+| D25 | Type meters are folded in the configuration's realtime channels, read by the port block in its level window and carried in the same `levels` notification, under the feature `meters` (each schema's `meters`, the notification's `meters`) | One window for a node's ports and meters, so a GR bar and its port's level never disagree; the fold and its read are on the one data loop in one callback, so it is wait-free with no atomic; a code swapped in carries it on. Additive wire, gated as slices 5 and 6 gated theirs ([control-port.md](../control-port.md#protocol-and-features)) |
+| D26 | The editor draws each declared meter as a row under the box's outputs: a `reduction` as a bar hanging from 0 dB over 0 to `max`, a `light` as a lamp, "no reading" muted, from the schema alone | Beside the level meters, on their rows' geometry, so the box grows by a row per meter and nothing in `web/` names a type; whose components draw it is owner question 1 |
 
-**The owner's answers (2026-11-24 and 2026-11-25):**
+**The owner's answers (2026-11-24, 2026-11-25 and 2026-11-29):**
 
 | # | Question | Answer |
 |---|---|---|
@@ -579,9 +690,13 @@ P14 are the editor's (`make web-test` as well as `make test`), and neither chang
 | Q3 | Should `limiter` detect true peaks (4× oversampled, ITU-R BS.1770) rather than sample peaks? | No preference; the designer's choice stands: sample peaks in v1. True peaks matter for lossy re-encoding (`sendspin` out), and wait for a user |
 | Q4 | Should `eq`'s `freqHz`, `gainDb` and `q` be live? | All of them, and every other adjustment too: restarts must be justified (M3, D9, D10) |
 | Q5 | Should `crossover` be three-way natively? | No, as recommended. Chaining two is exact for Linkwitz-Riley once the low band gets the second crossover's phase from allpass `eq` bands: one `allPass` band for `lr4`, two (Q 0.541 and 1.307) for `lr8`; `lr2` would need a first-order allpass `eq` doesn't have (4.8) |
+| Q6 | A gain-reduction readout for `limiter` and `compressor`, and an open light for `gate`: in this set, or a later slice? | "In this set" (M4, 2026-11-29). The type meters of 4.11, D16 revised and D23 to D26, built by P2a and P5a and shown by P11, P12 and P13 |
 
 **Open for the owner:**
 
-1. A gain-reduction readout for `limiter` and `compressor` (and an open light for `gate`) needs a channel the framework
-   lacks: a type's own meter, carried like a port's level on the levels bell, not as status. Recommendation: ship v1
-   without it (D16) and design the meter as its own small slice when a readout is wanted.
+1. Who draws the type meters' bar and lamp (P5a)? The owner chose that patchbay's `Meter` owns the dB scale, and that
+   ear takes patchbay's model where it has the concept (2026-11-26, [editor.md](../editor.md#meters)); patchbay has no
+   gain-reduction bar or lamp. Recommendation: patchbay gains them (a `Meter` drawn from its right end over a declared
+   range, and a lamp, both on its tokens), and P5a takes the release that has them; if the owner would rather keep them
+   out of patchbay, ear draws both in its own component on patchbay's tokens, and nothing else in 4.11 changes. P2a
+   and every type's step need no answer.
