@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:2609d5c3cc82b8e8\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:def2b4e83b18e424\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,10 +40,11 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:2609d5c3cc82b8e8",
+        "typeSchemaHash": "fnv1a64:def2b4e83b18e424",
         "types": [
           "airplay",
           "card",
+          "crossover",
           "eq",
           "file",
           "gain",
@@ -59,7 +60,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:2609d5c3cc82b8e8",
+        "hash": "fnv1a64:def2b4e83b18e424",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -143,6 +144,79 @@
               }
             ],
             "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "crossover",
+            "outputs": [
+              "low",
+              "high"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 80,
+                "help": "the crossover frequency, low and high moving together; at or above half the graph rate it plays just below it",
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 20000,
+                "min": 20,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "default": "lr4",
+                "help": "12, 24 or 48 dB per octave; a change crossfades both outputs over 50 ms",
+                "key": "slope",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "lr2",
+                  "lr4",
+                  "lr8"
+                ]
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
           },
           {
             "actions": [],
@@ -1046,7 +1120,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:2609d5c3cc82b8e8",
+        "hash": "fnv1a64:def2b4e83b18e424",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -1130,6 +1204,79 @@
               }
             ],
             "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "crossover",
+            "outputs": [
+              "low",
+              "high"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 80,
+                "help": "the crossover frequency, low and high moving together; at or above half the graph rate it plays just below it",
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 20000,
+                "min": 20,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "default": "lr4",
+                "help": "12, 24 or 48 dB per octave; a change crossfades both outputs over 50 ms",
+                "key": "slope",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "lr2",
+                  "lr4",
+                  "lr8"
+                ]
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
           },
           {
             "actions": [],
@@ -2034,7 +2181,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:2609d5c3cc82b8e8",
+        "hash": "fnv1a64:def2b4e83b18e424",
         "notModified": true
       }
     },
@@ -2079,7 +2226,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:2609d5c3cc82b8e8",
+    "typeSchemaHash": "fnv1a64:def2b4e83b18e424",
     "types": [
       "airplay",
       "card",

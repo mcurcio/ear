@@ -1,6 +1,6 @@
 # Node types
 
-ear has ten built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has eleven built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -16,6 +16,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 | `mix` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
 | `select` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
 | `eq` | `in.1`..`in.N` | `out.1`..`out.N` | none |
+| `crossover` | `in.1`..`in.N` | `low.1`..`low.N`, `high.1`..`high.N` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
@@ -261,6 +262,81 @@ node eq room { bands 3; type.1 lowShelf; freqHz.1 120; gainDb.1 4; freqHz.2 2500
 - **Latency.** Its configuration declares `in` to `out` a path with no delay, as `gain`'s does
   ([above](#gain)), and its change version declares none, so the path stays across a reshape. A filter's phase is no
   held audio: an impulse through a 0 dB peak leaves on the frame it came in.
+- It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
+
+## `crossover`
+
+A Linkwitz-Riley split of every channel into `low` and `high`, for a sub and its satellites: `low.N` and `high.N` are
+`in.N` below and above the frequency, and their sum is `in.N` through an allpass, flat in magnitude. Its frequency and
+slope are live; its channel count reshapes it in place.
+
+```conf
+node crossover xo { channels 2; freqHz 80; }
+node mix sub { inputs 1; channels 1; }       # L and R lows fan into one input: the mono sub
+route xo:low.1 sub:in1.1;
+route xo:low.2 sub:in1.1;
+route sub:out.1 motu:play.3;
+route xo:high.1 motu:play.1;
+route xo:high.2 motu:play.2;
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `channels` | whole number | 1 to 64 | 2 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+| `freqHz` | decimal | 20 to 20000 Hz | 80 | live, ramped over 20 ms on its logarithm | `freqHz: must be a number of Hz from 20 to 20000` |
+| `slope` | choice | `lr2`, `lr4`, `lr8`: 12, 24 and 48 dB per octave | `lr4` | live, stepped, crossfaded over 50 ms | `slope: must be one of "lr2", "lr4" and "lr8"` |
+
+| Status field | Writer | Values | Shown |
+|---|---|---|---|
+| `clamped` | the code | `true` while the frequency is at or above half the graph rate | in the node's panel |
+
+- **The split.** Each slope is `ear_dsp`'s `LinkwitzRiley` ([writing-a-node-type.md](writing-a-node-type.md#filters)):
+  a first-, second- or fourth-order Butterworth squared on each output, so each is down 6 dB at the frequency and
+  falls 12, 24 or 48 dB per octave beyond it, and low plus high is an allpass, flat within 0.01 dB from 20 Hz to
+  20 kHz at every slope. **At `lr2` the `high` output is inverted:** a first-order Butterworth squared's in-phase sum
+  notches at the frequency, and only low minus high is allpass, so `high` is the high-pass negated; at `lr4` and `lr8`
+  both are in phase. A route that sums `low` and `high` again (or a listener between a sub and a satellite) hears the
+  flat sum at every slope.
+- **Three-way** is two crossovers chained, the second splitting the first's `high`. It is exact when the first's `low`
+  is given the second's phase by allpass [`eq`](#eq) bands at the second's frequency: one `allPass` band of Q 0.707 for
+  `lr4`, two of Q 0.541 and 1.307 for `lr8`. `lr2` would need a first-order allpass, which `eq` doesn't offer, so a
+  three-way chain at `lr2` is not exact.
+- **Live frequency.** A change of `freqHz` or `slope` is a [retune](architecture.md#retunes): no hook, no restart, no
+  `node` record. The frequency ramps over 20 ms on its logarithm and both outputs' filters are tuned together from
+  the ramped value, per piece of at most 32 frames while it moves ([writing-a-node-type.md](writing-a-node-type.md#filters)),
+  so low plus high stays flat as it moves: a sine through a split swept over the whole range and back within a
+  second, by edits 20 ms apart, keeps low plus high within 0.1 dB of it.
+- **A change of slope crossfades over 50 ms.** All three slopes' splits run on every channel at all times, so the
+  slope faded to has been running and carries no start-up transient. Each slope has a weight, and the weights sum to
+  1: the slope `slope` names rises by 1/50 ms a frame (frame i of the fade its (i + 1)th step, as a
+  [ramp](writing-a-node-type.md#live-rows)'s is) and the others fall in proportion, so once it reaches 1 the others are
+  exactly 0 and each output is the new slope's split exactly, as if it had always played. The weights are the state,
+  so a step in the middle of a fade turns it around from where it is (`lr4 → lr8 → lr4` within 25 ms: lr4 rises back
+  from a half over 25 ms; a third slope asked mid-fade rises from 0 over the full 50 ms while the other two fall
+  together), never a jump.
+- **What a fade mixes.** Two slopes' outputs differ in phase, so for the fade's few milliseconds each output is a mix
+  of two filters, not either one. Near the frequency it dips, to a null between `lr4` and `lr8` (180° apart there).
+  In its own band (`low` below the frequency, `high` above) each output stays between the two slopes' steady levels
+  but for a dip that shrinks away from the frequency: between `lr4` and `lr8` at most 1.5 dB an octave away and 0.15
+  dB three octaves away; between `lr2` and `lr8`, `low` at most 3.3 dB an octave away and 0.15 dB three octaves away;
+  between `lr2` and `lr4`, `low` within 0.02 dB. Since `lr2`'s `high` is the others' inverted far above the
+  frequency, a fade between `lr2` and `lr4` or `lr8` takes `high` through a null at its middle there (three octaves
+  up, 25 dB down against `lr4`, 14 dB against `lr8`): the satellites fade out and back in, inverted, over the 50 ms.
+  A change of slope is rare, and a restart would be a gap of everything; the fade is never a click.
+- **Clamping.** A frequency at or above half the graph rate (above 0.499 of it, `ear_dsp`'s `maxCycles`; only a rate
+  under 40 kHz has one in the range) plays just below it, and the status flag `clamped` says so, as [`eq`](#eq)'s
+  does: worked out each block from the row's target, so it changes only when a value set crosses the bound, never
+  during a ramp.
+- **Channels in place.** A change of `channels` is a [reshape in place](architecture.md#reshapes), never a stop. The
+  splits' state and the slopes' weights are the instance's, so the channels kept play on sample for sample across the
+  swap, a fade in flight included; a channel added starts from rest.
+- **A start begins from rest.** A start after a stop plays as a new node does: every split at rest and the weights
+  settled on the slope it reads then, with nothing left from before the stop; the start's own 5 ms fade-in is the
+  framework's ([architecture.md](architecture.md#fades)).
+- **Latency.** Its configuration declares `in` to `low` and `in` to `high` paths with no delay, so latency beyond
+  either output reaches every source upstream (beyond `low` 256 frames and beyond `high` 512, `in` is told
+  `{256, 512}`), and its change version declares none, so the paths stay across a reshape. A filter's phase is no
+  held audio: an impulse leaves both outputs on the frame it came in.
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 
 ## `file`
