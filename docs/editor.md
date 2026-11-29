@@ -1140,7 +1140,8 @@ holds the rules, `actions.test.ts` tests them; `components/ActionBar.tsx` draws 
   argument drawn and checked as the settings form draws a field ([the settings form](#the-settings-form)): a
   problem disables the send, an empty optional argument is left out, and Cancel closes it.
 - **Its buttons** are patchbay's small `Button`s, wrapping; an argument form's rows are patchbay's `Field`s as the
-  settings form's are, and its send and Cancel small Buttons too.
+  settings form's are (a flag a `Checkbox` with its help and problem under it, as there), and its send and Cancel
+  small Buttons too.
 - **While in flight** its button is busy (patchbay's spinner over its words, presses ignored); its answer can take up
   to 10 s.
 - **A refusal** shows under the bar as well as in a toast, as a lifecycle refusal does
