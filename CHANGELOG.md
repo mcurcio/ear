@@ -1,3 +1,13 @@
+## [5.2.0](https://github.com/mcurcio/ear/compare/v5.1.0...v5.2.0) (2026-11-29)
+
+### Features
+
+* **airplay:** AirPlay status and events on the wire ([b14302c](https://github.com/mcurcio/ear/commit/b14302c2e60b9813bf8e0d0ff59349dff25ad931))
+
+### Bug Fixes
+
+* **scripts:** end dev.sh's container with its client, one make per checkout ([aadb2e0](https://github.com/mcurcio/ear/commit/aadb2e076d4b517aa22528bde7a6731502545e7b))
+
 ## [5.1.0](https://github.com/mcurcio/ear/compare/v5.0.0...v5.1.0) (2026-11-29)
 
 ### Features
