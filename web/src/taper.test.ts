@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import { dbPoints, roundedValue, taperOf, travelOf, valueAfterKey, valueAt, valueText, type TaperRow } from "./taper";
 
 const gainDb: TaperRow = { min: -90, max: 24, taper: "db", unit: "dB", decimals: 1, minIsSilence: true };
+// Ranges that end at 0 dB: a threshold (-90 to 0) and one from -60 exactly, as ear allows.
+const floorDb: TaperRow = { min: -90, max: 0, taper: "db", unit: "dB", decimals: 1 };
+const sixtyDb: TaperRow = { min: -60, max: 0, taper: "db", unit: "dB", decimals: 1 };
 const trimDb: TaperRow = { min: -24, max: 24, taper: "linear", unit: "dB", decimals: 1 };
 const freqHz: TaperRow = { min: 20, max: 20000, taper: "log", unit: "Hz", decimals: 0 };
 
@@ -30,8 +33,46 @@ describe("the tapers", () => {
     expect(valueAt(gainDb, 0.05)).toBeCloseTo(-75, 9);
   });
 
+  it("db on a range that ends at 0 dB stretches its points up to 0 dB over the whole travel", () => {
+    expect(taperOf(floorDb)).toBe("db");
+    expect(valueAt(floorDb, 0)).toBe(-90);
+    expect(valueAt(floorDb, 1)).toBe(0);
+    for (const [t, db] of dbPoints) expect(valueAt(floorDb, t / 0.75)).toBeCloseTo(db, 9);
+    expect(valueAt(floorDb, 0.6)).toBeCloseTo(-20, 9);
+    expect(valueAt(floorDb, 0.9)).toBeCloseTo(-5, 9);
+    expect(travelOf(floorDb, -10)).toBeCloseTo(0.8, 9);
+  });
+
+  it("db from -60 exactly starts at -60 and drops the point it shares with min", () => {
+    expect(taperOf(sixtyDb)).toBe("db");
+    expect(valueAt(sixtyDb, 0)).toBe(-60);
+    expect(valueAt(sixtyDb, 1)).toBe(0);
+    expect(valueAt(sixtyDb, 0.25 / 0.75)).toBeCloseTo(-40, 9);
+    expect(valueAt(sixtyDb, 0.8)).toBeCloseTo(-10, 9);
+    expect(travelOf(sixtyDb, -60)).toBe(0);
+    expect(travelOf(sixtyDb, -50)).toBeCloseTo(0.5 * (0.25 / 0.75), 9);
+    // From -60 to above 0 the other points stay where they are.
+    const toTwelve: TaperRow = { ...sixtyDb, max: 12 };
+    expect(valueAt(toTwelve, 0)).toBe(-60);
+    expect(valueAt(toTwelve, 0.25)).toBeCloseTo(-40, 9);
+    expect(valueAt(toTwelve, 0.75)).toBeCloseTo(0, 9);
+    expect(valueAt(toTwelve, 1)).toBe(12);
+  });
+
+  it("the db travel rises with the value on every range it draws", () => {
+    for (const row of [gainDb, floorDb, sixtyDb, { ...sixtyDb, max: 0.5 }]) {
+      let last = -Infinity;
+      for (let i = 0; i <= 1000; ++i) {
+        const v = valueAt(row, i / 1000);
+        expect(Number.isFinite(v)).toBe(true);
+        expect(v).toBeGreaterThan(last);
+        last = v;
+      }
+    }
+  });
+
   it("each inverse gives back the travel, and clamps outside the range", () => {
-    for (const row of [gainDb, trimDb, freqHz]) {
+    for (const row of [gainDb, floorDb, sixtyDb, trimDb, freqHz]) {
       for (let i = 0; i <= 100; ++i) expect(travelOf(row, valueAt(row, i / 100))).toBeCloseTo(i / 100, 9);
     }
     expect(travelOf(gainDb, -200)).toBe(0);
@@ -44,6 +85,8 @@ describe("the tapers", () => {
     expect(taperOf(trimDb)).toBe("linear");
     expect(taperOf({ ...trimDb, taper: "db" })).toBe("linear");
     expect(taperOf({ min: -40, max: 12, taper: "db" })).toBe("linear");
+    expect(taperOf({ min: -59.9, max: 0, taper: "db" })).toBe("linear");
+    expect(taperOf({ min: -90, max: -0.1, taper: "db" })).toBe("linear");
     expect(taperOf(gainDb)).toBe("db");
     expect(taperOf({ min: 0, max: 10, taper: "log" })).toBe("linear");
     expect(taperOf(freqHz)).toBe("log");

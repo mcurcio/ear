@@ -15,10 +15,11 @@ export const dbPoints: readonly (readonly [number, number])[] = [
   [0.75, 0],
 ];
 
-/** The taper a row is mapped by: db only when its range holds every point; log only above zero; else linear. */
+/** The taper a row is mapped by: db only from -60 dB or lower to 0 dB or higher, as ear allows; log only above zero;
+ * else linear. */
 export function taperOf(row: TaperRow): "linear" | "log" | "db" {
   const { min, max } = bounds(row);
-  if (row.taper === "db" && min < -60 && max > 0) return "db";
+  if (row.taper === "db" && min <= -60 && max >= 0) return "db";
   if (row.taper === "log" && min > 0 && max > min) return "log";
   return "linear";
 }
@@ -27,9 +28,14 @@ function bounds(row: TaperRow): { min: number; max: number } {
   return { min: row.min ?? 0, max: row.max ?? 1 };
 }
 
-/** The db taper's points with its ends: (0, min) and (1, max). */
+/** The db taper's points with its ends, (0, min) and (1, max): a point at or below min is dropped, and on a range that
+ * ends at a point's dB (0) the points up to it are stretched over the whole travel, so that point lands at 1. */
 function dbCurve(min: number, max: number): (readonly [number, number])[] {
-  return [[0, min], ...dbPoints, [1, max]];
+  const kept = dbPoints.filter(([, db]) => db > min && db <= max);
+  const last = kept[kept.length - 1];
+  const top = last !== undefined && last[1] === max ? last[0] : 1;
+  const inside = kept.filter(([, db]) => db < max).map(([t, db]) => [t / top, db] as const);
+  return [[0, min], ...inside, [1, max]];
 }
 
 const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);

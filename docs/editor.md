@@ -689,7 +689,7 @@ the focus. The wheel moves only a focused control, 1% a notch, and then never sc
 |---|---|
 | `linear` | `min + t × (max − min)` |
 | `log` | `min × (max / min)^t`, only when `min` is above 0 |
-| `db` | piecewise linear through (0, min), (0.10, -60), (0.25, -40), (0.45, -20), (0.60, -10), (0.75, 0), (1, max), only when `min` is below -60 and `max` above 0 |
+| `db` | piecewise linear through (0, min), (0.10, -60), (0.25, -40), (0.45, -20), (0.60, -10), (0.75, 0), (1, max), only when `min` is -60 or below and `max` 0 or above, as ear allows ([writing-a-node-type.md](writing-a-node-type.md#decimal-rows)); a point at or below `min` is dropped (from -60 exactly the curve starts at (0, -60)), and on a range that ends at 0 dB the points are stretched over the whole travel, each at its travel ÷ 0.75, so 0 dB is at 1 (a threshold from -90 to 0 has -60 at 0.133 and -10 at 0.8) |
 
 A row whose taper cannot be drawn as asked maps linearly, and a `dB` unit does not imply the `db`
 taper (`trimDb`, from -24 to +24, is `linear`). The value is shown at the row's `decimals` with its

@@ -3,7 +3,8 @@
 Status: designed against what slices 3d, 5 and 6 built; not built but for `gain`, `mix` and `select`
 ([node-types.md](../node-types.md#gain), [#mix](../node-types.md#mix), [#select](../node-types.md#select)),
 `ear_dsp`'s first blocks ([architecture.md](../architecture.md#packages)) and the type meters' framework and wire
-([writing-a-node-type.md](../writing-a-node-type.md#meters)). The owner answered its
+([writing-a-node-type.md](../writing-a-node-type.md#meters)) and the editor's `db` taper on a range that ends at 0 dB
+([editor.md](../editor.md#faders-and-knobs)). The owner answered its
 questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
 justified, and the dynamics types' readouts (gain reduction, a gate's open light) are in this set, as the type meters
 of section 4.11, which patchbay draws (P5a waits on the patchbay release that has them, 4.11). It sets out the catalogue of processing node types (transforms, in [the timing
@@ -109,8 +110,8 @@ weights and `crossover`'s slopes turn around.
 
 A dB row's taper is `db` when its range reaches from -60 or lower to 0 or higher (`mix`'s levels, every threshold,
 `rangeDb`, `tone`'s `levelDb`), else `linear` (`ceilingDb`, `makeupDb`, `eq`'s `gainDb.N`); a frequency's and a Q's is
-`log`. The editor draws `db` only for a range that goes above 0 dB today; step P5 makes it draw ranges that end at
-0 dB (D18).
+`log`. The editor draws `db` on every such range, those that end at 0 dB included
+([editor.md](../editor.md#faders-and-knobs)).
 
 No type here has a `check` across rows, so none can refuse a retune, and no gesture on one is ever aborted `crossed`.
 
@@ -448,8 +449,9 @@ When built: `docs/node-types.md` gains a section per type, a row in its ports ta
 `test/protocol/types.json` gains each type's schema and its new hash, regenerated from the real ear in the type's
 commit ([control-port.md](../control-port.md#type-schemas)). The wire does not change: the feature `meters` is built
 ([control-port.md](../control-port.md#levels)), and every kind and mark the types' rows use is already on it. The
-editor draws any type from its schema; it gains three things nothing in `web/` names a type for: the `db` taper on
-ranges that end at 0 dB (D18), families that share a count row drawn as one table (D19), and the type meters (D26). A type folder registers itself ([writing-a-node-type.md](../writing-a-node-type.md#layout-and-registration)),
+editor draws any type from its schema; it gains two things nothing in `web/` names a type for: families that share a count row drawn as one table (D19),
+and the type meters (D26); the `db` taper on ranges that end at 0 dB is built
+([editor.md](../editor.md#faders-and-knobs)). A type folder registers itself ([writing-a-node-type.md](../writing-a-node-type.md#layout-and-registration)),
 so nothing else names it. The worked example becomes `tone`'s own files (D17).
 
 ## 8. Steps
@@ -468,9 +470,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
    [control-port.md](../control-port.md#levels)).
 4. **P3, `mix`**: built ([node-types.md](../node-types.md#mix)).
 5. **P4, `select`**: built ([node-types.md](../node-types.md#select)).
-6. **P5, the editor's `db` taper to 0 dB** (none). D18 in `web/src/taper.ts` and its tests, and
-   `editor.md#faders-and-knobs`'s taper table; a range from -60 exactly is drawn too, as the C++ allows. Before P12,
-   P13 and P15, so their -60 to 0 and -90 to 0 dB rows are never first drawn as linear faders.
+6. **P5, the editor's `db` taper to 0 dB**: built ([editor.md](../editor.md#faders-and-knobs)).
 7. **P5a, the editor draws the type meters** (P2a, and the editor on patchbay, which master's #34 brings to this
    branch through `claude/slice-6`). 4.11's editor part (D26): a meter row per declared meter below every port row
    (after the stacked outputs, before the line and footer), a `reduction` bar from 0 dB to `max` with its 1.5 s hold,
@@ -547,7 +547,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D15 | `eq`'s change of `type.N` seeds the new core with the old core's state and crossfades 20 ms; `crossover` runs all three slopes' cascades at all times and crossfades 50 ms between them, accepting a brief dip near the crossover frequency | A TPT band's responses share one core's state, so the seed is a warm start. Cascades of different orders share none: one started from rest would add a start-up transient (a period at 80 Hz is 12.5 ms), and running all three costs at most 8 sections per output per channel. Their phases differ near fc (up to 180°), so the mid-fade dip there is inherent to any crossfade; slope changes are rare, and a restart would be a gap of everything |
 | D16 | Revised 2026-11-29 (M4): `limiter`'s, `compressor`'s and `gate`'s gain reduction and `gate`'s open light are in this set, as type meters on the levels channel (4.11), never status fields. (It said first: none in v1, since a status field cannot carry them) | A value that moves every block would, as status, write a record each time it changes on standard output and to every client, and trip `ear.status-flapping` (10 changes in 10 s by default): status is for facts, not meters. The levels channel is already a meter's: a latest value per window, 30 a second, never queued, never on standard output |
 | D17 | `tone` replaces the worked example: `writing-a-node-type.md`'s example becomes `src/nodes/tone`'s files, and the doc check holds each fenced block equal to its file instead of compiling an extract | Two types named `tone` cannot share one build, and the example today teaches `.restarts("tone has no change in place yet")`, which M3 retires; the real type teaches live rows, a reshape's change version and D12 |
-| D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | The C++ allows a `db` taper from -60 to 0 and the editor draws it only above 0 today (`taper.ts`), so every threshold and `tone`'s level would be a linear fader |
+| D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | Built ([editor.md](../editor.md#faders-and-knobs)) |
 | D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
 | D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
 | D21 | A fade whose progress is the instance's finishes before a newer target starts (`delay`'s and `limiter`'s taps, `eq`'s type), or turns around from where it is when its weights are the state (`select`, `eq`'s bands, `crossover`'s slopes); never from `Stepped`'s `before` and `framesSince`. The rule and the two fades `TapCrossfade` and `EqualPowerFade` are built ([writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)) | Those restart on a second edge, and a second commit can land within a fade; finishing first bounds what sounds at once to two taps or two cores, so the limiter's ceiling can be proved over two envelopes |
