@@ -1,14 +1,14 @@
 // The inspector's settings form (docs/editor.md#the-settings-form): one field per row of the node type's schema, each
 // with its draft, its hints from the schema alone and ear's refusal placed under the key it names; Apply sends the
 // drafts as one node.set, asking first when the dry run says the node restarts, reshapes or loses routes. A live flag or
-// select is sent at once by its own node.set, with no draft, and says which other nodes the same edit changed; a live
-// number is a fader or a field sent on Enter (LiveControls.tsx); a row marked valuesFrom "soundCards" is the card pick
+// select is sent at once by its own node.set, with no draft (a flag patchbay's Switch), and says which other nodes the same
+// edit changed; a live number is patchbay's Fader with a NumberStepper, or a NumberStepper alone (LiveControls.tsx); a row marked valuesFrom "soundCards" is the card pick
 // (SoundCardPick.tsx), whose choice is a draft as a typed value is. The logic is form.ts; ear judges every value. Each row
 // is patchbay's Field around its control (Select, TextInput, Checkbox, or a live control); families that share a count
 // row are one plain table, a cell per member holding the same control; the question Apply asks is a warning Banner, and
 // Apply and Discard patchbay's Buttons.
 import { Banner } from "@mcurcio/patchbay/composites";
-import { Button, Checkbox, Field, Select, TextInput } from "@mcurcio/patchbay/primitives";
+import { Button, Checkbox, Field, Select, Switch, TextInput } from "@mcurcio/patchbay/primitives";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   alsoChangedWords,
@@ -81,6 +81,18 @@ function SettingField({
   const cellAria =
     cell && field.problem !== undefined ? { "aria-describedby": problemId, "aria-invalid": true as const } : {};
   const control = (() => {
+    // A live flag is sent at once, so it is a switch (patchbay's model: a switch acts now, a checkbox waits for Apply).
+    if (field.control === "flag" && field.atOnce === true)
+      return (
+        <Switch
+          id={id}
+          {...cellAria}
+          {...(cell ? { "aria-label": field.key } : { label })}
+          checked={field.value === true}
+          disabled={disabled}
+          onChange={(checked) => onChange(checked)}
+        />
+      );
     if (cell && field.control === "flag" && field.live === undefined)
       return (
         <Checkbox

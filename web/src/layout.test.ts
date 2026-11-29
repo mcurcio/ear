@@ -2,6 +2,8 @@
 // user placed keeps its position.
 import { describe, expect, it } from "vitest";
 import {
+  NODE_CALLOUT,
+  NODE_CONTROLS,
   NODE_FOOTER,
   NODE_HEADER,
   NODE_LINE,
@@ -88,6 +90,23 @@ describe("a box's rows of readings", () => {
     expect(gap(new Places(undefined, () => gate).place(metered, new Map()))).toBe(
       NODE_HEADER + 2 * NODE_PAD + 2 * NODE_ROW + 40,
     );
+  });
+});
+
+describe("a box's callout and controls rows", () => {
+  const running = graph.nodes.find((node) => node.state === "running" && (node.companions ?? []).length === 0)!;
+  const bare: GraphNode = { ...running, inputs: [], outputs: [] };
+
+  it("count the knobs' row with feature gestures, for a type with one or two live ramped decimals", () => {
+    const gain = typeSchema("gain");
+    expect(nodeSize(bare, gain, ["gestures"]).height).toBe(NODE_HEADER + NODE_CONTROLS);
+    expect(nodeSize(bare, gain, []).height).toBe(NODE_HEADER);
+  });
+
+  it("count the callout row while a callout field is not at its initial value", () => {
+    const sendspin = typeSchema("sendspin");
+    expect(nodeSize({ ...bare, status: { pairingCode: "" } }, sendspin).height).toBe(NODE_HEADER);
+    expect(nodeSize({ ...bare, status: { pairingCode: "123-456" } }, sendspin).height).toBe(NODE_HEADER + NODE_CALLOUT);
   });
 });
 

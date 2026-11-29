@@ -119,10 +119,7 @@ model; nothing of ear's look was kept for its own sake.
   (`Counters.tsx`, a plain table), the lifecycle bar's segmented row (patchbay's Buttons in ear's row), the route panel's `node:port` buttons, the JSON settings textareas for an ear without `node-text`, the
   settings form's and an action's argument form's layout from the type schema (each row patchbay's `Field` around its
   `Select`, `TextInput` or `Checkbox`; the owner deferred a schema form of patchbay's), the card pick's row (patchbay's
-  `Select` or `TextInput` beside its `Button`, [below](#the-card-pick)), the live controls' faders and
-  knobs (`LiveControls.tsx`: patchbay draws no range control, so the track, dial and hidden range input are ear's, in
-  patchbay's tokens, and their number field and steppers patchbay's `TextInput` and `Button`s,
-  [below](#live-numbers-faders-and-knobs)), a family's strip behind a disclosure and the families' tables (a plain
+  `Select` or `TextInput` beside its `Button`, [below](#the-card-pick)), a family's strip behind a disclosure and the families' tables (a plain
   table, each cell's control patchbay's, [below](#the-settings-form)), the node panel's diagnostics
   and activity lists, the inspector's several-selected list, the
   companions' list in the node panel, the minimap's state colours and the wordmark. `editor.css` gives these plain
@@ -333,10 +330,10 @@ unfolding is a resize, so the layout follows it and the view fits itself again u
   covers the drawer, and pads its top bar, sides and drawer by the safe-area insets, so a notch, the rounded corners
   and the home indicator never cover a control.
 
-A box's knob takes every touch (`touch-action: none`) and a form's fader only a horizontal one (`pan-y`), and a
-touch the browser takes back ends the gesture ([faders and knobs](#faders-and-knobs)); the hand check on an iPad and
-an Android phone is owed ([testing.md](testing.md#what-ci-does-not-prove)). The steppers beside a live number are
-40 px for a finger.
+A box's knob and a form's fader take every touch (`touch-action: none`), and a touch the browser takes back ends the
+gesture ([faders and knobs](#faders-and-knobs)); the hand check on an iPad and an Android phone is owed
+([testing.md](testing.md#what-ci-does-not-prove)). The steppers beside a live number are patchbay's, 36 px for a
+finger.
 
 Hover tooltips (a meter's dBFS, a badge's drop count) do not exist on a touch screen; the inspector shows the
 selected node's or route's facts in words instead. Checked in Chromium's touch emulation at both sizes, not yet on
@@ -487,10 +484,11 @@ node panel's box. While the palette is open only `⌘K` acts (closing it); while
 its dialog holds the focus and Escape, its close button or a press on the scrim closes it. *Why that filter:* it is
 patchbay's keyboard model (2026-11-26), and React Flow 12.12.0 skips input, select, textarea, contenteditable and
 anything inside `.nokey` for Delete by the same rule (its `isInputDOMNode`, checked in the pinned package), so its
-keys and the editor's coexist with the focus in the inspector's text. A fader's or knob's hidden range input is
+keys and the editor's coexist with the focus in the inspector's text. A fader's or knob's range input is
 inside `.nokey` ([below](#faders-and-knobs)), so with one focused `F`, `L`, `M`, `A`, `?` and Escape are not
-shortcuts and Delete and Backspace remove nothing; the input's own keys (arrows, Page Up and Down, Home, End, Escape)
-move it or cancel its gesture. A range input outside `.nokey` (none today) is not a text field.
+shortcuts and Delete and Backspace remove nothing; the input's own keys (arrows, Page Up and Down, Home, End, Enter,
+Escape, Delete and Backspace's reset) are patchbay's, which marks each handled. A range input outside `.nokey` (none
+today) is not a text field.
 
 ## Adding a node
 
@@ -694,14 +692,17 @@ while the node plays, with no restart and no Apply: ear [retunes](architecture.m
 `web/src/form.ts` decides each field's control from the schema alone, `web/src/live.ts`
 (`live.test.ts`) when the controls are disabled and whose value they show, `web/src/taper.ts`
 (`taper.test.ts`) the fader's mapping, `web/src/gesture.ts` (`gesture.test.ts`) the drag, and
-`components/LiveControls.tsx` draws them. Nothing here names a node type.
+`components/LiveControls.tsx` hands them to patchbay's `Fader`, `Knob`, `NumberStepper` and `Switch`
+([its docs](https://github.com/mcurcio/patchbay/blob/v0.15.0/docs/components.md#range-controls)). Nothing here names a
+node type. *Why patchbay's:* the owner's principle, patchbay's model where it has the concept (2026-11-26); patchbay
+0.15.0 has the range controls, so ear's own track, dial and hidden input went.
 
 | Row | Control | Commits |
 |---|---|---|
 | decimal or whole number, not live | a number field ([above](#the-settings-form)) | Apply |
-| live ramped decimal, with feature `gestures` | a fader mapped by its `taper`, with a number field beside it | a gesture ([below](#gestures-in-the-editor)); the field by `node.set` on Enter |
-| live flag, live choice | a switch, a select | `node.set` at once, with the `alsoChanged` notice ([above](#the-settings-form)) |
-| live whole number, live stepped decimal, and a live ramped decimal without `gestures` | steppers (− and +) and a number field | `node.set` on Enter or a step |
+| live ramped decimal, with feature `gestures` | patchbay's `Fader` mapped by its `taper`, with a `NumberStepper` beside it | a gesture ([below](#gestures-in-the-editor)); the stepper as below |
+| live flag, live choice | patchbay's `Switch`, a `Select` | `node.set` at once, with the `alsoChanged` notice ([above](#the-settings-form)) |
+| live whole number, live stepped decimal, and a live ramped decimal without `gestures` | patchbay's `NumberStepper`: a number field and its − and + steppers, at the row's places and unit | `node.set` when its gesture ends at another value: Enter, a stepper's press, or the focus leaving after an arrow key |
 | family | one control per member, as its kind, in its family's column of a table when it shares its count row; above 8 members or rows a compact strip behind a disclosure ([above](#the-settings-form)) | as its kind |
 | restart row | as before, its hint "restarts the node: <restartReason>" | Apply, which asks first |
 
@@ -709,14 +710,15 @@ while the node plays, with no restart and no Apply: ear [retunes](architecture.m
 switch or a select is one click, not a drag; a gesture moves only live ramped decimals
 ([control-port.md](control-port.md#gestures)).
 
-- **The box's knobs.** With `gestures`, a node box draws a knob, in its footer ([the node box](#the-node-box)), for each live
-  ramped decimal outside a family when its type has one or two of them (`gain`: `gainDb`), with the
-  key and its value in words. A type with three or more draws none: its form has them.
+- **The box's knobs.** With `gestures`, a node box draws patchbay's `Knob`, in NodeBox's controls row ([the node
+  box](#the-node-box)), for each live ramped decimal outside a family when its type has one or two of them (`gain`:
+  `gainDb`), the key above it and its value in words under it. A type with three or more draws none: its form has
+  them.
 - **Following ear.** A control shows its own gesture's value while the person holds it, else the
   hand of another editor holding it (the graph's per-node `gestures`), else the node's value, else
-  the row's default. A held field's number shows the hand's value at the row's places; a live
-  number's typed text is the person's until Enter sends it or the field loses the focus (then it
-  shows ear's again).
+  the row's default. The stepper beside a held fader shows the hand's value at the row's places; a
+  live number's typed text is the person's until Enter sends it, and is dropped when the field loses
+  the focus (patchbay's `NumberStepper`).
 - **Disabled.** Every live control is disabled while the connection is not open, while `ear.conf`
   has errors and while the graph refused it (no edit could commit then), saying which beside it; a
   fader or knob another editor holds is disabled, "held by another editor". A refused `node.set`
@@ -724,12 +726,16 @@ switch or a select is one click, not a drag; a gesture moves only live ramped de
 
 ### Faders and knobs
 
-The form's faders are horizontal and follow the pointer: a press puts the value under it. A box's
-knob is dragged vertically, 200 px the whole travel (Shift 2000 px). Double-click or Alt-click sets
-the row's default as one gesture (begun and ended at once; on a click's end still on its way, after
-it). The arrow keys begin a gesture on the first press and step 1% of the travel (Shift 0.1%), Page
-Up and Down 10%, Home and End the ends; it ends 400 ms after the last key or when the control loses
-the focus. The wheel moves only a focused control, 1% a notch, and then never scrolls the page.
+patchbay's `Fader` and `Knob` draw them and take the pointer and the keys; ear gives each the row's range, taper,
+places, unit and silent min (`taper.ts`'s `rangeSpecOf`), the value it shows, its default as the reset, and its
+gesture's callbacks, which drive ear's gesture ([below](#gestures-in-the-editor)). The form's faders are horizontal
+and follow the pointer: a press puts the value under it. A box's knob is dragged vertically, 200 px the whole travel
+(Shift 2000 px). A double-click, Delete or Backspace sets the row's default as one gesture (begun, moved and ended; on
+an end still on its way, after it). The arrow keys begin a gesture on the first press and step 1% of the travel
+(Shift 0.1%, at least one of the row's places), Page Up and Down 10%, Home and End the ends; the gesture ends on
+Enter or when the control loses the focus, and Escape cancels it. The keys, the pointer, the reset and their words
+are patchbay's ([range gestures](https://github.com/mcurcio/patchbay/blob/v0.15.0/docs/components.md#range-gestures)).
+patchbay's controls take no wheel and no Alt-click, so neither moves them.
 
 | Taper | Value at travel `t` (0..1) |
 |---|---|
@@ -737,25 +743,23 @@ the focus. The wheel moves only a focused control, 1% a notch, and then never sc
 | `log` | `min × (max / min)^t`, only when `min` is above 0 |
 | `db` | piecewise linear through (0, min), (0.10, -60), (0.25, -40), (0.45, -20), (0.60, -10), (0.75, 0), (1, max), only when `min` is -60 or below and `max` 0 or above, as ear allows ([writing-a-node-type.md](writing-a-node-type.md#decimal-rows)); a point at or below `min` is dropped (from -60 exactly the curve starts at (0, -60)), and on a range that ends at 0 dB the points are stretched over the whole travel, each at its travel ÷ 0.75, so 0 dB is at 1 (a threshold from -90 to 0 has -60 at 0.133 and -10 at 0.8) |
 
-A row whose taper cannot be drawn as asked maps linearly, and a `dB` unit does not imply the `db`
-taper (`trimDb`, from -24 to +24, is `linear`). The value is shown at the row's `decimals` with its
-unit, and as `-inf dB` at a `minIsSilence` min. What a fader sends is unrounded; ear rounds the end
-to the reach's `decimals`.
+The mapping is patchbay's (`rangeValueAt`, its `DB_TAPER_POINTS`); `taper.ts` says only which taper a row is drawn
+with, and `taper.test.ts` pins patchbay's mapping to this table. A row whose taper cannot be drawn as asked maps
+linearly, and a `dB` unit does not imply the `db` taper (`trimDb`, from -24 to +24, is `linear`). The value is shown
+at the row's `decimals` with its unit, and as `-inf dB` at a `minIsSilence` min (ear's word, the controls'
+`labels.silence`). What a control sends is rounded to the row's places; ear rounds the end to the reach's
+`decimals`.
 
-- **Accessible.** Each fader and knob is drawn over a visually hidden native `<input
-  type="range">` (0 to 1000 in thousandths of the travel, a step of 10), which takes the focus and
-  the keys and carries `aria-valuetext` ("-3.5 dB", "-inf dB"), so a touch screen reader
-  (VoiceOver, TalkBack) adjusts it by a swipe, which it cannot do for a custom `role="slider"`; an
-  assistive change is a gesture begun, stepped and ended as the arrow keys' is. The focus rings the
-  whole control.
-- **On the canvas.** A box's knobs carry React Flow's `nodrag`, `nowheel`, `nopan` and `nokey`
-  classes and `touch-action: none`, so a drag on one moves the knob, never the box or the view. The
-  form's faders carry `nokey` and `touch-action: pan-y`, so a vertical swipe that starts on one
-  scrolls the drawer and a horizontal one drags.
+- **Accessible.** Each is patchbay's control over a native `<input type="range">` that takes the focus and the keys
+  and carries `aria-valuetext` ("-3.5 dB", "-inf dB"), so a touch screen reader (VoiceOver, TalkBack) adjusts it by
+  a swipe; an assistive change is a gesture as the arrow keys' is.
+- **On the canvas.** NodeBox's controls row carries React Flow's `nodrag`, `nopan` and `nokey`, so a drag on a knob
+  moves the knob, never the box or the view, and its keys move no node; the form's faders carry `nokey`. Both take
+  every touch (`touch-action: none`, patchbay's), so a drag that starts on one never scrolls.
 - **Pointer capture.** A press captures the pointer; its release, `pointercancel` and
-  `lostpointercapture` all end the gesture, so a touch the browser takes over (a scroll, a system
-  gesture) ends it at the value shown. That a cancelled touch really fires `lostpointercapture` on
-  iPad Safari and Android Chrome is checked by hand ([testing.md](testing.md#what-ci-does-not-prove)).
+  `lostpointercapture` all end the gesture, so a touch the browser takes over (a system gesture) ends it at the value
+  shown. That a cancelled touch really fires `lostpointercapture` on iPad Safari and Android Chrome is checked by hand
+  ([testing.md](testing.md#what-ci-does-not-prove)).
 
 ### Gestures in the editor
 
@@ -767,23 +771,23 @@ moves them by hand. Each server text reaches the machines after the graph took i
 
 | State | Input | Sends | Next |
 |---|---|---|---|
-| idle | press, or first key | `gesture.begin` | beginning (intent: hold) |
+| idle | the control's begin (a press, a first key, a reset) | `gesture.begin` | beginning (intent: hold) |
 | beginning | 200 ms with no reply | — | beginning, shown pending (dimmed) |
 | beginning | move | nothing (keeps the newest) | beginning |
-| beginning | release / Escape | nothing yet | beginning (intent: end / cancel) |
+| beginning | the control's end / cancel | nothing yet | beginning (intent: end / cancel) |
 | beginning | reply, intent hold | the kept value as tick 1, if it moved | active |
 | beginning | reply, intent end | `gesture.end`, with the shown value if it moved | ending |
 | beginning | reply, intent cancel | `gesture.cancel` | idle |
 | beginning | refusal | — | idle; snaps back; a toast names the code (`parameter-held` says how long the holder has been silent); `not-live` with `change` `live` sends the field's `node.set` of the moved value instead |
 | beginning | connection lost | — | idle; an answer arriving after it is cancelled |
-| active | move | `gesture.change` (notification), at most one per animation frame, the newest | active |
+| active | the control's change | `gesture.change` (notification), at most one per animation frame, the newest | active |
 | active | 10 s with no tick | the last tick again (the begin's value if it never moved) | active |
-| active | press or key on the same control (a pointer during a keyboard gesture, or the reverse) | nothing: the same gesture goes on; the keys' 400 ms end waits while the pointer holds | active |
-| active | release, `pointercancel`, `lostpointercapture`, the focus lost, window `blur`, `visibilitychange` to hidden | `gesture.end` with the shown value (none if it never moved) | ending |
-| active | Escape | `gesture.cancel` | idle |
-| ending | reply | — | idle; shows the committed value |
+| active | the control's end (the pointer let go, `pointercancel`, `lostpointercapture`, Enter, the focus lost), window `blur`, `visibilitychange` to hidden | `gesture.end` with the shown value (none if it never moved) | ending |
+| active | the control's cancel (Escape) | `gesture.cancel` | idle |
+| ending | the control's begin (a press, a reset) | nothing yet: kept with its newest change | ending |
+| ending | reply | — | idle; shows the committed value; a begin kept meanwhile begins now, held on while the control still holds it, else moved to its value and ended |
 | ending | refusal | — | idle; ear aborted it (`refused`); the committed value; a toast with the refusal |
-| any | `aborted` for its id | — | aborted until the release (or the keys' end), then idle; a toast |
+| any | `aborted` for its id | — | aborted until the control's end, then idle; a toast |
 | any | `end` with a `reason` | — | idle; the committed value; a toast |
 | any but ending | `end` with no `reason` (another session ended it by its id) | — | idle; the committed value; a toast (its own end's `end`, while ending, waits for the reply) |
 | active, ending | connection lost | — | frozen, the id and shown value kept, "Connection lost while you held amp gainDb; ear keeps the last value it heard." under the control |
@@ -993,7 +997,8 @@ may not change).
 - **Its size is patchbay's.** The box is NodeBox's default width, `NODE_WIDTH` (240 px); `layout.ts`'s `nodeSize` is
   patchbay's `nodeBoxSize` for its ports, its line (as `health.ts` would show it), its rows of readings (one per type
   meter, with feature `meters` and the type's schema held) and its footer (while it has a companion strip or an active
-  diagnostic; the box fields, callouts and knobs are not counted),
+  diagnostic), and its callout and controls rows (while a callout shows, and with its knobs; with the type's schema
+  held; the box fields on the line are not counted),
   which dagre places by, and quick add places by `NODE_HEADER`, `NODE_PAD` and `NODE_ROW`.
   `layout.test.ts` checks both against those exports. A line or strip that comes or goes later changes the box's
   height, not its place.
@@ -1011,11 +1016,12 @@ may not change).
   hints change at a drag's start and end only, so a pointer move redraws no box. *Why patchbay's:* the owner's
   principle (2026-11-26); before it, ear also marked the drag's own side `no`.
 - **Selection** is NodeBox's 2 px `--pb-accent` outline outside the border.
-- **Knobs.** With the `gestures` feature, a knob for each live ramped decimal outside a family, when the type has one
-  or two ([live numbers, faders and knobs](#live-numbers-faders-and-knobs)), in a row of their own first in NodeBox's
-  footer, before the badges; the box's class `ear-node-knobbed` lets that footer grow to hold them and wrap the badges
-  under them. *Why the footer:* NodeBox has no slot between its header and its ports, and its footer is the one
-  that takes a row of its own.
+- **Knobs.** With the `gestures` feature, patchbay's `Knob` for each live ramped decimal outside a family, when the
+  type has one or two ([live numbers, faders and knobs](#live-numbers-faders-and-knobs)), in NodeBox's controls row,
+  after the rows of readings and before the footer
+  ([its docs](https://github.com/mcurcio/patchbay/blob/v0.15.0/docs/graph.md#nodebox)).
+- **The callout row.** While a `callout` status field is not at its initial value (a pairing code), NodeBox's callout
+  row under the line ([status, events and diagnostics](#status-events-and-diagnostics)).
 - **A change of ports redraws the box in place.** `node.updated` with its new `inputs` and
   `outputs` ([control-port.md](control-port.md#changes-of-ports)) changes the node the editor holds,
   not a new one: the box keeps its place, NodeBox has React Flow measure its handles again, a surviving handle keeps
@@ -1183,12 +1189,16 @@ a diagnostic is drawn by its own words.
 
 - **The box** shows its `box` fields on NodeBox's one line, after the health line ([the node box](#the-node-box)),
   their values joined by ` · ` ("connected · 48000"; with a health line, "no input routed · connected · 48000",
-  `activity.ts`'s `boxLine`), and a badge per `callout` field while it is not at its initial value (a pairing code),
-  only while the node is `running`, `reconfiguring` or `stopped` and never for a `null`; without the type's schema
-  held, none. A callout is patchbay's filled `Badge` in the accent, its field's name and value, first in NodeBox's
-  footer (before the diagnostics and the companions, since the footer is one row and cuts what does not fit), in a
-  polite live region, so a screen reader hears it change.
-- **A badge per active diagnostic** in the box's footer, after the callouts and before the companions: patchbay's
+  `activity.ts`'s `boxLine`), and while a `callout` field is not at its initial value (a pairing code) NodeBox's callout
+  row under the line, only while the node is `running`, `reconfiguring` or `stopped` and never for a `null`; without
+  the type's schema held, neither. The callout row says each such field's name and value ("pairingCode 123-456",
+  several joined by ` · `, `activity.ts`'s `boxCallout`) in a polite live region, so a screen reader hears it come and
+  change, with patchbay's copy button for the first text field's value (a code to type elsewhere; a flag or a number
+  is not copied), which says "Copied" or selects the words where the clipboard refuses
+  ([its docs](https://github.com/mcurcio/patchbay/blob/v0.15.0/docs/graph.md#nodebox)). The whole value is in the node
+  panel's status too. *Why patchbay's:* a callout is a value the person must act on, and patchbay 0.15.0's callout row
+  is that, a banner in the box (the owner's principle, 2026-11-26).
+- **A badge per active diagnostic** in the box's footer, before the companions: patchbay's
   `Badge` in the warn tone with its `WarnMark`, its words from its code and subject ("flapping: connection"; an
   unknown code by its own name with the `ear.` dropped), its tooltip the diagnostic's sentence, how often, and for
   flapping its threshold. An observation is never badged. The warning sign is hidden from screen readers; the list is

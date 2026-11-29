@@ -36,8 +36,6 @@ export interface GestureTimers {
 export const pendingMs = 200;
 /** While a hand holds still, the last tick again after this, so ear does not take the hand as gone (30 s). */
 export const keepAliveMs = 10000;
-/** A keyboard gesture ends this long after its last key. */
-export const keyEndMs = 400;
 /** A notice that needs the value ear's change made waits for the node's node.updated, at most this. */
 export const noticeWaitMs = 1000;
 
@@ -88,12 +86,13 @@ export class GestureControl {
   private seq = 0;
   private lastSent: number | undefined;
   private committed: number | undefined;
+  // Held: the control's own gesture (patchbay's Fader or Knob) is held, by a pointer or by keys.
   private pointerDown = false;
-  private queued: number | undefined;
+  // A press while the last end is on its way: begun once that end is answered, at its last move.
+  private queued: { value: number | undefined } | undefined;
   private cancelPending: (() => void) | undefined;
   private cancelFrame: (() => void) | undefined;
   private cancelKeepAlive: (() => void) | undefined;
-  private cancelKeyEnd: (() => void) | undefined;
 
   constructor(
     readonly name: string,
@@ -117,16 +116,24 @@ export class GestureControl {
     this.row = row;
   }
 
-  /** A pointer pressed on the control (or Alt-click and double-click, before their move and release). */
+  /**
+   * The control's gesture began (patchbay's onBegin: a press, a first key, a reset's begin). During an end still on its
+   * way it is queued, and begun once that end is answered.
+   */
   press(): void {
     this.pointerDown = true;
-    this.stopKeyEnd();
+    if (this.view.state === "ending") {
+      this.queued = { value: undefined };
+      return;
+    }
     this.hold();
   }
 
-  /** The control moved to `value` (a pointer drag, a key, an assistive change). */
+  /** The control moved to `value` (patchbay's onChange: a pointer drag, a key, an assistive change, a reset). */
   move(value: number): void {
-    if (this.view.state === "beginning") {
+    if (this.view.state === "ending" && this.queued !== undefined) {
+      this.queued = { value };
+    } else if (this.view.state === "beginning") {
       this.moved = true;
       this.set({ ...this.view, value });
     } else if (this.view.state === "active") {
@@ -139,45 +146,19 @@ export class GestureControl {
     }
   }
 
-  /** A key (or an assistive technology's change) moved it: begins on the first, ends keyEndMs after the last. */
-  nudge(value: number): void {
-    if (this.view.state === "idle") this.hold();
-    this.move(value);
-    this.stopKeyEnd();
-    if (this.pointerDown) return;
-    this.cancelKeyEnd = this.side.timers.after(keyEndMs, () => {
-      this.cancelKeyEnd = undefined;
-      if (!this.pointerDown) this.letGo();
-    });
-  }
-
-  /** The pointer let go, its capture was lost or cancelled, or the control lost the focus. */
+  /**
+   * The control's gesture ended (patchbay's onEnd: the pointer let go, its capture was lost or cancelled, the focus
+   * left, Enter), or the window lost the focus.
+   */
   release(): void {
     this.pointerDown = false;
-    this.stopKeyEnd();
-    this.letGo();
-  }
-
-  /**
-   * One gesture that sets `value` and ends (double-click or Alt-click: the default). A gesture still ending sets it
-   * once that end is answered.
-   */
-  setTo(value: number): void {
-    if (this.view.state === "ending") {
-      this.queued = value;
-      return;
-    }
-    if (this.view.state === "idle") this.hold();
-    this.move(value);
-    this.pointerDown = false;
-    this.stopKeyEnd();
     this.letGo();
   }
 
   /** Escape: cancels, the audio back to the committed value. */
   escape(): void {
     this.pointerDown = false;
-    this.stopKeyEnd();
+    this.queued = undefined;
     switch (this.view.state) {
       case "beginning":
         this.intent = "cancel";
@@ -206,6 +187,7 @@ export class GestureControl {
     }
     if (status !== "closed") return;
     this.pointerDown = false;
+    this.queued = undefined;
     this.stopTimers();
     if ((state === "active" || state === "ending") && id !== undefined) {
       ++this.token;
@@ -227,7 +209,7 @@ export class GestureControl {
       this.abortNotice(reason, shown);
       ++this.token;
       this.stopTimers();
-      if (this.pointerDown || this.cancelKeyEnd !== undefined) this.set({ state: "aborted", pending: false });
+      if (this.pointerDown) this.set({ state: "aborted", pending: false });
       else this.close();
       return;
     }
@@ -360,8 +342,9 @@ export class GestureControl {
       () => {
         if (this.token !== token) return;
         const queued = this.queued;
+        const held = this.pointerDown;
         this.close();
-        if (queued !== undefined) this.setTo(queued);
+        if (queued !== undefined) this.resume(queued, held);
       },
       (error: unknown) => {
         if (this.token !== token) return;
@@ -370,6 +353,14 @@ export class GestureControl {
         this.side.notify(this.endRefusal(error, reconnected));
       },
     );
+  }
+
+  /** A press queued during an end, begun now that it is answered: held on if still held, else one set and its end. */
+  private resume(queued: { value: number | undefined }, held: boolean): void {
+    this.hold();
+    this.pointerDown = held;
+    if (queued.value !== undefined) this.move(queued.value);
+    if (!held) this.letGo();
   }
 
   private close(): void {
@@ -387,14 +378,8 @@ export class GestureControl {
     this.cancelPending = undefined;
   }
 
-  private stopKeyEnd(): void {
-    this.cancelKeyEnd?.();
-    this.cancelKeyEnd = undefined;
-  }
-
   private stopTimers(): void {
     this.stopPending();
-    this.stopKeyEnd();
     this.cancelFrame?.();
     this.cancelFrame = undefined;
     this.cancelKeepAlive?.();

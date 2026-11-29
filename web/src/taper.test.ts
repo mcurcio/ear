@@ -1,7 +1,13 @@
-// The tapers and their inverses (docs/editor.md#faders-and-knobs): linear, log and db map travel to a value and back;
-// a dB unit does not imply the db taper; the words a control shows; a key's step.
+// The tapers and their inverses (docs/editor.md#faders-and-knobs): patchbay's Fader and Knob map travel to a value and
+// back by the row as taper.ts gives it, and these pin that mapping to what the page says (linear, log and db, the db
+// points, the stretch on a range that ends at 0 dB); a dB unit does not imply the db taper; the words a control shows.
+import { DB_TAPER_POINTS, rangeTravelOf, rangeValueAt } from "@mcurcio/patchbay/primitives";
 import { describe, expect, it } from "vitest";
-import { dbPoints, roundedValue, taperOf, travelOf, valueAfterKey, valueAt, valueText, type TaperRow } from "./taper";
+import { rangeSpecOf, roundedValue, taperOf, valueText, type TaperRow } from "./taper";
+
+const valueAt = (row: TaperRow, t: number) => rangeValueAt(rangeSpecOf(row), t);
+const travelOf = (row: TaperRow, value: number) => rangeTravelOf(rangeSpecOf(row), value);
+const dbPoints = DB_TAPER_POINTS;
 
 const gainDb: TaperRow = { min: -90, max: 24, taper: "db", unit: "dB", decimals: 1, minIsSilence: true };
 // Ranges that end at 0 dB: a threshold (-90 to 0) and one from -60 exactly, as ear allows.
@@ -24,7 +30,14 @@ describe("the tapers", () => {
     expect(valueAt(freqHz, 0.5)).toBeCloseTo(Math.sqrt(20 * 20000), 6);
   });
 
-  it("db goes through its points, min at 0 and max at 1", () => {
+  it("db goes through the page's points, min at 0 and max at 1", () => {
+    expect(dbPoints).toStrictEqual([
+      [0.1, -60],
+      [0.25, -40],
+      [0.45, -20],
+      [0.6, -10],
+      [0.75, 0],
+    ]);
     expect(valueAt(gainDb, 0)).toBe(-90);
     expect(valueAt(gainDb, 1)).toBe(24);
     for (const [t, db] of dbPoints) expect(valueAt(gainDb, t)).toBeCloseTo(db, 9);
@@ -91,6 +104,8 @@ describe("the tapers", () => {
     expect(taperOf({ min: 0, max: 10, taper: "log" })).toBe("linear");
     expect(taperOf(freqHz)).toBe("log");
     expect(taperOf({ min: 0, max: 1 })).toBe("linear");
+    // patchbay is given the taper ear draws, so a db row whose range does not hold the points maps evenly.
+    expect(valueAt({ min: -40, max: 12, taper: "db" }, 0.5)).toBeCloseTo(-14, 9);
   });
 
   it("shows the row's places and unit, and -inf at a silent min", () => {
@@ -103,20 +118,5 @@ describe("the tapers", () => {
     expect(roundedValue(gainDb, -3.45)).toBe(-3.5);
     expect(roundedValue(gainDb, 3.45)).toBe(3.5);
     expect(roundedValue(gainDb, 30)).toBe(24);
-  });
-
-  it("an arrow steps 1% of the travel (Shift 0.1%), Page Up and Down 10%, Home and End the ends", () => {
-    expect(valueAfterKey(trimDb, 0, "ArrowUp", false)).toBeCloseTo(0.48, 9);
-    expect(valueAfterKey(trimDb, 0, "ArrowRight", true)).toBeCloseTo(0.048, 9);
-    expect(valueAfterKey(trimDb, 0, "ArrowDown", false)).toBeCloseTo(-0.48, 9);
-    expect(valueAfterKey(trimDb, 0, "PageUp", false)).toBeCloseTo(4.8, 9);
-    expect(valueAfterKey(trimDb, 0, "PageDown", false)).toBeCloseTo(-4.8, 9);
-    expect(valueAfterKey(trimDb, 0, "Home", false)).toBe(-24);
-    expect(valueAfterKey(trimDb, 0, "End", false)).toBe(24);
-    expect(valueAfterKey(trimDb, 24, "ArrowUp", false)).toBe(24);
-    expect(valueAfterKey(trimDb, 0, "Backspace", false)).toBeUndefined();
-    expect(valueAfterKey(trimDb, 0, "m", false)).toBeUndefined();
-    // On the db taper a step is of the travel: from 0 dB (t 0.75), 1% up is +0.96 dB.
-    expect(valueAfterKey(gainDb, 0, "ArrowUp", false)).toBeCloseTo(0.96, 9);
   });
 });

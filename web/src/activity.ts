@@ -55,7 +55,7 @@ const showingStates = new Set(["running", "reconfiguring", "stopped"]);
 export interface BoxStatus {
   /** The box fields' values, joined by " · " ("connected · Music Assistant"); "" for none. */
   line: string;
-  callouts: Array<{ name: string; text: string }>;
+  callouts: Array<{ name: string; text: string; kind: StatusFieldSchema["kind"] }>;
 }
 
 function isInitial(field: StatusFieldSchema, value: StatusValue): boolean {
@@ -77,9 +77,21 @@ export function boxStatus(node: GraphNode, schema?: TypeSchema): BoxStatus {
     if (value === null || value === undefined) continue;
     if (field.display === "box") values.push(valueWords(value));
     else if (field.display === "callout" && !isInitial(field, value))
-      callouts.push({ name: field.name, text: valueWords(value) });
+      callouts.push({ name: field.name, text: valueWords(value), kind: field.kind });
   }
   return { line: values.join(" · "), callouts };
+}
+
+/**
+ * The box's callout row (NodeBox's `callout`): each callout's name and value, joined by " · " ("pairingCode 4821"), and
+ * the value its copy button copies, the first text callout's (a code to type elsewhere; a flag or a number is not
+ * copied); undefined with no callout.
+ */
+export function boxCallout(status: BoxStatus): { text: string; copy?: string } | undefined {
+  if (status.callouts.length === 0) return undefined;
+  const text = status.callouts.map((callout) => `${callout.name} ${callout.text}`).join(" · ");
+  const copied = status.callouts.find((callout) => callout.kind === "text");
+  return copied !== undefined ? { text, copy: copied.text } : { text };
 }
 
 /**

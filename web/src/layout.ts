@@ -4,10 +4,11 @@
 // it, is kept in the browser through prefs.ts (docs/editor.md#what-the-browser-keeps), never sent to ear.
 import { Graph as LayoutGraph, layout } from "@dagrejs/dagre";
 import { NODE_HEADER, NODE_PAD, NODE_ROW, NODE_WIDTH, nodeBoxSize, type NodePorts } from "@mcurcio/patchbay/graph";
-import { diagnosticBadges } from "./activity";
+import { boxStatus, diagnosticBadges } from "./activity";
 import { hasCompanionStrip } from "./companions";
 import { describeHealth } from "./health";
-import { metersFeature, type Graph, type GraphNode, type MeterSchema, type TypeSchema } from "./protocol";
+import { boxKnobRows } from "./live";
+import { gesturesFeature, metersFeature, type Graph, type GraphNode, type MeterSchema, type TypeSchema } from "./protocol";
 
 export interface Position {
   x: number;
@@ -28,12 +29,17 @@ export function boxMeters(schema: TypeSchema | undefined, features: readonly str
   return features?.includes(metersFeature) === true ? (schema?.meters ?? []) : [];
 }
 
+/** The knobs a box draws in its controls row (docs/editor.md#live-numbers-faders-and-knobs), with feature gestures. */
+export function boxKnobs(schema: TypeSchema | undefined, features: readonly string[] | undefined) {
+  return features?.includes(gesturesFeature) === true ? boxKnobRows(schema) : [];
+}
+
 /**
  * A node box's size on the canvas, by patchbay's one formula (docs/editor.md#the-node-box): its ports stacked, a
- * line while the node has one to say (as shown once its phase is due one), its rows of readings (its type's meters,
- * with the schema held) and a footer while it has a companion strip or an active diagnostic. The box fields need the
- * node's status as well, so they are not counted; what comes and goes after placement keeps the place, and dagre
- * needs only that estimate.
+ * line while the node has one to say (as shown once its phase is due one; the box fields after it are not counted), a
+ * callout row while it has a callout, its rows of readings (its type's meters), its controls row (its knobs) and a
+ * footer while it has a companion strip or an active diagnostic; the callout, the readings and the knobs with the
+ * type's schema held. What comes and goes after placement keeps the place, and dagre needs only that estimate.
  */
 export function nodeSize(
   node: GraphNode,
@@ -46,6 +52,8 @@ export function nodeSize(
     ports: nodePorts,
     meters: boxMeters(schema, features).length,
     line: describeHealth(node).line !== "",
+    callout: boxStatus(node, schema).callouts.length > 0,
+    controls: boxKnobs(schema, features).length > 0,
     footer: hasCompanionStrip(node) || diagnosticBadges(node).length > 0,
   });
 }

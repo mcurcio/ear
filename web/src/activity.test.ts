@@ -2,6 +2,7 @@
 // docs/editor.md#status-events-and-diagnostics), against the status and diagnostics fixtures.
 import { describe, expect, it } from "vitest";
 import {
+  boxCallout,
   Activity,
   activityCap,
   boxLine,
@@ -56,8 +57,23 @@ describe("a node's status in the editor", () => {
     const pairing = kitchenAfter(messages.slice(0, 3));
     expect(boxStatus(pairing, schema)).toStrictEqual({
       line: "connected · 0",
-      callouts: [{ name: "pairingCode", text: "123-456" }],
+      callouts: [{ name: "pairingCode", text: "123-456", kind: "text" }],
     });
+    // The callout row: its name and value, and the text callout's value for its copy button.
+    expect(boxCallout(boxStatus(pairing, schema))).toStrictEqual({ text: "pairingCode 123-456", copy: "123-456" });
+    expect(
+      boxCallout({
+        line: "",
+        callouts: [
+          { name: "pairingHeld", text: "yes", kind: "flag" },
+          { name: "pairingCode", text: "123-456", kind: "text" },
+        ],
+      }),
+    ).toStrictEqual({ text: "pairingHeld yes · pairingCode 123-456", copy: "123-456" });
+    expect(boxCallout({ line: "", callouts: [{ name: "pairingHeld", text: "yes", kind: "flag" }] })).toStrictEqual({
+      text: "pairingHeld yes",
+    });
+    expect(boxCallout(boxStatus({ ...pairing, state: "failed" }, schema))).toBeUndefined();
     expect(boxStatus({ ...pairing, state: "failed" }, schema)).toStrictEqual({ line: "", callouts: [] });
     expect(boxStatus(pairing)).toStrictEqual({ line: "", callouts: [] }); // no schema held: none
   });

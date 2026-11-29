@@ -1,9 +1,9 @@
-// A fader's gesture against a fake client (docs/editor.md#gestures-in-the-editor): every edge of the state table, blur
-// and a hidden window letting go, a pointer press during a keyboard gesture continuing it, the hidden range input's own
-// keys as a gesture, a lost connection freezing it and the reconnect ending it by its id, and the notices.
+// A fader's gesture against a fake client (docs/editor.md#gestures-in-the-editor): every edge of the state table, driven
+// as patchbay's Fader and Knob drive it (onBegin a press, onChange a move, onEnd a release, onCancel Escape), blur and a
+// hidden window letting go, a reset as one gesture and one queued behind an end, a lost connection freezing it and the
+// reconnect ending it by its id, and the notices.
 import { describe, expect, it } from "vitest";
-import { GestureControls, keepAliveMs, keyEndMs, noticeWaitMs, pendingMs, type BeginAnswer } from "./gesture";
-import { inputValueOf, rangeKey, valueOfInput } from "./live";
+import { GestureControls, keepAliveMs, noticeWaitMs, pendingMs, type BeginAnswer } from "./gesture";
 import { findShortcut } from "@mcurcio/patchbay/hooks";
 import { shortcutTable } from "./keys";
 import type { NoticeInput } from "./notices";
@@ -163,9 +163,10 @@ describe("a gesture", () => {
     expect(h.control.get()).toMatchObject({ state: "beginning", value: -6, pending: false });
   });
 
-  it("idle: a first key begins it too", () => {
+  it("idle: a first key begins it too (the control's onBegin, then its onChange)", () => {
     const h = harness();
-    h.control.nudge(-5);
+    h.control.press();
+    h.control.move(-5);
     expect(h.methods()).toEqual(["gesture.begin"]);
     expect(h.control.get()).toMatchObject({ state: "beginning", value: -5 });
   });
@@ -321,60 +322,8 @@ describe("a gesture", () => {
     expect(h.sent[1]).toEqual({ method: "gesture.end", params: { gesture: "g1", value: -2 } });
   });
 
-  it("a pointer press during a keyboard gesture continues it, and its release ends it", async () => {
-    const h = harness();
-    h.control.nudge(-5);
-    h.begins[0]!.resolve(h.answer());
-    await settle();
-    expect(h.sent[1]).toMatchObject({ method: "gesture.change", params: { seq: 1, value: -5 } });
-    h.control.press();
-    expect(h.methods()).toEqual(["gesture.begin", "gesture.change"]);
-    // The keys' 400 ms end does not end it while the pointer holds.
-    h.advance(keyEndMs * 2);
-    expect(h.control.get().state).toBe("active");
-    h.control.move(-4);
-    h.frame();
-    expect(h.sent[2]).toMatchObject({ method: "gesture.change", params: { gesture: "g1", seq: 2, value: -4 } });
-    h.control.release();
-    expect(h.sent[3]).toEqual({ method: "gesture.end", params: { gesture: "g1", value: -4 } });
-  });
-
-  it("a key during a pointer gesture continues it too", async () => {
-    const h = await active();
-    h.control.nudge(-5.5);
-    h.advance(keyEndMs);
-    expect(h.control.get().state).toBe("active");
-    h.control.release();
-    expect(h.sent.at(-1)).toEqual({ method: "gesture.end", params: { gesture: "g1", value: -5.5 } });
-  });
-
-  it("the hidden range input's own keys are a gesture that ends 400 ms after the last", async () => {
-    const h = harness();
-    let shown = -6;
-    const key = (name: string, shift = false) => {
-      const action = rangeKey(gainDb, shown, name, shift, h.control.get().state !== "idle");
-      if (action !== undefined && "nudge" in action) {
-        h.control.nudge(action.nudge);
-        shown = action.nudge;
-      }
-      return action;
-    };
-    expect(key("ArrowUp")).toBeDefined();
-    h.begins[0]!.resolve(h.answer());
-    await settle();
-    key("ArrowUp");
-    h.frame();
-    h.advance(keyEndMs - 1);
-    expect(h.control.get().state).toBe("active");
-    key("End");
-    h.frame();
-    h.advance(keyEndMs);
-    expect(h.methods()).toEqual(["gesture.begin", "gesture.change", "gesture.change", "gesture.change", "gesture.end"]);
-    expect(h.sent.at(-1)).toEqual({ method: "gesture.end", params: { gesture: "g1", value: 24 } });
-    // Backspace and m are not the control's, and inside .nokey not a shortcut either: they send nothing.
-    expect(rangeKey(gainDb, shown, "Backspace", false, false)).toBeUndefined();
-    expect(rangeKey(gainDb, shown, "m", false, false)).toBeUndefined();
-    // Pressed in the knob's hidden range input, inside .nokey, `m` is no shortcut (docs/editor.md#shortcuts).
+  it("inside a control (in .nokey) a single key is no shortcut, so its own keys send only the gesture", () => {
+    // Pressed in a knob's or fader's range input, inside .nokey, `m` is no shortcut (docs/editor.md#shortcuts).
     const knobInput = { tagName: "INPUT", type: "range", closest: (selector: string) => (selector === ".nokey" ? {} : null) };
     const m = {
       key: "m",
@@ -389,38 +338,44 @@ describe("a gesture", () => {
       target: knobInput,
     } as unknown as KeyboardEvent;
     expect(findShortcut(m, shortcutTable(() => {}, { palette: false }), "other")).toBeUndefined();
-    expect(h.methods()).toHaveLength(5);
   });
 
-  it("a screen reader's change of the hidden input is a gesture as a key's is", async () => {
+  it("a reset (double-click, Delete) is one gesture: begun, moved to the default and ended", async () => {
     const h = harness();
-    const at = inputValueOf(gainDb, -6);
-    h.control.nudge(valueOfInput(gainDb, String(at + 10)));
-    h.begins[0]!.resolve(h.answer());
-    await settle();
-    const tick = h.sent[1]!;
-    expect(tick.method).toBe("gesture.change");
-    expect(tick.params.value as number).toBeGreaterThan(-6);
-    h.advance(keyEndMs);
-    expect(h.methods().at(-1)).toBe("gesture.end");
-  });
-
-  it("double-click sets the default as one gesture", async () => {
-    const h = harness();
-    h.control.setTo(0);
+    h.control.press();
+    h.control.move(0);
+    h.control.release();
     h.begins[0]!.resolve(h.answer());
     await settle();
     expect(h.sent[1]).toEqual({ method: "gesture.end", params: { gesture: "g1", value: 0 } });
   });
 
-  it("double-click while the first click's end is on its way sets the default after it", async () => {
+  it("a reset while the last end is on its way is begun once that end is answered", async () => {
     const h = await active();
     h.control.release();
-    h.control.setTo(0);
+    h.control.press();
+    h.control.move(0);
+    h.control.release();
     expect(h.methods()).toEqual(["gesture.begin", "gesture.end"]);
     h.ends[0]!.resolve({ value: -6 });
     await settle();
     expect(h.methods()).toEqual(["gesture.begin", "gesture.end", "gesture.begin"]);
+    h.begins[1]!.resolve(h.answer(-6, "g2"));
+    await settle();
+    expect(h.sent.at(-1)).toEqual({ method: "gesture.end", params: { gesture: "g2", value: 0 } });
+  });
+
+  it("a press still held when the last end is answered begins a gesture it holds on", async () => {
+    const h = await active();
+    h.control.release();
+    h.control.press();
+    h.control.move(-2);
+    h.ends[0]!.resolve({ value: -6 });
+    await settle();
+    h.begins[1]!.resolve(h.answer(-6, "g2"));
+    await settle();
+    expect(h.control.get()).toMatchObject({ state: "active", id: "g2", value: -2 });
+    expect(h.sent.at(-1)).toMatchObject({ method: "gesture.change", params: { gesture: "g2", seq: 1, value: -2 } });
   });
 
   it("ending: a refusal goes idle with ear's committed value and a notice", async () => {
