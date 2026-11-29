@@ -177,7 +177,8 @@ TEST_CASE("Paired, routed noise reaches the server on the routed channel, with e
 	}
 	server.send("source-stop");
 	REQUIRE(waitForStatus(ear, "sending", false));
-	CHECK(lastStatus(ear, "sendingRate") == json(0));
+	// The two fields change in one call but a status tick can fall between them, so the rate may come a record later.
+	CHECK(waitForStatus(ear, "sendingRate", 0));
 	const auto ended = server.waitForEvent("source-ended ", deadline);
 	REQUIRE(ended);
 
