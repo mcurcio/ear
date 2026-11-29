@@ -1,3 +1,51 @@
+## [5.1.0](https://github.com/mcurcio/ear/compare/v5.0.0...v5.1.0) (2026-11-29)
+
+### Features
+
+* **compressor:** a feed-forward compressor that ducks from its key input, every adjustment live but channels and key, which reshape it in place, and its reduction meter ([b279529](https://github.com/mcurcio/ear/commit/b27952923e1ee0b3373a4901e9f27ee9efef4c8f))
+* **config:** the reach index of each version of ear.conf, and the related-change rule ([d7ce0b9](https://github.com/mcurcio/ear/commit/d7ce0b9062dcb14ee3e552fd325afc6a24635033))
+* **control:** gestures, a drag of a live ramped decimal moving the audio at each tick and committed at its end ([76ab852](https://github.com/mcurcio/ear/commit/76ab852febe773e537f8fb4b2520c1a50f27b3f2)), closes [docs/control-port.md#gestures](https://github.com/docs/control-port.md/issues/gestures)
+* **control:** read ahead into a FIFO of 16 per connection, run in order ([6a2725c](https://github.com/mcurcio/ear/commit/6a2725cbf63fa69e975f78bcb89ede4e056348a7))
+* **control:** type meters, a reduction and a light a type's code writes every block, carried with the levels ([00d4005](https://github.com/mcurcio/ear/commit/00d4005ea57bdd031103500b61a4792b100ae023))
+* **crossover:** a Linkwitz-Riley split of every channel into low and high, its frequency and slope live ([af0c58d](https://github.com/mcurcio/ear/commit/af0c58dd7522289c864911fe98ffb50dca28fdd6))
+* **delay:** every channel delayed by its own whole frames, each delay a change in place that crossfades over 20 ms ([8546591](https://github.com/mcurcio/ear/commit/85465913d8bce973280b1da51f1847357e5d00d2))
+* **dsp:** ear_dsp's dynamics blocks, a gain computer with a soft knee, a peak follower on a gain reduction and a sliding minimum ([b9d21cc](https://github.com/mcurcio/ear/commit/b9d21cca6ca59e8f404394ef17385041649f628a))
+* **dsp:** ear_dsp's filters, a TPT state-variable filter with the cookbook's eight responses, and Linkwitz-Riley ([b25653e](https://github.com/mcurcio/ear/commit/b25653ec6c5fbc797ecec13bed0661c859c83d8e))
+* **dsp:** ear_dsp's first blocks, and the state a type keeps across a change and a start ([7f7fa41](https://github.com/mcurcio/ear/commit/7f7fa41fab1fc926cea431010cd6f2ab441bcd97)), closes [architecture.md#packages](https://github.com/mcurcio/architecture.md/issues/packages)
+* **editor:** faders, knobs and live numbers, a drag of a live ramped decimal moving the audio as a gesture ([a2cccd6](https://github.com/mcurcio/ear/commit/a2cccd60c5691f70f2c46a3c498c4939b336605f))
+* **editor:** families that share a count row drawn as one table, a column per family and a row per member ([9cbd0c9](https://github.com/mcurcio/ear/commit/9cbd0c9957bc4bb8537433e07d3bef47355f0c8e))
+* **editor:** live switches and selects commit at once, naming the other nodes they moved ([8b312a7](https://github.com/mcurcio/ear/commit/8b312a75b9fcca698c58486106d897cfbba2ed2d))
+* **editor:** the db taper on a range that ends at 0 dB, and from -60 exactly ([a91959e](https://github.com/mcurcio/ear/commit/a91959eef95c37f721b9620372d92ba504776021))
+* **eq:** a parametric equaliser of 1 to 8 bands in series, every band's type, frequency, gain and Q live ([1f0de3f](https://github.com/mcurcio/ear/commit/1f0de3f5423c5c2b2e39685aadd37b750f167138))
+* **gate:** a noise gate on a 20 ms peak hold that opens from its key input, with hysteresis and hold, every adjustment live but channels and key, which reshape it in place, and its reduction and open meters ([09a7bf4](https://github.com/mcurcio/ear/commit/09a7bf40366fa3ca6b7be354c6d4ad12a9b8bb89))
+* **limiter:** a brickwall ceiling with lookahead, its ceiling, release and link live, its lookahead in place, and its reduction meter ([c904285](https://github.com/mcurcio/ear/commit/c904285c366aefb5cb0a5839e58cfac37390b215))
+* **mix:** a console of up to 8 inputs, each with a live level and mute, and a live master ([30855a7](https://github.com/mcurcio/ear/commit/30855a75cc1406a02133d07c501601c8acaa8796)), closes [docs/writing-a-node-type.md#decimal-rows](https://github.com/docs/writing-a-node-type.md/issues/decimal-rows)
+* **node-types:** choice settings, kind choice on the wire ([7a4c945](https://github.com/mcurcio/ear/commit/7a4c9459f3586eeb779d7b23420c50d017c14ff8))
+* **node-types:** decimal rows and typed defaults ([bb7a4da](https://github.com/mcurcio/ear/commit/bb7a4da3e07bf0461962f03643163a0f733fdf2a))
+* **node-types:** gestures on the main loop, their ticks judged with every hand in place and released when silent ([edb3bba](https://github.com/mcurcio/ear/commit/edb3bbab95b383557d4e3a9ba94f65920c52df9e))
+* **node-types:** indexed families of settings ([7f74cb9](https://github.com/mcurcio/ear/commit/7f74cb92bc62a99c29efd3a9d4b11a46fe63dc3d))
+* **node-types:** live rows, their slots, ramps and steps, read through io.param ([7f1ad11](https://github.com/mcurcio/ear/commit/7f1ad116d478b84eabf85b73db386a44c335388e))
+* **node-types:** one change mark per row, and a restart says why ([bdde794](https://github.com/mcurcio/ear/commit/bdde794f811ea981edb0bc2dd1d97b2882b2516d))
+* **node-types:** retunes, a change of live keys moving the slots with no hook called ([e22ff71](https://github.com/mcurcio/ear/commit/e22ff710524c18dd836bb8038d5450ec633555f1))
+* **node-types:** the gain type, a gain per channel with every adjustment live but its channel count ([e0afcad](https://github.com/mcurcio/ear/commit/e0afcad61a91292ea3484a9a34f8915f0594b1a2))
+* **select:** a source selector of up to 8 inputs that crossfades at equal power, input and fadeMs live ([500c890](https://github.com/mcurcio/ear/commit/500c890a024f391610202bee1668f40d6158d8fb))
+* **tone:** a sine on every channel, its frequency gliding on its logarithm and its level live, its channels a reshape in place, and the worked example its own files ([1264b7b](https://github.com/mcurcio/ear/commit/1264b7bc9d91345a677a7c95e8e56f33abae8bfc))
+
+### Bug Fixes
+
+* **config:** a gesture on a member already inactive is not aborted key-removed by an unrelated change ([12d7f68](https://github.com/mcurcio/ear/commit/12d7f6824b7297d5c41bc407f4f2e42201f32b11))
+* **control:** a gesture aborted while its end waits commits nothing, its end unknown-gesture ([aee70ab](https://github.com/mcurcio/ear/commit/aee70abc078ac930ec70afdf0ac44d9b887e01ec))
+* **control:** no pair a check refuses plays when a hand leaves or a retune lands beside one ([3a68b6d](https://github.com/mcurcio/ear/commit/3a68b6de2070c86e81873fbeb6e9a82ab273573e))
+* **control:** the gateway forgets a gesture id once its end or cancel is answered ([c59358e](https://github.com/mcurcio/ear/commit/c59358ec524a226fff4dc42a803d578787233998))
+* **core:** a hand a related change aborts counts at its committed value in that change's crossing check ([b877839](https://github.com/mcurcio/ear/commit/b877839d241b5b042464de45e233f01241ff21cc)), closes [docs/architecture.md#gestures](https://github.com/docs/architecture.md/issues/gestures)
+* **dsp:** read a level of plus infinity as no reduction, so one infinite sample never leaves a compressor NaN ([59784ab](https://github.com/mcurcio/ear/commit/59784ab1192e9424bc6f2bb426f653ab89d491eb))
+* **editor:** a flag defaulted to true can be set false, and a half-typed count keeps the node's ([2004af0](https://github.com/mcurcio/ear/commit/2004af02a3213915078acdc74a280c4658464f43))
+* **editor:** a gesture another session ended by its id lets go of its control ([d89ab39](https://github.com/mcurcio/ear/commit/d89ab3963267c99238a6b37210aece346e8ea366))
+* **gain:** declare the latency path from in to out and keep the clip latch in the instance ([5d73c94](https://github.com/mcurcio/ear/commit/5d73c945a8de22e51b9072ee3ac466490f5ab897)), closes [node-types.md#gain](https://github.com/mcurcio/node-types.md/issues/gain) [writing-a-node-type.md#latency](https://github.com/mcurcio/writing-a-node-type.md/issues/latency)
+* **node-types:** a channel a reshape makes active plays its value from its first sample, moved in the same edit too ([fd186f0](https://github.com/mcurcio/ear/commit/fd186f0def675ff64368daf63a29e2b34f005bce))
+* **node-types:** a text row takes no default whatever its parse returns ([eb762df](https://github.com/mcurcio/ear/commit/eb762df3056b4ffbf1c95c4ecb790bccbd4d8414))
+* **web:** a gesture's Set again toast also shows its node ([5ec6d77](https://github.com/mcurcio/ear/commit/5ec6d77995bf213ad4facfbccc6f7ef2f2c3a7c5))
+
 ## [5.0.0](https://github.com/mcurcio/ear/compare/v4.4.0...v5.0.0) (2026-11-29)
 
 ### ⚠ BREAKING CHANGES
