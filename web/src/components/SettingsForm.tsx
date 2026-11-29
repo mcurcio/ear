@@ -1,8 +1,12 @@
 // The inspector's settings form (docs/editor.md#the-settings-form): one field per row of the node type's schema, each
 // with its draft, its hints from the schema alone and ear's refusal placed under the key it names; Apply sends the
 // drafts as one node.set, asking first when the dry run says the node restarts, reshapes or loses routes. A live flag or
-// select is sent at once by its own node.set, with no draft, and says which other nodes the same edit changed. The logic
-// is form.ts; ear judges every value.
+// select is sent at once by its own node.set, with no draft, and says which other nodes the same edit changed; a live
+// number is a fader or a field sent on Enter (LiveControls.tsx). The logic is form.ts; ear judges every value. Each row
+// is patchbay's Field around its control (Select, TextInput, Checkbox, or a live control), the question Apply asks a
+// warning Banner, and Apply and Discard patchbay's Buttons.
+import { Banner } from "@mcurcio/patchbay/composites";
+import { Button, Checkbox, Field, Select, TextInput } from "@mcurcio/patchbay/primitives";
 import { useEffect, useMemo, useState } from "react";
 import {
   alsoChangedWords,
@@ -24,9 +28,8 @@ import type { GraphNode, JsonObject, TypeSchema } from "../protocol";
 import { RpcError } from "../rpc";
 import { useEditor } from "./hooks";
 import { Fader, LiveNumber, useLiveDisabled } from "./LiveControls";
-import { Spinner } from "./Spinner";
 
-function Field({
+function SettingField({
   field,
   node,
   liveDisabled,
@@ -45,18 +48,37 @@ function Field({
   const id = `setting-${node.name}-${field.key}`;
   const isLive = field.atOnce === true || field.live !== undefined;
   const disabled = field.disabledBy !== undefined || (isLive && liveDisabled !== undefined);
+  // A fader says why it is disabled itself; every other live control says it here.
+  const liveWhy = isLive && field.live !== "fader" ? liveDisabled : undefined;
   const words = [...field.hints];
   if (field.drafted && appliesAfter(node, field.key)) words.push("applies after this change");
+  const label = (
+    <>
+      {field.key}
+      {field.unit !== undefined && <span className="settings-unit"> ({field.unit})</span>}
+      {field.required && <span className="settings-required"> required</span>}
+    </>
+  );
+  const hint =
+    field.disabledBy === undefined && liveWhy === undefined && words.length === 0 && field.help === undefined ? undefined : (
+    <>
+      {field.disabledBy !== undefined && <span className="settings-hint">only without {field.disabledBy}</span>}
+      {liveWhy !== undefined && <span className="settings-hint">{liveWhy}</span>}
+      {words.length > 0 && <span className="settings-hint">{words.join(" · ")}</span>}
+      {field.help !== undefined && <span className="settings-hint">{field.help}</span>}
+    </>
+  );
   const control = (() => {
-    if (field.live === "fader") return <Fader node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
+    if (field.live === "fader")
+      return <Fader id={id} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
     if (field.live === "enter")
-      return <LiveNumber node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
+      return <LiveNumber id={id} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
     switch (field.control) {
       case "flag":
         return (
-          <input
+          <Checkbox
             id={id}
-            type="checkbox"
+            label={label}
             checked={field.value === true}
             disabled={disabled}
             onChange={(event) => onChange(event.target.checked)}
@@ -64,19 +86,26 @@ function Field({
         );
       case "select":
         return (
-          <select id={id} value={String(field.value)} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+          <Select
+            id={id}
+            font="code"
+            value={String(field.value)}
+            disabled={disabled}
+            onChange={(event) => onChange(event.target.value)}
+          >
             {(field.options ?? []).map((option) => (
               <option key={option} value={option}>
                 {option === "" ? `(${field.placeholder})` : option}
               </option>
             ))}
-          </select>
+          </Select>
         );
       case "number":
         return (
-          <input
+          <TextInput
             id={id}
             type="number"
+            font="code"
             inputMode="numeric"
             step={1}
             min={field.min}
@@ -89,9 +118,10 @@ function Field({
         );
       case "decimal":
         return (
-          <input
+          <TextInput
             id={id}
             type="number"
+            font="code"
             inputMode="decimal"
             step="any"
             min={field.min}
@@ -104,9 +134,10 @@ function Field({
         );
       default:
         return (
-          <input
+          <TextInput
             id={id}
             type="text"
+            font="code"
             spellCheck={false}
             placeholder={field.placeholder}
             value={String(field.value)}
@@ -120,25 +151,25 @@ function Field({
     <div
       className={`settings-field${field.drafted ? " settings-field-drafted" : ""}${field.inactive === true ? " settings-field-inactive" : ""}`}
     >
-      <label htmlFor={id}>
-        {field.key}
-        {field.unit !== undefined && <span className="settings-unit"> ({field.unit})</span>}
-        {field.required && <span className="settings-required"> required</span>}
-      </label>
-      {control}
-      {field.disabledBy !== undefined && <p className="settings-hint">only without {field.disabledBy}</p>}
-      {isLive && field.live !== "fader" && liveDisabled !== undefined && <p className="settings-hint">{liveDisabled}</p>}
-      {words.length > 0 && <p className="settings-hint">{words.join(" · ")}</p>}
-      {field.help !== undefined && <p className="settings-hint">{field.help}</p>}
+      {field.control === "flag" ? (
+        <>
+          {control}
+          {hint}
+          {field.problem !== undefined && <p className="settings-problem">{field.problem}</p>}
+        </>
+      ) : (
+        <Field label={label} error={field.problem ?? ""} hint={hint}>
+          {control}
+        </Field>
+      )}
       {field.changedOnEar && (
         <p className="settings-hint settings-changed" role="status">
           changed on ear{" "}
-          <button type="button" onClick={onTakeEar}>
+          <Button size="sm" onClick={onTakeEar}>
             Take ear&apos;s value
-          </button>
+          </Button>
         </p>
       )}
-      {field.problem !== undefined && <p className="settings-problem">{field.problem}</p>}
     </div>
   );
 }
@@ -233,7 +264,7 @@ export function SettingsForm({
       )}
       {groupsOf(fields).map((group) => {
         const drawn = group.fields.map((field) => (
-          <Field
+          <SettingField
             key={field.key}
             field={field}
             node={node}
@@ -257,24 +288,37 @@ export function SettingsForm({
         );
       })}
       {step.kind === "confirm" ? (
-        <div className="banner banner-warn settings-confirm" role="alertdialog" aria-label="Apply asks first">
-          <p>{step.words}</p>
-          <button type="button" onClick={() => void flow.confirm()}>
-            Apply
-          </button>{" "}
-          <button type="button" onClick={() => flow.cancel()}>
-            Cancel
-          </button>
-        </div>
+        <Banner
+          tone="warn"
+          className="settings-confirm"
+          aria-label="Apply asks first"
+          actions={
+            <>
+              <Button size="sm" tone="primary" onClick={() => void flow.confirm()}>
+                Apply
+              </Button>
+              <Button size="sm" onClick={() => flow.cancel()}>
+                Cancel
+              </Button>
+            </>
+          }
+        >
+          {step.words}
+        </Banner>
       ) : (
         <div className="settings-actions">
-          <button type="submit" disabled={!canApply} aria-busy={busy || undefined}>
-            {busy && <Spinner />}
-            {step.kind === "checking" ? "Checking…" : step.kind === "sending" ? "Applying…" : "Apply"}
-          </button>{" "}
-          <button type="button" disabled={drafts.size === 0 || busy} onClick={() => setDrafts(new Map())}>
+          <Button
+            type="submit"
+            tone="primary"
+            disabled={!busy && !canApply}
+            busy={busy}
+            busyLabel={step.kind === "checking" ? "Checking…" : "Applying…"}
+          >
+            Apply
+          </Button>
+          <Button disabled={drafts.size === 0 || busy} onClick={() => setDrafts(new Map())}>
             Discard
-          </button>
+          </Button>
         </div>
       )}
     </form>

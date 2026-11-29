@@ -1,14 +1,15 @@
 // A node's type actions (docs/editor.md#actions): one button per action after the lifecycle bar, each enabled by
 // actions.ts; a call with arguments opens a small form under the bar, drawn from its argument rows as the settings form
-// draws a field. A button spins and is disabled while its own request is on its way; a refusal shows under the bar as
-// well as in a toast (docs/editor.md#where-a-refusal-lands).
+// draws a field, each patchbay's Field around its control. A button is busy (patchbay's spinner over its words, presses
+// ignored) while its own request is on its way; a refusal shows under the bar as well as in a toast
+// (docs/editor.md#where-a-refusal-lands).
+import { Button, Checkbox, Field, Select, TextInput } from "@mcurcio/patchbay/primitives";
 import { useState } from "react";
 import { actionAvailability, actionLabel, argFields, argsOf } from "../actions";
 import type { FieldValue } from "../form";
 import { refusalParts, type RefusalParts } from "../notices";
 import type { ActionSchema, GraphNode } from "../protocol";
 import { useEditor } from "./hooks";
-import { Spinner } from "./Spinner";
 
 function ArgsForm({
   action,
@@ -31,42 +32,48 @@ function ArgsForm({
         onSend(drafts);
       }}
     >
-      {fields.map((field) => (
-        <label key={field.key}>
-          {field.key}
-          {field.unit !== undefined && ` (${field.unit})`}
-          {field.control === "flag" ? (
-            <input type="checkbox" checked={field.value === true} onChange={(e) => set(field.key, e.target.checked)} />
-          ) : field.control === "select" ? (
-            <select value={String(field.value)} onChange={(e) => set(field.key, e.target.value)}>
-              {(field.options ?? []).map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              type={field.control === "number" || field.control === "decimal" ? "number" : "text"}
-              step={field.control === "decimal" ? "any" : undefined}
-              min={field.min}
-              max={field.max}
-              value={String(field.value)}
-              required={field.required}
-              aria-invalid={field.problem !== undefined || undefined}
-              onChange={(e) => set(field.key, e.target.value)}
-            />
-          )}
-          {field.problem !== undefined && <span className="field-problem">{field.problem}</span>}
-          {field.help !== undefined && <span className="field-help">{field.help}</span>}
-        </label>
-      ))}
-      <button type="submit" disabled={fields.some((field) => field.problem !== undefined)}>
-        {actionLabel(action)}
-      </button>
-      <button type="button" onClick={onCancel}>
-        Cancel
-      </button>
+      {fields.map((field) => {
+        const label = field.unit !== undefined ? `${field.key} (${field.unit})` : field.key;
+        return field.control === "flag" ? (
+          <Checkbox
+            key={field.key}
+            label={label}
+            title={field.help}
+            checked={field.value === true}
+            onChange={(e) => set(field.key, e.target.checked)}
+          />
+        ) : (
+          <Field key={field.key} label={label} error={field.problem ?? ""} hint={field.help}>
+            {field.control === "select" ? (
+              <Select value={String(field.value)} onChange={(e) => set(field.key, e.target.value)}>
+                {(field.options ?? []).map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <TextInput
+                type={field.control === "number" || field.control === "decimal" ? "number" : "text"}
+                step={field.control === "decimal" ? "any" : undefined}
+                min={field.min}
+                max={field.max}
+                value={String(field.value)}
+                required={field.required}
+                onChange={(e) => set(field.key, e.target.value)}
+              />
+            )}
+          </Field>
+        );
+      })}
+      <div className="action-args-buttons">
+        <Button type="submit" size="sm" tone="primary" disabled={fields.some((field) => field.problem !== undefined)}>
+          {actionLabel(action)}
+        </Button>
+        <Button size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
     </form>
   );
 }
@@ -108,18 +115,17 @@ export function ActionBar({ node, actions }: { node: GraphNode; actions: ActionS
           const availability = actionAvailability(node, action);
           const busy = inFlight.has(action.name);
           return (
-            <button
+            <Button
               key={action.name}
-              type="button"
-              disabled={!availability.enabled || busy}
-              aria-busy={busy || undefined}
+              size="sm"
+              busy={busy}
+              disabled={!busy && !availability.enabled}
               aria-expanded={action.args.length > 0 ? open === action.name : undefined}
               title={availability.why ?? action.help}
               onClick={() => (action.args.length > 0 ? setOpen(open === action.name ? null : action.name) : invoke(action))}
             >
-              {busy && <Spinner />}
               {actionLabel(action)}
-            </button>
+            </Button>
           );
         })}
       </div>

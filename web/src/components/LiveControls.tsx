@@ -2,7 +2,9 @@
 // knob (the box's, dragged vertically) for a live ramped decimal, each a gesture (gesture.ts) drawn over a visually
 // hidden native range input that takes the focus, the keys and a screen reader's swipes; and the number field with
 // steppers that sends a live number by node.set on Enter or a step. The rules are gesture.ts's, taper.ts's, live.ts's
-// and form.ts's; this file only turns pointer, key and wheel events into them.
+// and form.ts's; this file only turns pointer, key and wheel events into them. The number field and its steppers are
+// patchbay's TextInput and Buttons; a fader's or knob's surface is ear's own, as patchbay draws no range control.
+import { Button, TextInput } from "@mcurcio/patchbay/primitives";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { liveNumberPatch, steppedValue, type FieldView } from "../form";
 import {
@@ -206,27 +208,35 @@ function LiveRange({
   );
 }
 
+/** What patchbay's Field sets on its control: a live control passes them on to its number field. */
+interface FieldControl {
+  id?: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean | "true" | "false" | "grammar" | "spelling";
+}
+
 /** The form's fader for a live ramped decimal (feature gestures), with its number field beside it. */
 export function Fader({
   node,
   field,
   disabledReason,
   onCommit,
+  ...control
 }: {
   node: GraphNode;
   field: FieldView;
   disabledReason: string | undefined;
   onCommit: (key: string, patch: JsonObject) => void;
-}) {
+} & FieldControl) {
   const { gestures } = useEditor();
   const row = field.row;
-  const control = useMemo(
+  const machine = useMemo(
     () => (row !== undefined ? gestures.control(node.name, row.key, row) : undefined),
     [gestures, node.name, row],
   );
   const view = useSyncExternalStore(
-    (listener) => control?.subscribe(listener) ?? (() => {}),
-    () => control?.get(),
+    (listener) => machine?.subscribe(listener) ?? (() => {}),
+    () => machine?.get(),
   );
   if (row === undefined) return null;
   // While the person holds it, the field beside shows the hand's value, at the row's places.
@@ -242,6 +252,7 @@ export function Fader({
         onCommit={onCommit}
         steppers={false}
         showing={showing}
+        {...control}
       />
     </div>
   );
@@ -263,6 +274,9 @@ export function LiveNumber({
   onCommit,
   steppers = true,
   showing,
+  id: givenId,
+  "aria-describedby": describedBy,
+  "aria-invalid": invalid,
 }: {
   node: GraphNode;
   field: FieldView;
@@ -271,11 +285,11 @@ export function LiveNumber({
   steppers?: boolean;
   /** The value a held fader beside it shows, in place of ear's. */
   showing?: string;
-}) {
+} & FieldControl) {
   const { schemaOf } = useSchemaOf();
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const id = `setting-${node.name}-${field.key}`;
+  const id = givenId ?? `setting-${node.name}-${field.key}`;
   const disabled = disabledReason !== undefined || field.disabledBy !== undefined;
   const shown = typed ?? showing ?? String(field.value);
   const send = (text: string) => {
@@ -291,18 +305,19 @@ export function LiveNumber({
   return (
     <span className="live-number">
       {steppers && (
-        <button
-          type="button"
+        <Button
+          size="sm"
           aria-label={`${field.key} down a step`}
           disabled={disabled}
           onClick={() => send(steppedValue(field, String(field.value), -1))}
         >
           −
-        </button>
+        </Button>
       )}
-      <input
+      <TextInput
         id={id}
         type="number"
+        font="code"
         inputMode="decimal"
         step={field.step ?? "any"}
         min={field.min}
@@ -310,7 +325,8 @@ export function LiveNumber({
         placeholder={field.placeholder}
         value={shown}
         disabled={disabled}
-        aria-describedby={problem !== undefined ? `${id}-problem` : undefined}
+        aria-describedby={[describedBy, problem !== undefined ? `${id}-problem` : undefined].filter(Boolean).join(" ") || undefined}
+        aria-invalid={problem !== undefined || invalid}
         onChange={(event) => setTyped(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
@@ -330,14 +346,14 @@ export function LiveNumber({
         }}
       />
       {steppers && (
-        <button
-          type="button"
+        <Button
+          size="sm"
           aria-label={`${field.key} up a step`}
           disabled={disabled}
           onClick={() => send(steppedValue(field, String(field.value), 1))}
         >
           +
-        </button>
+        </Button>
       )}
       {problem !== undefined && (
         <span id={`${id}-problem`} className="settings-problem">
