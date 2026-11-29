@@ -63,8 +63,12 @@ export interface FieldView {
   /** A family member's: its family's key and its number, from 1. */
   family?: string;
   member?: number;
+  /** The family's count row's key, and the count the form reads (docs/editor.md#the-settings-form). */
+  countBy?: string;
   /** A family member above its count row's value: kept, not used (drawn greyed). */
   inactive?: boolean;
+  /** An inactive member's words, also first among its hints: "kept; not used while channels is 2". */
+  kept?: string;
   /** A live flag or select: a change of it is sent at once by node.set, with no draft and no Apply. */
   atOnce?: true;
   /**
@@ -227,8 +231,11 @@ export function fieldsOf(
     const draft = drafts.get(row.key);
     const control = controlOf(row);
     const hints = hintsOf(row);
-    if (inactive === true && family?.indexed !== undefined)
-      hints.unshift(`kept; not used while ${family.indexed.by} is ${count ?? 0}`);
+    const kept =
+      inactive === true && family?.indexed !== undefined
+        ? `kept; not used while ${family.indexed.by} is ${count ?? 0}`
+        : undefined;
+    if (kept !== undefined) hints.unshift(kept);
     const field: FieldView = {
       key: row.key,
       control,
@@ -242,7 +249,9 @@ export function fieldsOf(
     if (family !== undefined && member !== undefined) {
       field.family = family.key;
       field.member = member;
+      if (family.indexed !== undefined) field.countBy = family.indexed.by;
       if (inactive === true) field.inactive = true;
+      if (kept !== undefined) field.kept = kept;
     }
     if (commitsAtOnce(row)) field.atOnce = true;
     const live = liveNumberOf(row, options);
@@ -267,31 +276,140 @@ export function fieldsOf(
   });
 }
 
-/** A family drawn behind a disclosure, as a compact strip, above this many members. */
+/** A family, or a table of families, drawn behind a disclosure, as a compact strip, above this many members. */
 export const stripAbove = 8;
+
+/** A family's column in a table: its key and what every member shares (its unit, hints, help and onlyWithout). */
+export interface FamilyColumn {
+  family: string;
+  unit?: string;
+  required: boolean;
+  /** The family's hints, without an inactive member's "kept" words. */
+  hints: string[];
+  help?: string;
+  disabledBy?: string;
+  /** Its members are live controls (sent at once, a fader or a number sent on Enter). */
+  live: boolean;
+}
+
+/** A table's row: one member number, a cell per column (undefined where that family draws no such member). */
+export interface FamilyRow {
+  member: number;
+  /** Above the count: kept, not used (drawn greyed), with the words saying so. */
+  inactive: boolean;
+  kept?: string;
+  cells: Array<FieldView | undefined>;
+}
+
+/**
+ * Families that share a count row, drawn as one table (docs/editor.md#the-settings-form): a column per family in the
+ * schema's order, a row per member number.
+ */
+export interface FamilyTable {
+  /** The count row's key. */
+  by: string;
+  columns: FamilyColumn[];
+  rows: FamilyRow[];
+}
 
 /** The fields in groups: each plain field alone, each family's members together, a strip when above stripAbove. */
 export interface FieldGroup {
-  /** The family's key, for a family's members. */
+  /** The family's key, for one family's members drawn as a list. */
   family?: string;
+  /** Two or more families sharing a count row: every member of each, drawn as one table. */
+  table?: FamilyTable;
+  /** The group's fields, in fieldsOf's order (a table's family by family). */
   fields: FieldView[];
   /** Drawn as a compact strip behind a disclosure. */
   strip: boolean;
 }
 
+/**
+ * The fields in groups (docs/editor.md#the-settings-form). Families whose count row is the same (`gain`'s trimDb.N and
+ * invert.N by channels) are one table at the first one's place, from the schema's count rows alone; a family alone on
+ * its count row is a list of its members; any other field is alone. A list or a table of more than stripAbove members
+ * is a strip behind a disclosure.
+ */
 export function groupsOf(fields: FieldView[]): FieldGroup[] {
-  const groups: FieldGroup[] = [];
+  const familiesBy = new Map<string, string[]>();
   for (const field of fields) {
+    if (field.family === undefined || field.countBy === undefined) continue;
+    const families = familiesBy.get(field.countBy) ?? [];
+    if (!families.includes(field.family)) families.push(field.family);
+    familiesBy.set(field.countBy, families);
+  }
+  const tabled = (field: FieldView) =>
+    field.family !== undefined && field.countBy !== undefined && (familiesBy.get(field.countBy)?.length ?? 0) >= 2;
+  const groups: FieldGroup[] = [];
+  const tables = new Map<string, FieldGroup>();
+  for (const field of fields) {
+    if (tabled(field)) {
+      const by = field.countBy!;
+      const group = tables.get(by);
+      if (group !== undefined) group.fields.push(field);
+      else {
+        const made: FieldGroup = { table: { by, columns: [], rows: [] }, fields: [field], strip: false };
+        tables.set(by, made);
+        groups.push(made);
+      }
+      continue;
+    }
     const last = groups[groups.length - 1];
     if (field.family !== undefined && last?.family === field.family) last.fields.push(field);
     else groups.push(field.family !== undefined ? { family: field.family, fields: [field], strip: false } : { fields: [field], strip: false });
   }
-  for (const group of groups) group.strip = group.family !== undefined && group.fields.length > stripAbove;
+  for (const group of groups) {
+    if (group.table !== undefined) {
+      group.table = tableOf(group.table.by, familiesBy.get(group.table.by) ?? [], group.fields);
+      group.strip = group.table.rows.length > stripAbove;
+    } else group.strip = group.family !== undefined && group.fields.length > stripAbove;
+  }
   return groups;
 }
 
-/** A strip's disclosure: "trimDb.1 to trimDb.16, 16 members". */
+function tableOf(by: string, families: string[], fields: FieldView[]): FamilyTable {
+  const columns = families.map((family): FamilyColumn => {
+    const members = fields.filter((field) => field.family === family);
+    const first = members.find((field) => field.kept === undefined) ?? members[0]!;
+    const column: FamilyColumn = {
+      family,
+      required: first.required,
+      hints: first.kept !== undefined ? first.hints.slice(1) : [...first.hints],
+      live: first.atOnce === true || first.live !== undefined,
+    };
+    if (first.unit !== undefined) column.unit = first.unit;
+    if (first.help !== undefined) column.help = first.help;
+    if (first.disabledBy !== undefined) column.disabledBy = first.disabledBy;
+    return column;
+  });
+  const numbers = [...new Set(fields.map((field) => field.member!))].sort((a, b) => a - b);
+  const rows = numbers.map((member): FamilyRow => {
+    const cells = families.map((family) => fields.find((field) => field.family === family && field.member === member));
+    const inactive = cells.some((cell) => cell?.inactive === true);
+    const kept = cells.find((cell) => cell?.kept !== undefined)?.kept;
+    return kept !== undefined ? { member, inactive, kept, cells } : { member, inactive, cells };
+  });
+  return { by, columns, rows };
+}
+
+/** "a", "a and b", "a, b and c". */
+function andList(words: string[]): string {
+  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** A table's name, its caption: "trimDb and invert by channels". */
+export function tableCaption(table: FamilyTable): string {
+  return `${andList(table.columns.map((column) => column.family))} by ${table.by}`;
+}
+
+/** A strip's disclosure: "trimDb.1 to trimDb.16, 16 members", or a table's "trimDb and invert by channels, 1 to 16, 16 rows". */
 export function stripSummary(group: FieldGroup): string {
+  if (group.table !== undefined) {
+    const rows = group.table.rows;
+    const first = rows[0]?.member ?? 0;
+    const last = rows[rows.length - 1]?.member ?? 0;
+    return `${tableCaption(group.table)}, ${first} to ${last}, ${rows.length} rows`;
+  }
   const first = group.fields[0]?.key ?? "";
   const last = group.fields[group.fields.length - 1]?.key ?? "";
   return `${first} to ${last}, ${group.fields.length} members`;

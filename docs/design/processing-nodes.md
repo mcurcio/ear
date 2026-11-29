@@ -8,8 +8,9 @@ Status: designed against what slices 3d, 5 and 6 built; not built but for `gain`
 `ear_dsp`'s first blocks ([architecture.md](../architecture.md#packages)), its filters
 ([writing-a-node-type.md](../writing-a-node-type.md#filters)) and its dynamics blocks
 ([#dynamics](../writing-a-node-type.md#dynamics)), the type meters' framework and wire
-([writing-a-node-type.md](../writing-a-node-type.md#meters)) and the editor's `db` taper on a range that ends at 0 dB
-([editor.md](../editor.md#faders-and-knobs)). The owner answered its
+([writing-a-node-type.md](../writing-a-node-type.md#meters)), the editor's `db` taper on a range that ends at 0 dB
+([editor.md](../editor.md#faders-and-knobs)) and its tables of the families that share a count row
+([#the-settings-form](../editor.md#the-settings-form)). The owner answered its
 questions on 2026-11-24, 2026-11-25 and 2026-11-29 (section 9): every adjustment is live and a restart must be
 justified, and the dynamics types' readouts (gain reduction, a gate's open light) are in this set, as the type meters
 of section 4.11, which patchbay draws (P5a waits on the patchbay release that has them, 4.11). It sets out the catalogue of processing node types (transforms, in [the timing
@@ -283,9 +284,9 @@ When built: `docs/node-types.md` gains a section per type, a row in its ports ta
 `test/protocol/types.json` gains each type's schema and its new hash, regenerated from the real ear in the type's
 commit ([control-port.md](../control-port.md#type-schemas)). The wire does not change: the feature `meters` is built
 ([control-port.md](../control-port.md#levels)), and every kind and mark the types' rows use is already on it. The
-editor draws any type from its schema; it gains two things nothing in `web/` names a type for: families that share a count row drawn as one table (D19),
-and the type meters (D26); the `db` taper on ranges that end at 0 dB is built
-([editor.md](../editor.md#faders-and-knobs)). A type folder registers itself ([writing-a-node-type.md](../writing-a-node-type.md#layout-and-registration)),
+editor draws any type from its schema; it gains one thing nothing in `web/` names a type for, the type meters (D26);
+the `db` taper on ranges that end at 0 dB and the families that share a count row drawn as one table are built
+([editor.md](../editor.md#faders-and-knobs), [#the-settings-form](../editor.md#the-settings-form)). A type folder registers itself ([writing-a-node-type.md](../writing-a-node-type.md#layout-and-registration)),
 so nothing else names it. The worked example becomes `tone`'s own files (D17).
 
 ## 8. Steps
@@ -321,9 +322,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 13. **P11, `limiter`**: built ([node-types.md](../node-types.md#limiter)).
 14. **P12, `compressor`**: built ([node-types.md](../node-types.md#compressor)).
 15. **P13, `gate`**: built ([node-types.md](../node-types.md#gate)).
-16. **P14, the editor's family tables** (none: built against `gain`, whose `trimDb.N` and `invert.N` share
-    `channels`). D19 in `web/src/form.ts` and `components/SettingsForm.tsx`, from the schema's count rows alone;
-    inactive members greyed as today; tests in `form.test.ts`; `editor.md#the-settings-form` says it.
+16. **P14, the editor's family tables**: built ([editor.md](../editor.md#the-settings-form)).
 17. **P15, `tone`** (P2, P5). 4.10 as `src/nodes/tone`, and D17: `writing-a-node-type.md#worked-example-tone` shows its
     files, and `ear_doc_example_extract` (`test/doc_example.cmake`) checks each fenced block equal to its file rather
     than compiling a copy; the example's prose about refusing at configure becomes the clamp.
@@ -360,7 +359,7 @@ order; the keys stay as they were, and a key with a letter (P2a, P5a) is a step 
 | D16 | Revised 2026-11-29 (M4): `limiter`'s, `compressor`'s and `gate`'s gain reduction and `gate`'s open light are in this set, as type meters on the levels channel (4.11), never status fields. (It said first: none in v1, since a status field cannot carry them) | A value that moves every block would, as status, write a record each time it changes on standard output and to every client, and trip `ear.status-flapping` (10 changes in 10 s by default): status is for facts, not meters. The levels channel is already a meter's: a latest value per window, 30 a second, never queued, never on standard output |
 | D17 | `tone` replaces the worked example: `writing-a-node-type.md`'s example becomes `src/nodes/tone`'s files, and the doc check holds each fenced block equal to its file instead of compiling an extract | Two types named `tone` cannot share one build, and the example today teaches `.restarts("tone has no change in place yet")`, which M3 retires; the real type teaches live rows, a reshape's change version and D12 |
 | D18 | The editor draws the `db` taper on a range that ends at 0 dB (from -60 or lower), with the curve's points up to the range's top stretched over the whole travel | Built ([editor.md](../editor.md#faders-and-knobs)) |
-| D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
+| D19 | The editor draws families that share a count row as one table, a row per member (`eq`'s band: type, frequency, gain, Q; `mix`'s input: level, mute; `gain`'s channel: trim, invert). Built ([editor.md](../editor.md#the-settings-form)) | Four lists of eight that the eye must line up by number are no way to set a band; the schema already says each family's count row, so nothing names a type |
 | D20 | `compressor` and `gate` smooth in the gain domain, after the gain computer (a peak follower on the gain reduction, as Giannoulis, Massberg and Reiss's decoupled smoothing); the gate's own level is a fixed 20 ms peak hold. The follower and the sliding minimum are built ([writing-a-node-type.md](../writing-a-node-type.md#dynamics)), and `compressor` and `gate` are built so ([node-types.md](../node-types.md#compressor), [#gate](../node-types.md#gate)) | A follower before the computer leaves a step of the knee, the link or the hysteresis to reach the gain at once, a click; after it, every input of the computer is smoothed alike, so those rows can be steps |
 | D21 | A fade whose progress is the instance's finishes before a newer target starts (`delay`'s and `limiter`'s taps, `eq`'s type), or turns around from where it is when its weights are the state (`select`, `eq`'s bands, `crossover`'s slopes); never from `Stepped`'s `before` and `framesSince`. The rule, the two fades `TapCrossfade` and `EqualPowerFade`, and `delay`'s, `limiter`'s, `eq`'s and `crossover`'s are built ([writing-a-node-type.md](../writing-a-node-type.md#state-across-a-change-and-a-start)) | Those restart on a second edge, and a second commit can land within a fade; finishing first bounds what sounds at once to two taps or two cores, so the limiter's ceiling can be proved over two envelopes |
 | D22 | `crossover`'s `high` is inverted at `lr2`. Built in `ear_dsp`'s `LinkwitzRiley` ([writing-a-node-type.md](../writing-a-node-type.md#filters)) | Only `low − high` of LR2 is allpass; the in-phase sum notches at fc. Inverting keeps the page's promise, a flat sum at every slope, and is what LR2 crossovers do |

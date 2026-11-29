@@ -3,11 +3,12 @@
 // drafts as one node.set, asking first when the dry run says the node restarts, reshapes or loses routes. A live flag or
 // select is sent at once by its own node.set, with no draft, and says which other nodes the same edit changed; a live
 // number is a fader or a field sent on Enter (LiveControls.tsx). The logic is form.ts; ear judges every value. Each row
-// is patchbay's Field around its control (Select, TextInput, Checkbox, or a live control), the question Apply asks a
-// warning Banner, and Apply and Discard patchbay's Buttons.
+// is patchbay's Field around its control (Select, TextInput, Checkbox, or a live control); families that share a count
+// row are one plain table, a cell per member holding the same control; the question Apply asks is a warning Banner, and
+// Apply and Discard patchbay's Buttons.
 import { Banner } from "@mcurcio/patchbay/composites";
 import { Button, Checkbox, Field, Select, TextInput } from "@mcurcio/patchbay/primitives";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   alsoChangedWords,
   appliesAfter,
@@ -18,9 +19,11 @@ import {
   groupsOf,
   patchOf,
   stripSummary,
+  tableCaption,
   takeEar,
   type ApplyStep,
   type Draft,
+  type FamilyTable,
   type FieldView,
 } from "../form";
 import { refusalParts } from "../notices";
@@ -33,12 +36,15 @@ function SettingField({
   field,
   node,
   liveDisabled,
+  cell = false,
   onChange,
   onLive,
   onTakeEar,
 }: {
   field: FieldView;
   node: GraphNode;
+  /** Drawn in a family table's cell: its column's header says the key, unit and hints, so the cell says only its own. */
+  cell?: boolean;
   /** Why the live controls are disabled now, if they are. */
   liveDisabled: string | undefined;
   onChange: (value: string | boolean) => void;
@@ -68,16 +74,30 @@ function SettingField({
       {field.help !== undefined && <span className="settings-hint">{field.help}</span>}
     </>
   );
+  // A cell has no Field to mark its control invalid and point it at its problem, so it does that itself.
+  const problemId = `${id}-cell-problem`;
+  const cellAria =
+    cell && field.problem !== undefined ? { "aria-describedby": problemId, "aria-invalid": true as const } : {};
   const control = (() => {
+    if (cell && field.control === "flag" && field.live === undefined)
+      return (
+        <Checkbox
+          id={id} {...cellAria}
+          aria-label={field.key}
+          checked={field.value === true}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+      );
     if (field.live === "fader")
-      return <Fader id={id} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
+      return <Fader id={id} {...cellAria} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
     if (field.live === "enter")
-      return <LiveNumber id={id} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
+      return <LiveNumber id={id} {...cellAria} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
     switch (field.control) {
       case "flag":
         return (
           <Checkbox
-            id={id}
+            id={id} {...cellAria}
             label={label}
             checked={field.value === true}
             disabled={disabled}
@@ -87,7 +107,7 @@ function SettingField({
       case "select":
         return (
           <Select
-            id={id}
+            id={id} {...cellAria}
             font="code"
             value={String(field.value)}
             disabled={disabled}
@@ -103,7 +123,7 @@ function SettingField({
       case "number":
         return (
           <TextInput
-            id={id}
+            id={id} {...cellAria}
             type="number"
             font="code"
             inputMode="numeric"
@@ -119,7 +139,7 @@ function SettingField({
       case "decimal":
         return (
           <TextInput
-            id={id}
+            id={id} {...cellAria}
             type="number"
             font="code"
             inputMode="decimal"
@@ -135,7 +155,7 @@ function SettingField({
       default:
         return (
           <TextInput
-            id={id}
+            id={id} {...cellAria}
             type="text"
             font="code"
             spellCheck={false}
@@ -147,6 +167,34 @@ function SettingField({
         );
     }
   })();
+  const changed = field.changedOnEar && (
+    <p className="settings-hint settings-changed" role="status">
+      changed on ear{" "}
+      <Button size="sm" onClick={onTakeEar}>
+        Take ear&apos;s value
+      </Button>
+    </p>
+  );
+  if (cell) {
+    // The column's header names the family; each cell's control is named by its own key, for screen readers.
+    return (
+      <div className={`settings-cell${field.drafted ? " settings-field-drafted" : ""}`}>
+        {field.control !== "flag" && (
+          <label htmlFor={id} className="visually-hidden">
+            {field.key}
+          </label>
+        )}
+        {control}
+        {field.drafted && appliesAfter(node, field.key) && <span className="settings-hint">applies after this change</span>}
+        {field.problem !== undefined && (
+          <p id={problemId} className="settings-problem" role="alert">
+            {field.problem}
+          </p>
+        )}
+        {changed}
+      </div>
+    );
+  }
   return (
     <div
       className={`settings-field${field.drafted ? " settings-field-drafted" : ""}${field.inactive === true ? " settings-field-inactive" : ""}`}
@@ -162,14 +210,61 @@ function SettingField({
           {control}
         </Field>
       )}
-      {field.changedOnEar && (
-        <p className="settings-hint settings-changed" role="status">
-          changed on ear{" "}
-          <Button size="sm" onClick={onTakeEar}>
-            Take ear&apos;s value
-          </Button>
-        </p>
-      )}
+      {changed}
+    </div>
+  );
+}
+
+/**
+ * Families sharing a count row as one table (docs/editor.md#the-settings-form): a column per family, its header the
+ * family's key, unit and hints; a row per member, its header the member's number, greyed with the "kept" words above
+ * the count; each cell the member's own control.
+ */
+function FamilyTableView({
+  table,
+  liveDisabled,
+  cell,
+}: {
+  table: FamilyTable;
+  liveDisabled: string | undefined;
+  cell: (field: FieldView) => ReactNode;
+}) {
+  return (
+    <div className="settings-table-wrap">
+      <table className="settings-table">
+        <caption className="visually-hidden">{tableCaption(table)}</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="settings-table-by">
+              {table.by}
+            </th>
+            {table.columns.map((column) => (
+              <th key={column.family} scope="col">
+                <span className="settings-table-key">{column.family}</span>
+                {column.unit !== undefined && <span className="settings-unit"> ({column.unit})</span>}
+                {column.required && <span className="settings-required"> required</span>}
+                {column.disabledBy !== undefined && <span className="settings-hint">only without {column.disabledBy}</span>}
+                {column.live && liveDisabled !== undefined && <span className="settings-hint">{liveDisabled}</span>}
+                {column.hints.length > 0 && <span className="settings-hint">{column.hints.join(" · ")}</span>}
+                {column.help !== undefined && <span className="settings-hint">{column.help}</span>}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row) => (
+            <tr key={row.member} className={row.inactive ? "settings-field-inactive" : undefined}>
+              <th scope="row">
+                {row.member}
+                {row.kept !== undefined && <span className="settings-hint">{row.kept}</span>}
+              </th>
+              {row.cells.map((field, index) => (
+                <td key={table.columns[index]!.family}>{field !== undefined ? cell(field) : null}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -263,12 +358,13 @@ export function SettingsForm({
         </p>
       )}
       {groupsOf(fields).map((group) => {
-        const drawn = group.fields.map((field) => (
+        const fieldOf = (field: FieldView, cell: boolean) => (
           <SettingField
             key={field.key}
             field={field}
             node={node}
             liveDisabled={liveDisabled}
+            cell={cell}
             onChange={(value) =>
               field.atOnce === true
                 ? commitLive(field.key, value)
@@ -277,11 +373,22 @@ export function SettingsForm({
             onLive={sendLive}
             onTakeEar={() => setDrafts((now) => takeEar(now, field.key))}
           />
-        ));
+        );
+        const drawn =
+          group.table !== undefined ? (
+            <FamilyTableView
+              key={`table-${group.table.by}`}
+              table={group.table}
+              liveDisabled={liveDisabled}
+              cell={(field) => fieldOf(field, true)}
+            />
+          ) : (
+            group.fields.map((field) => fieldOf(field, false))
+          );
         if (!group.strip) return drawn;
         // Above 8 members a family is a compact strip behind a disclosure (docs/editor.md#the-settings-form).
         return (
-          <details key={`strip-${group.family ?? ""}`} className="settings-strip">
+          <details key={`strip-${group.family ?? group.table?.by ?? ""}`} className="settings-strip">
             <summary>{stripSummary(group)}</summary>
             <div className="settings-strip-fields">{drawn}</div>
           </details>
