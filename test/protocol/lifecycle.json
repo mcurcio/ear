@@ -46,7 +46,12 @@
           "node-text",
           "reshape",
           "node.set",
-          "dryRun"
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -58,6 +63,7 @@
           "rtp",
           "white"
         ],
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
         "nodes": [
           {
             "name": "desk",
@@ -82,7 +88,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "porch",
@@ -107,7 +116,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           }
         ],
         "routes": [],
@@ -141,7 +153,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     },
     {
@@ -348,7 +363,8 @@
           "playback": 2
         },
         "disabled": true,
-        "applied": "disable"
+        "applied": "disable",
+        "retuned": []
       }
     },
     {
@@ -405,7 +421,8 @@
           "card": "USB2",
           "playback": 2
         },
-        "applied": "enable"
+        "applied": "enable",
+        "retuned": []
       }
     },
     {
@@ -509,7 +526,8 @@
           "card": "USB3",
           "playback": 2
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -634,7 +652,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     },
     {
@@ -679,7 +700,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     },
     {
@@ -940,7 +964,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     },
     {
@@ -1108,7 +1135,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     },
     {
@@ -1224,7 +1254,8 @@
           "format": "L24",
           "port": 5006
         },
-        "applied": "reconfigure"
+        "applied": "reconfigure",
+        "retuned": []
       }
     },
     {
@@ -1301,7 +1332,8 @@
           "format": "L24",
           "port": 5008
         },
-        "applied": "reconfigure"
+        "applied": "reconfigure",
+        "retuned": []
       }
     },
     {
@@ -1335,7 +1367,8 @@
           "format": "L16",
           "port": 5008
         },
-        "applied": "reconfigure"
+        "applied": "reconfigure",
+        "retuned": []
       }
     },
     {
@@ -1477,7 +1510,8 @@
           "play.2",
           "play.3"
         ],
-        "outputs": []
+        "outputs": [],
+        "retuned": []
       }
     },
     {
@@ -1578,7 +1612,12 @@
       "node-text",
       "reshape",
       "node.set",
-      "dryRun"
+      "dryRun",
+      "types",
+      "status",
+      "actions",
+      "live",
+      "gestures"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -1590,6 +1629,7 @@
       "rtp",
       "white"
     ],
+    "typeSchemaHash": "fnv1a64:0123456789abcdef",
     "nodes": [
       {
         "name": "desk",
@@ -1618,7 +1658,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "fpp",
@@ -1645,7 +1688,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "porch",
@@ -1671,7 +1717,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "quiet",
@@ -1693,7 +1742,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "tape",
@@ -1717,7 +1769,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     ],
     "routes": [],

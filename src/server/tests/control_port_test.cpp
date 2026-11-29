@@ -4,12 +4,15 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -22,8 +25,11 @@
 #include <unistd.h>
 
 #include "catch2/catch.hpp"
+#include "ear/control/gestures_wire.hpp"
 #include "ear/control/rpc.hpp"
+#include "ear/core/node_status.hpp"
 #include "ear/server/control_port.hpp"
+#include "sleeps.hpp"
 #include "temp_folder.hpp"
 #include "ws_client.hpp"
 
@@ -106,6 +112,7 @@ public:
 				if (std::holds_alternative<ear::control::GetGraph>(command)) results.emplace_back(view);
 				else results.emplace_back(std::expected<void, ear::CommandError>{});
 			}
+			logged("answered");
 			control_.post(
 				[done = std::move(done), results = std::move(results)]() mutable { done(std::move(results)); });
 		});
@@ -113,6 +120,33 @@ public:
 
 	void watch(ear::control::EventSink& sink) override {
 		mainLoop_.post([this, &sink] { sink_ = &sink; });
+	}
+
+	/// Control thread: each gesture request, `ending` and `sessionClosed` is logged as it reaches the gateway; an end
+	/// is answered at once with its value, as the keeper's commit answers it.
+	void gesture(ear::control::GestureCommand command, ear::SessionToken,
+	             std::move_only_function<void(ear::control::GestureAnswer)> done) override {
+		if (const auto* move = std::get_if<ear::control::MoveGesture>(&command))
+			logged("tick " + std::to_string(move->seq));
+		else if (const auto* end = std::get_if<ear::control::EndGesture>(&command)) logged("end " + end->gesture);
+		else logged("other gesture request");
+		if (done)
+			control_.post([done = std::move(done)]() mutable {
+				done(ear::control::CommandResult{ear::control::GestureEnded{-6.0}});
+			});
+	}
+	void ending(const std::string& gesture) override { logged("ending " + gesture); }
+	void sessionClosed(ear::SessionToken) override { logged("session closed"); }
+
+	/// Until the log holds `entry`; the client's deadline only fails the test.
+	void waitForLog(const std::string& entry) {
+		std::unique_lock lock(logMutex_);
+		REQUIRE(logged_.wait_for(lock, std::chrono::seconds(10),
+		                         [&] { return std::ranges::find(log, entry) != log.end(); }));
+	}
+	std::vector<std::string> logSoFar() {
+		const std::scoped_lock lock(logMutex_);
+		return log;
 	}
 
 	/// A graph event, as the main loop would send it.
@@ -128,9 +162,20 @@ public:
 	std::promise<void> release;
 
 private:
+	void logged(std::string entry) {
+		{
+			const std::scoped_lock lock(logMutex_);
+			log.push_back(std::move(entry));
+		}
+		logged_.notify_all();
+	}
+
 	FakeMainLoop& mainLoop_;
 	ear::Executor& control_;
 	ear::control::EventSink* sink_ = nullptr; // main loop only
+	std::mutex logMutex_;
+	std::condition_variable logged_;
+	std::vector<std::string> log; // guarded by logMutex_
 };
 
 class FakeLevels final : public ear::LevelReader {
@@ -396,6 +441,79 @@ TEST_CASE("A client that never reads is closed with 1008 and the others keep eve
 	CHECK(json::parse(reader.read()) == removedNotification("after"));
 }
 
+TEST_CASE("A slow client under ten nodes' status at 30 a second: never closed, every message in order",
+          "[control-port][status]") {
+	Fixture fixture;
+	// A small window, so the socket's buffers hold little and the port's queue takes the rest.
+	WsClient slow(fixture.number(), WsOptions().receiveBuffer(4096));
+	subscribe(slow);
+	// The busiest the hub is told by the main loop (docs/architecture.md#rates-and-bounds): one node.statusChanged per
+	// node per tick at 30 ticks a second, and each node's events at their pace, 32 at once and then one a second. The
+	// event of a tick follows its status, and the next tick's status follows the event.
+	constexpr int nodes = 10;
+	constexpr int ticks = 300; // 10 s
+	const auto name = [](int node) { return "n" + std::to_string(node); };
+	std::atomic<bool> emitted{false};
+	std::thread emitter([&] {
+		auto next = std::chrono::steady_clock::now();
+		for (int tick = 1; tick <= ticks; ++tick) {
+			for (int node = 0; node < nodes; ++node)
+				fixture.gateway.emit(ear::control::NodeStatusChanged{
+					name(node),
+					{{"tick", ear::StatusValue{std::int64_t{tick}}}, {"odd", ear::StatusValue{tick % 2 == 1}}}});
+			if (tick <= 32 || tick % 30 == 0) {
+				for (int node = 0; node < nodes; ++node)
+					fixture.gateway.emit(ear::control::NodeEventRaised{
+						name(node),
+						ear::RaisedEvent{
+							"beat", ear::EventSeverity::info, {{"at", ear::StatusValue{std::int64_t{tick}}}}, "beat"},
+						std::chrono::system_clock::now()});
+			}
+			next += std::chrono::milliseconds(33);
+			ear::sleeps::pace(next, "the main loop's tick: at most 30 a second");
+		}
+		fixture.gateway.emit(removed("end"));
+		emitted = true;
+	});
+	// While the nodes write, it reads one message every 20 ms: 50 a second, a sixth of the status alone. The socket's
+	// buffers take what it has not read (docs/testing.md#the-client-queue-under-status); then it reads the rest at once.
+	std::vector<std::int64_t> last(nodes, 0);
+	int statusMessages = 0;
+	int events = 0;
+	std::optional<std::uint16_t> closedWith;
+	try {
+		for (;;) {
+			const json message = json::parse(slow.read());
+			const std::string method = message.value("method", "");
+			if (method == "node.removed") break;
+			const int node = std::stoi(message["params"]["name"].get<std::string>().substr(1));
+			if (method == "node.statusChanged") {
+				++statusMessages;
+				const json& fields = message["params"]["fields"];
+				const std::int64_t tick = fields["tick"].get<std::int64_t>();
+				CHECK(tick == last[node] + 1);           // every one, in order
+				CHECK(fields["odd"] == (tick % 2 == 1)); // every field at its latest value
+				last[node] = tick;
+			} else if (method == "node.eventRaised") {
+				++events;
+				// In order with the node's status: after its tick's, before the next.
+				CHECK(message["params"]["args"]["at"].get<std::int64_t>() == last[node]);
+			}
+			if (!emitted) ear::sleeps::pace(std::chrono::milliseconds(20), "a client reading slowly");
+		}
+	} catch (const Closed& closed) {
+		closedWith = closed.code;
+	}
+	emitter.join();
+	INFO(statusMessages << " status messages and " << events << " events read");
+	CHECK_FALSE(closedWith.has_value());
+	int raised = 0;
+	for (int tick = 1; tick <= ticks; ++tick) raised += (tick <= 32 || tick % 30 == 0) ? nodes : 0;
+	CHECK(events == raised);
+	for (int node = 0; node < nodes; ++node) CHECK(last[node] == ticks);
+	CHECK(statusMessages == nodes * ticks); // nothing coalesced, nothing lost
+}
+
 TEST_CASE("A client that resets while the port writes to it leaves the port running", "[control-port]") {
 	Fixture fixture;
 	WsClient reader(fixture.number());
@@ -459,6 +577,39 @@ TEST_CASE("stop() closes every client with 1001 while a request is on the main l
 	CHECK(token.use_count() == 1); // destroyed unrun
 	CHECK_FALSE(ranAfterStop);
 	fixture.port->stop(); // idempotent
+}
+
+TEST_CASE("Ticks reach the gateway while a node.invoke is held, and an end queued behind it runs after it, then the "
+          "close",
+          "[control-port][gestures]") {
+	Fixture fixture;
+	const std::string id(32, 'a');
+	{
+		WsClient client(fixture.number());
+		fixture.gateway.hold = true;
+		client.send(json{{"jsonrpc", "2.0"},
+		                 {"id", 1},
+		                 {"method", "node.invoke"},
+		                 {"params", {{"name", "amp"}, {"action", "reset-clip"}}}}
+		                .dump());
+		fixture.gateway.held.get_future().wait(); // the invoke runs, its answer held
+		for (int seq = 1; seq <= 3; ++seq)
+			client.send(json{{"jsonrpc", "2.0"},
+			                 {"method", "gesture.change"},
+			                 {"params", {{"gesture", id}, {"seq", seq}, {"value", -6 - seq}}}}
+			                .dump());
+		fixture.gateway.waitForLog("tick 3"); // each tick skips the FIFO the invoke holds
+		client.send(
+			json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "gesture.end"}, {"params", {{"gesture", id}}}}.dump());
+		fixture.gateway.waitForLog("ending " + id); // marked ending as it is read, then queued behind the invoke
+		client.reset();
+	}
+	CHECK(fixture.gateway.logSoFar() == std::vector<std::string>{"tick 1", "tick 2", "tick 3", "ending " + id});
+	fixture.gateway.release.set_value();
+	// The closed session still runs what it queued, in order, its replies dropped; only then are its gestures released.
+	fixture.gateway.waitForLog("session closed");
+	CHECK(fixture.gateway.logSoFar() == std::vector<std::string>{"tick 1", "tick 2", "tick 3", "ending " + id,
+	                                                             "answered", "end " + id, "session closed"});
 }
 
 TEST_CASE("The level bell sends levels subscribers one complete snapshot", "[control-port]") {

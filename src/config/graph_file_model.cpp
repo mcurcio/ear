@@ -6,6 +6,7 @@
 #include "graph_file_model.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <limits>
@@ -18,6 +19,7 @@
 #include <knobly/rendered.hpp>
 #include <knobly/written.hpp>
 
+#include "ear/core/decimal_text.hpp"
 #include "ear/core/rate_text.hpp"
 #include "place.hpp"
 
@@ -115,10 +117,8 @@ ByteRange rangeOf(const vr::directive& directive) {
 
 /// The kind `type` declares for `key`; nothing when it declares none or the type is unknown.
 std::optional<SettingKind> declaredKind(const NodeType* type, std::string_view key) {
-	if (type != nullptr)
-		for (const auto& declared : type->settingKinds())
-			if (declared.key == key) return declared.kind;
-	return std::nullopt;
+	if (type == nullptr) return std::nullopt;
+	return type->kindOf(key);
 }
 
 /// `<node>:<port>`, split at its first ':', each part non-empty; nothing otherwise.
@@ -370,7 +370,10 @@ private:
 				} else if (kind == SettingKind::boolean) { // knobly's boolean, as disabled's
 					if (const auto flag = attempt([&] { return value.boolean(); })) settings[key] = *flag;
 					else ok = false;
-				} else {
+				} else if (kind == SettingKind::decimal) { // any number word knobly reads: the range is the row's
+					if (const auto number = attempt([&] { return value.number(); })) settings[key] = *number;
+					else ok = false;
+				} else { // text, and a choice's name: a word or a string; the row judges the name
 					if (const auto text = attempt([&] { return value.string(); })) settings[key] = *text;
 					else ok = false;
 				}
@@ -505,37 +508,53 @@ bool writableKey(std::string_view key) {
 std::expected<std::string, InvalidSettings> textValue(const NodeName& node, const std::string& key,
                                                       const std::string& text) {
 	if (!writable(text))
-		return std::unexpected(InvalidSettings{node, key + ": holds a control character ear.conf cannot hold"});
+		return std::unexpected(InvalidSettings{node, key + ": holds a control character ear.conf cannot hold", key});
 	return knoblyQuoted(text);
 }
 
 /// One setting's value as knobly text: text is knobly's quote of the JSON string, a whole number the
-/// bare integer, a rate its unit form (rateText: 44.1khz), a boolean the bare word true or false; an undeclared key
-/// takes a string (quoted) or an integer (bare).
+/// bare integer, a rate its unit form (rateText: 44.1khz), a boolean the bare word true or false, a decimal its
+/// shortest fixed text (decimalText: -3.5, -6), a choice its name, bare when it is a word that starts with a letter
+/// (lowShelf) and otherwise quoted; an undeclared key takes a string (quoted) or an integer (bare).
 std::expected<std::string, InvalidSettings> valueText(const NodeName& node, const NodeType* type,
                                                       const std::string& key, const json& value) {
-	if (!writableKey(key)) return std::unexpected(InvalidSettings{node, key + ": cannot be written"});
+	if (!writableKey(key)) return std::unexpected(InvalidSettings{node, key + ": cannot be written", key});
 	if (const auto kind = declaredKind(type, key)) {
 		if (*kind == SettingKind::text) {
-			if (!value.is_string()) return std::unexpected(InvalidSettings{node, key + ": expected text"});
+			if (!value.is_string()) return std::unexpected(InvalidSettings{node, key + ": expected text", key});
 			return textValue(node, key, value.get<std::string>());
 		}
 		if (*kind == SettingKind::rate) { // written with its unit; the row's range is the plan's to judge
 			const auto rate = rateOfSetting(value);
-			if (!rate) return std::unexpected(InvalidSettings{node, key + ": expected a whole number of Hz above 0"});
+			if (!rate)
+				return std::unexpected(InvalidSettings{node, key + ": expected a whole number of Hz above 0", key});
 			return rateText(*rate);
 		}
 		if (*kind == SettingKind::boolean) {
-			if (!value.is_boolean()) return std::unexpected(InvalidSettings{node, key + ": expected true or false"});
+			if (!value.is_boolean())
+				return std::unexpected(InvalidSettings{node, key + ": expected true or false", key});
 			return std::string(value.get<bool>() ? "true" : "false");
 		}
+		if (*kind == SettingKind::choice) { // the name; whether it is one of the row's is the plan's to judge
+			if (!value.is_string()) return std::unexpected(InvalidSettings{node, key + ": expected a name", key});
+			const std::string& name = value.get_ref<const std::string&>();
+			const bool letterFirst =
+				!name.empty() && ((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= 'a' && name[0] <= 'z'));
+			if (letterFirst && bareWord(name)) return name;
+			return textValue(node, key, name);
+		}
+		if (*kind == SettingKind::decimal) { // the shortest fixed text; the row's range is the plan's to judge
+			if (!value.is_number() || !std::isfinite(value.get<double>()))
+				return std::unexpected(InvalidSettings{node, key + ": expected a number", key});
+			return decimalText(value.get<double>());
+		}
 		if (!value.is_number_integer())
-			return std::unexpected(InvalidSettings{node, key + ": expected a whole number"});
+			return std::unexpected(InvalidSettings{node, key + ": expected a whole number", key});
 		return value.dump();
 	}
 	if (value.is_string()) return textValue(node, key, value.get<std::string>());
 	if (value.is_number_integer()) return value.dump();
-	return std::unexpected(InvalidSettings{node, key + ": cannot be written"});
+	return std::unexpected(InvalidSettings{node, key + ": cannot be written", key});
 }
 
 /// `<key> <value>; ...` for every key of `settings`, in JSON order.
@@ -783,6 +802,7 @@ struct GraphFileModel::Impl {
 	std::string text;
 	std::optional<vw::document_graph> graph; // absent when ear.conf is missing or unreadable
 	GraphFileRead read;
+	std::shared_ptr<const ReachIndex> reach; // made at the first reachIndex()
 };
 
 GraphFileModel::GraphFileModel(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
@@ -853,12 +873,140 @@ EditOutcome finish(const Editing& editing, const NodeCatalogue& catalogue) {
 
 } // namespace
 
+namespace {
+
+/// FNV-1a, 64 bits: the defining lines compared between two versions.
+std::uint64_t fnv1a(std::string_view text) {
+	std::uint64_t hash = 0xcbf29ce484222325ULL;
+	for (const char c : text) {
+		hash ^= static_cast<unsigned char>(c);
+		hash *= 0x100000001b3ULL;
+	}
+	return hash;
+}
+
+/// The text from the first token at or after `start` that is not a comment, a space or a line break, to `end`: a
+/// statement's own lines without the comments it owns above it (docs/graph-file.md#reaches).
+std::string_view ownLines(std::string_view text, const vl::sequence<vl::syntax::token>& tokens, std::int64_t start,
+                          std::int64_t end) {
+	for (const vl::syntax::token& token : tokens) {
+		const auto at = token.span().start().offset();
+		if (at < start) continue;
+		if (at >= end) break;
+		const auto kind = token.kind();
+		if (kind == vl::token_kind::COMMENT || kind == vl::token_kind::SPACE || kind == vl::token_kind::NEWLINE)
+			continue;
+		const auto from = static_cast<std::size_t>(at);
+		const auto to = std::min(static_cast<std::size_t>(end), text.size());
+		return from <= to ? text.substr(from, to - from) : std::string_view{};
+	}
+	return {};
+}
+
+/// A node's `node` line: its statement's own text up to its block's `{` or its `;`.
+std::string_view nodeLine(std::string_view own) {
+	const auto stop = own.find_first_of("{;");
+	return stop == std::string_view::npos ? own : own.substr(0, stop);
+}
+
+/// How many members of `row`'s family are active: its count row's value as `settings` hold it, else its default.
+std::uint32_t countOf(const NodeType& type, const SettingRow& row, const NodeSettings& settings,
+                      const std::vector<std::uint64_t>& live) {
+	for (const SettingRow* count : type.schema().settings) {
+		if (count->key != row.indexedBy) continue;
+		if (setting::isLive(*count))
+			if (const auto member = type.liveIndexOf(count->key); member && *member < live.size())
+				return static_cast<std::uint32_t>(live[*member]);
+		if (const auto given = settings.find(count->key);
+		    given != settings.end() && given->is_number_integer() && given->get<std::int64_t>() >= 0)
+			return static_cast<std::uint32_t>(given->get<std::int64_t>());
+		if (count->byDefault)
+			if (const auto* whole = std::get_if<std::uint32_t>(&*count->byDefault)) return *whole;
+		return 0;
+	}
+	return 0;
+}
+
+} // namespace
+
+std::shared_ptr<const ReachIndex> GraphFileModel::reachIndex() const {
+	if (impl_->reach || !impl_->read.wanted || !impl_->graph) return impl_->reach;
+	const std::string& text = impl_->text;
+	const Editing editing(text);
+	const auto tokens = impl_->graph->root().syntax().tokens();
+	std::vector<ReachEntry> entries;
+	for (const NodeSpec& node : impl_->read.wanted->nodes) {
+		const NodeType* type = impl_->catalogue->find(node.type);
+		if (type == nullptr) continue;
+		auto parsed = type->parse(node.name, node.settings);
+		if (!parsed) continue;
+		const std::vector<std::uint64_t> live = (*parsed)->liveValues();
+		const auto directive = editing.node(node.name);
+		if (!directive) continue;
+		// Where each key the file gives is defined.
+		struct Given {
+			std::int64_t offset;
+			control::TextPlace place;
+			std::uint64_t lines;
+		};
+		std::map<std::string, Given> given;
+		if (const auto block = directive->block())
+			for (const vr::directive& setting : *block) {
+				if (setting.values().size() != 1) continue;
+				const auto value = setting.values().at(0);
+				const vw::written_value defining = value.definition().value_or(value.written());
+				const auto statement = defining.statement().place().span();
+				given.emplace(
+					setting.name(),
+					Given{defining.place().span().start().offset(), placeOf(text, defining.place()),
+				          fnv1a(ownLines(text, tokens, statement.start().offset(), statement.end().offset()))});
+			}
+		const auto own = directive->written().place().span();
+		const std::uint64_t line = fnv1a(nodeLine(ownLines(text, tokens, own.start().offset(), own.end().offset())));
+		const control::TextPlace nodePlace = placeOf(text, directive->written().place());
+		for (const SettingRow* row : type->schema().settings) {
+			const std::uint32_t members = row->maxMembers > 0 ? row->maxMembers : 1;
+			const std::uint32_t count = row->maxMembers > 0 ? countOf(*type, *row, node.settings, live) : 1;
+			for (std::uint32_t n = 1; n <= members; ++n) {
+				const std::string key = row->maxMembers > 0 ? std::format("{}.{}", row->key, n) : std::string(row->key);
+				ReachEntry entry{.at = {node.name, key}, .type = node.type};
+				entry.row.change = row->change;
+				entry.row.ramped = setting::isLive(*row) && row->rampMs > 0;
+				if (const auto* decimal = std::get_if<DecimalRule>(&row->rule)) {
+					entry.row.decimal = true;
+					entry.row.unit = decimal->unit;
+					entry.row.low = decimal->low;
+					entry.row.high = decimal->high;
+					entry.row.decimals = decimal->hints.decimals;
+				}
+				entry.row.member = type->liveIndexOf(key);
+				entry.row.active = n <= count;
+				if (entry.row.member && *entry.row.member < live.size())
+					entry.value = type->liveValueAsSetting(key, live[*entry.row.member]);
+				else if (const auto at = node.settings.find(key); at != node.settings.end()) entry.value = *at;
+				if (const auto found = given.find(key); found != given.end()) {
+					entry.definition = found->second.offset;
+					entry.place = found->second.place;
+					entry.definingLines = found->second.lines;
+				} else {
+					entry.place = nodePlace;
+					entry.definingLines = line;
+				}
+				entries.push_back(std::move(entry));
+			}
+		}
+	}
+	impl_->reach = std::make_shared<const ReachIndex>(std::move(entries));
+	return impl_->reach;
+}
+
 EditOutcome GraphFileModel::updateNode(const NodeName& name, const NodeSettings& settings) const {
 	return guarded([&]() -> EditOutcome {
 		const NodeSpec* held = heldNode(wantedOf(impl_->read), name);
 		if (held == nullptr) return refuse(UnknownNode{name});
 		if (!settings.is_object()) return refuse(InvalidSettings{name, "settings: must be an object"});
-		if (settings.contains(disabledKey)) return refuse(InvalidSettings{name, std::string(disabledNotASetting)});
+		if (settings.contains(disabledKey))
+			return refuse(InvalidSettings{name, std::string(disabledNotASetting), std::string(disabledKey)});
 		if (held->settings == settings) return std::optional<GraphFileModel>{};
 		const NodeType* type = impl_->catalogue->find(held->type);
 		std::map<std::string, std::string> written; // every key's value as knobly text, checked before any edit
@@ -918,7 +1066,7 @@ EditOutcome GraphFileModel::addNode(const NodeSpec& node) const {
 		if (!writable(node.name)) return refuse(InvalidName{node.name});
 		if (!node.settings.is_object()) return refuse(InvalidSettings{node.name, "settings: must be an object"});
 		if (node.settings.contains(disabledKey))
-			return refuse(InvalidSettings{node.name, std::string(disabledNotASetting)});
+			return refuse(InvalidSettings{node.name, std::string(disabledNotASetting), std::string(disabledKey)});
 		auto settings = settingsText(node.name, impl_->catalogue->find(node.type), node.settings);
 		if (!settings) return refuse(settings.error());
 		if (node.disabled) // the reserved key first, so the state reads before the settings

@@ -15,6 +15,8 @@
 #include "ear/control/lifecycle_wire.hpp"
 #include "ear/control/requests.hpp"
 #include "ear/core/counter_watch.hpp"
+#include "ear/core/gestures.hpp"
+#include "ear/core/desired_graph.hpp"
 #include "ear/core/log.hpp"
 #include "ear/core/node_host.hpp"
 #include "ear/core/reconciler.hpp"
@@ -44,6 +46,10 @@ using PaceClock = std::function<std::chrono::steady_clock::time_point()>;
 ///                       then at most once per 10 s while it changes; each with "phase", and "cause", "failure",
 ///                       "waitingFor" or "droppedFrames" as it has them)
 ///   note                node <n> says <text>
+///   status              node <n> <field> <from> -> <to> | node <n> <field> now <to> (<k> changes held back)
+///                       | node <n> status reset   (docs/output-records.md#status: a field's change as NodeHost paces
+///                       it, its trailing record with "heldBack", a configuration's reset with "reset": true)
+///   event               node <n> <the event's sentence, filled>   ("code", "severity", "args")
 ///   route               route <a>:<p> -> <b>:<q> pending|linked|refused[: <detail>]
 ///   graph-file          one record per change, every diagnostic in it; msg is its lines, joined by newlines:
 ///                         graph-file <edit|disk|write> <version> running=<version|none>
@@ -52,6 +58,8 @@ using PaceClock = std::function<std::chrono::steady_clock::time_point()>;
 ///                         graph-file dropped <n> edits
 ///                         graph-file pending-restart <graphFrequency|blockSize>...
 ///                         graph-file write-failed <detail>
+///   param               node <n> <key> <from> -> <to>   (docs/output-records.md#param: a live key a committed change
+///                       retuned, with "node", "key", "from", "to" and "cause", told after its graph-file record)
 ///   graph-file-written  graph-file written <version>
 ///   graph-file-write-failed  graph-file write-failed <detail>   (the last write's, as ear exits)
 ///   log                 [node <n> ]<source>[ <topic>] <level>: <text>
@@ -66,12 +74,14 @@ using PaceClock = std::function<std::chrono::steady_clock::time_point()>;
 ///                       | <code>: <detail>   (one that names no node: ear.data-loop-wedged, with no "node" field;
 ///                       ear.main-loop-stalled with "ms" and "in" (the call the main loop is in, when known) and
 ///                       ear.main-loop-resumed with "ms", the stall's length, both from the watchdog's thread)
+///                       with "subject" when the code has one, "active" and "count" (NodeDiagnostic)
 ///                       | ear.internal-error: ear's own bug, caught, with "callback" and, when it fails one, "node"
 ///                       (docs/output-records.md#diagnostic; its detail "<callback> threw[ during <where>]: <what>")
 ///                       | ear.graph-lost-cycles (no node: "cycles", "stalls", "ms" since the last, "totalCycles") and
 ///                       node <n> ear.node-missed-cycles ("missed", "overruns" since the last, "totalMissed",
-///                       "totalOverruns"), and node <n> ear.sink-dropped or ear.source-shortfall ("companion",
-///                       "frames" since the last, "totalFrames"), as CounterWatch paces them
+///                       "totalOverruns"), as CounterWatch paces it, and node <n> ear.sink-dropped or
+///                       ear.source-shortfall ("companion", "frames" since the last, "totalFrames"), which CounterWatch
+///                       paces and NodeHost keeps and tells as its own
 ///                       (docs/engine.md#reporting-the-counters)
 /// Records a full queue dropped are counted: the next record carries "dropped":<n>, and its msg says so.
 /// Log records are paced per node, or per source when unattributed (captured stderr, PipeWire, a library): a burst of
@@ -84,10 +94,13 @@ class StatusLog final : public NodeHealthListener,
 						public RouteStatusListener,
 						public GraphFileListener,
 						public NodeDiagnosticListener,
+						public NodeStatusListener,
 						public EngineDiagnosticListener,
 						public ActionListener,
 						public InternalErrorListener,
 						public CounterListener,
+						public DesiredNodeListener,
+						public GestureListener,
 						public LogSink {
 public:
 	static constexpr int logBurst = 32;
@@ -100,12 +113,26 @@ public:
 	void nodeGone(const NodeName& node, std::uint64_t droppedFrames) override;
 	void supersededGone(const NodeName& node, std::uint64_t droppedFrames) override;
 	void nodeSays(const NodeName& node, const std::string& text) override;
-	void nodeDiagnostic(const NodeName& node, std::string_view code, const std::string& detail,
-	                    std::span<const DiagnosticField> fields) override;
+	void nodeDiagnostic(const NodeName& node, const NodeDiagnostic& diagnostic) override;
+	/// A node's status records and events (docs/output-records.md#status, docs/output-records.md#event), as NodeHost
+	/// paces them; every node's, a superseded one's included.
+	void statusWritten(const NodeName& node, const StatusWrite& write) override;
+	void statusReset(const NodeName& node, std::span<const FieldValue> fields) override;
+	void eventRaised(const NodeName& node, const RaisedEvent& event) override;
+	/// Standard output hears every node, as its health listener does.
+	bool hearsSuperseded() const noexcept override { return true; }
 	void engineDiagnostic(const EngineDiagnostic& diagnostic) override;
 	void routeChanged(const RouteStatus& status) override;
 	void graphFileChanged(const GraphFileChanged& change) override;
 	void graphFileWritten(const std::string& version) override;
+	/// The desired graph's changes, observed: one param record per retuned key (docs/output-records.md#param), its
+	/// cause the graph-file record's told just before the commit. Nothing else of the graph is written from here.
+	void nodeAdded(const NodeSpec& node, std::shared_ptr<const NodeConfig> config) override;
+	void nodeUpdated(const NodeSpec& node, std::shared_ptr<const NodeConfig> config) override;
+	void nodeChanged(const NodeSpec& node, std::shared_ptr<const NodeConfig> config, const NodeChange& change) override;
+	/// A gesture's abort: one param record per reached key, cause aborted (docs/output-records.md#param).
+	void gestureChanged(const GestureNote& note) override;
+	void nodeRemoved(const NodeName& node) override;
 	void graphFileWriteFailed(const std::string& detail);
 	void log(const LogEntry& entry) override;
 	void actionAnswered(const ActionRecord& record) override;
@@ -119,9 +146,6 @@ public:
 	/// overran, since the last such record.
 	void graphLostCycles(const GraphCounts& total, const GraphCounts& since, std::uint64_t sinceMs) override;
 	void nodeMissedCycles(const NodeName& node, const NodeCounts& total, const NodeCounts& since) override;
-	/// ear.sink-dropped or ear.source-shortfall, by the companion's kind.
-	void companionFramesLost(const NodeName& node, const CompanionView& companion, std::uint64_t frames,
-	                         std::uint64_t totalFrames) override;
 	void mainLoopStalled(std::int64_t ms, std::string_view in);
 	void mainLoopResumed(std::int64_t ms);
 	void engineScheduling(bool realtime, std::string_view detail);
@@ -162,6 +186,9 @@ private:
 	std::map<NodeName, Seen, std::less<>> nodes_;      // under mutex_
 	std::map<NodeName, Seen, std::less<>> superseded_; // under mutex_: superseded nodes still closing
 	std::mutex mutex_;
+	FileChangeCause lastCause_ = FileChangeCause::edit; // under mutex_: the last graph-file record's cause
+	std::optional<std::string> lastGesture_;            // under mutex_: the gesture whose end it committed
+	std::string lastGestureReason_;                     // under mutex_: that end's release reason
 	std::uint64_t seq_ = 0;
 	std::uint64_t dropped_ = 0;
 };

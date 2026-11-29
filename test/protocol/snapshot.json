@@ -17,7 +17,12 @@
           "node-text",
           "reshape",
           "node.set",
-          "dryRun"
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -28,6 +33,7 @@
           "file",
           "white"
         ],
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
         "nodes": [
           {
             "name": "motu",
@@ -55,7 +61,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "noise",
@@ -76,7 +85,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "quiet",
@@ -97,7 +109,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "rec",
@@ -128,7 +143,10 @@
                 "ready": true,
                 "dropped": 0
               }
-            ]
+            ],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "tape",
@@ -155,7 +173,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           }
         ],
         "routes": [
@@ -214,7 +235,12 @@
           "node-text",
           "reshape",
           "node.set",
-          "dryRun"
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -225,6 +251,7 @@
           "file",
           "white"
         ],
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
         "nodes": [
           {
             "name": "motu",
@@ -252,7 +279,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "noise",
@@ -273,7 +303,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "quiet",
@@ -294,7 +327,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "rec",
@@ -325,7 +361,10 @@
                 "ready": true,
                 "dropped": 0
               }
-            ]
+            ],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "tape",
@@ -352,7 +391,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           }
         ],
         "routes": [
@@ -409,7 +451,12 @@
       "node-text",
       "reshape",
       "node.set",
-      "dryRun"
+      "dryRun",
+      "types",
+      "status",
+      "actions",
+      "live",
+      "gestures"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -420,6 +467,7 @@
       "file",
       "white"
     ],
+    "typeSchemaHash": "fnv1a64:0123456789abcdef",
     "nodes": [
       {
         "name": "motu",
@@ -447,7 +495,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "noise",
@@ -468,7 +519,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "quiet",
@@ -489,7 +543,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "rec",
@@ -520,7 +577,10 @@
             "ready": true,
             "dropped": 0
           }
-        ]
+        ],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "tape",
@@ -547,7 +607,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     ],
     "routes": [

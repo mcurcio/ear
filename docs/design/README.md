@@ -12,17 +12,19 @@ the numbers too, and git keeps the pages they were on.
 
 The slices are built in this order (decided: each later slice hooks into the earlier one's states, and companions,
 built in slice 3b ([architecture.md](../architecture.md#companions)), removed primitives slice 3c would otherwise have built): 3c, 3d, then
-5, 6, 8.
+5, 6, 8. Slice 6 (parameters) is built; what it left is in `live-follow-ons.md`, and `processing-nodes.md`'s speaker
+types (on its own branch) need nothing more from it ([live-follow-ons.md](live-follow-ons.md#the-speaker-types)).
 Slice 3c is built but for the three pieces `slice-3c-remainder.md` keeps, none of which a later slice waits for. Slice 3d
 (changes in place and reshapes) is built ([architecture.md](../architecture.md#changes-in-place),
-[#reshapes](../architecture.md#reshapes)); the editor's Apply with a dry run, which waits for slice 5's settings form,
-moved to `control-plane.md`, and a reshape in place of a node with companions is in
+[#reshapes](../architecture.md#reshapes)); the editor's Apply with a dry run came with slice 5's settings form
+([editor.md](../editor.md#the-settings-form)), and a reshape in place of a node with companions is in
 [architecture.md](../architecture.md#not-built-yet).
 
 | Page | Slice | What it designs | Status |
 |---|---|---|---|
 | [`slice-3c-remainder.md`](slice-3c-remainder.md) | 3c | What slice 3c left unbuilt: the `sendspin` library's log lines attributed to their node by a carried patch (S3c.7), the converter companion's set and tracked modes (T5), and dropping the carried starved-floor patch | designed; S3c.7 waits on priorities, T5 on a first user, the patch's drop on evidence from both burst shapes; the rest of slice 3c is built and in the library docs |
-| [`control-plane.md`](control-plane.md) | 5, 6 | The type schema on the wire, status, events, node diagnostics, actions and the realtime coded ring (5); decimal, indexed and live rows, parameter slots and ramps, retunes, gestures, the `gain` type, the editor's Apply asking first with a dry run and the editor's faders (6) | designed |
+| [`control-plane.md`](control-plane.md) | 5 | What slice 5 left: sendspin's first action (forgetting one pairing), status coalesced in a client's queue, and what is reserved | slice 5 is built and in the library docs but for that action, which waits on its library |
+| [`live-follow-ons.md`](live-follow-ons.md) | 6 | What slice 6 left: `file`'s `path` and `card`'s `card` changed in place (the owner's O6), values a node learns itself as live rows (O12), and the marks `processing-nodes.md`'s speaker types take | designed in outline; slice 6 is built and in the library docs |
 | [`recovery.md`](recovery.md) | 8 | Failed nodes trying again by themselves with a backoff; `recovering` on the wire; status a companion writes | designed |
 | [`processing-nodes.md`](processing-nodes.md) | 6 and beside it | The processing types a graph needs (`gain` with mute and polarity, `mix`, `select`, `limiter`, `compressor` and ducking, `gate`, `eq`, `crossover`, `delay`, `tone`), the `ear_dsp` package under them, live booleans, and an order that builds the set-and-forget types before slice 6 | designed; the owner's answers recorded (its section 9): every adjustment live or in place, no restarts |
 | [`cards-and-clock.md`](cards-and-clock.md) | later | The follower watchdog and a wedged card, sound cards opened off the main loop, a clock anchored to one card, latency reported while running, the hardware checks owed | partly designed |

@@ -27,22 +27,29 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "ear/core/action_spec.hpp"
 #include "ear/core/loop.hpp"
 #include "ear/core/node_type.hpp"
+#include "ear/core/realtime_channels.hpp"
 #include "ear/core/settings_table.hpp"
+#include "ear/core/status_spec.hpp"
 #include "ear/core/store.hpp"
 namespace ear {
 namespace spec_detail {
@@ -132,22 +139,18 @@ struct Banks {
 		constexpr std::array<bool, count> same{std::same_as<Handle, std::remove_cvref_t<decltype(Handles)>>...};
 		return static_cast<std::size_t>(std::ranges::find(same, true) - same.begin());
 	}();
-	struct Declared {
-		std::string_view name;
-		Direction direction;
-		PortBank::Reach reach;
-	};
-	static constexpr std::array<Declared, count> declared{
-		Declared{decltype(Handles)::name, decltype(Handles)::direction, decltype(Handles)::reach}...};
+	static constexpr std::array<BankDeclaration, count> declared{
+		BankDeclaration{decltype(Handles)::name, decltype(Handles)::direction, decltype(Handles)::reach}...};
 };
 template <class T> inline constexpr bool isBanks = false;
 template <auto... Handles> inline constexpr bool isBanks<Banks<Handles...>> = true;
 
-/// A type's one declaration: its settings table, its banks, its stores (docs/writing-a-node-type.md#stores) and its
-/// loops (docs/writing-a-node-type.md#loops), the last two none by default. The later tables (status, events, log
-/// codes, actions: docs/writing-a-node-type.md#the-spec) join as members with empty defaults, so a spec gives only what
-/// it uses, in this order (designated initialisers follow it): {.settings, .banks}, {.settings, .banks, .stores},
-/// {.settings, .banks, .loops} and {.settings, .banks, .stores, .loops} each deduce the rest.
+/// A type's one declaration: its settings table, its banks, its stores (docs/writing-a-node-type.md#stores), its loops
+/// (docs/writing-a-node-type.md#loops), its lifecycle settings, its status fields, its events
+/// (docs/writing-a-node-type.md#status-and-events), its actions (docs/writing-a-node-type.md#actions) and its realtime
+/// log codes, all but the first two none (or the defaults) when not given. Designated initialisers follow this order
+/// (settings, banks, stores, loops, lifecycle, status, events, actions, logCodes), and a spec gives only what it uses:
+/// any of them after .banks deduce the rest. Each writer::loop field and each call names one of the spec's loops.
 ///
 /// A spec and its rows are declared in a named namespace, the type's own (ear::nodes::<type>, in its private header
 /// src/nodes/<type>/<type>_spec.hpp, which the type's tests include too): every template a type instantiates with its
@@ -164,23 +167,133 @@ struct Lifecycle {
 inline constexpr std::chrono::milliseconds reconfigureDeadlineLeast = std::chrono::seconds(1);
 inline constexpr std::chrono::milliseconds reconfigureDeadlineMost = std::chrono::seconds(60);
 
-template <class Settings, class BankList, class StoreList = Stores<>, class LoopList = Loops<>>
+namespace spec_detail {
+/// Whether each writer::loop field of `Fields` names a loop of `LoopList`.
+template <class Fields, class LoopList> consteval bool loopWritersKnown() {
+	for (const StatusDeclaration* field : Fields::declared) {
+		if (field->writer.kind != writer::Writer::Kind::loop) continue;
+		if (std::ranges::none_of(LoopList::declared,
+		                         [&](const LoopDeclaration& loop) { return loop.name == field->writer.loop; }))
+			return false;
+	}
+	return true;
+}
+/// Whether each call of `Actions` names a loop of `LoopList`.
+template <class Actions, class LoopList> consteval bool callLoopsKnown() {
+	for (const ActionDeclaration& action : Actions::declared) {
+		if (action.target != ActionDeclaration::Target::loop) continue;
+		if (std::ranges::none_of(LoopList::declared,
+		                         [&](const LoopDeclaration& loop) { return loop.name == action.loop; }))
+			return false;
+	}
+	return true;
+}
+} // namespace spec_detail
+
+template <class Settings, class BankList, class StoreList = Stores<>, class LoopList = Loops<>,
+          class StatusList = StatusTable<>, class EventList = EventTable<>, class ActionList = ActionTable<>,
+          class LogList = LogCodes<>>
 	requires(std::derived_from<Settings, AnySettingsTable> && isBanks<BankList> && isStores<StoreList> &&
-             isLoops<LoopList>)
+             isLoops<LoopList> && isStatusTable<StatusList> && isEventTable<EventList> && isActionTable<ActionList> &&
+             isLogCodes<LogList>)
 struct TypeSpec {
+	static_assert(Settings::everyRowMarked,
+	              "every settings row of a spec has one change mark, .inPlace() or .restarts(why) "
+	              "(docs/writing-a-node-type.md#change-marks)");
+	static_assert(spec_detail::loopWritersKnown<StatusList, LoopList>(),
+	              "a writer::loop status field names one of its spec's loops");
+	static_assert(spec_detail::callLoopsKnown<ActionList, LoopList>(), "a call names one of its spec's loops");
 	Settings settings;
 	BankList banks;
 	StoreList stores{};
 	LoopList loops{};
 	Lifecycle lifecycle{};
+	StatusList status{};
+	EventList events{};
+	ActionList actions{};
+	LogList logCodes{};
 };
 
 template <const auto& Spec> using SettingsOf = std::remove_cvref_t<decltype(Spec.settings)>;
-/// The settings a spec's table passed: what ports(), check() and configure() read, by row (`s.get<row>()`).
-template <const auto& Spec> using CheckedOf = typename SettingsOf<Spec>::Checked;
+namespace spec_detail {
+template <const auto& Of, bool Table = std::derived_from<std::remove_cvref_t<decltype(Of)>, AnySettingsTable>>
+struct CheckedFor {
+	using Type = typename std::remove_cvref_t<decltype(Of.settings)>::Checked;
+};
+template <const auto& Of> struct CheckedFor<Of, true> {
+	using Type = typename std::remove_cvref_t<decltype(Of)>::Checked;
+};
+} // namespace spec_detail
+/// The settings a spec's table passed: what ports(), check() and configure() read, by row (`s.get<row>()`). Of a
+/// SettingsTable itself (a call's arguments), what that table passed.
+template <const auto& Of> using CheckedOf = typename spec_detail::CheckedFor<Of>::Type;
 template <const auto& Spec> using BanksOf = std::remove_cvref_t<decltype(Spec.banks)>;
 template <const auto& Spec> using StoresOf = std::remove_cvref_t<decltype(Spec.stores)>;
 template <const auto& Spec> using LoopsOf = std::remove_cvref_t<decltype(Spec.loops)>;
+template <const auto& Spec> using StatusOf = std::remove_cvref_t<decltype(Spec.status)>;
+template <const auto& Spec> using EventsOf = std::remove_cvref_t<decltype(Spec.events)>;
+template <const auto& Spec> using ActionsOf = std::remove_cvref_t<decltype(Spec.actions)>;
+template <const auto& Spec> using LogCodesOf = std::remove_cvref_t<decltype(Spec.logCodes)>;
+
+namespace spec_detail {
+/// How many of a spec's status fields its code writes (writer::rt).
+template <class Fields> consteval std::size_t rtFieldCount() {
+	std::size_t count = 0;
+	for (const StatusDeclaration* field : Fields::declared)
+		if (field->writer.kind == writer::Writer::Kind::rt) ++count;
+	return count;
+}
+/// Whether a spec's code may write anything on the realtime thread (an rt field, an event, a log code), and so has
+/// realtime channels (docs/architecture.md#the-realtime-channels).
+template <const auto& Spec> inline constexpr bool writesRealtime =
+	rtFieldCount<std::remove_cvref_t<decltype(Spec.status)>>() > 0 ||
+	std::remove_cvref_t<decltype(Spec.events)>::count > 0 || std::remove_cvref_t<decltype(Spec.logCodes)>::count > 0;
+/// How many live members a spec has (docs/writing-a-node-type.md#live-rows): each a slot in its channels.
+template <const auto& Spec> inline constexpr std::uint32_t liveMembersOf =
+	std::remove_cvref_t<decltype(Spec.settings)>::liveMemberCount;
+/// Whether a spec's configurations have realtime channels: its code writes there, or it has a trigger, whose counter
+/// lives there, or a live row, whose slots do (docs/architecture.md#the-realtime-channels).
+template <const auto& Spec> inline constexpr bool hasChannels =
+	writesRealtime<Spec> || std::remove_cvref_t<decltype(Spec.actions)>::triggers > 0 || liveMembersOf<Spec> > 0;
+/// Whether only the code could serve what a spec declares: an rt field, a log code, a trigger or a live row, which a
+/// pass-through never writes or reads.
+template <const auto& Spec> inline constexpr bool needsCode =
+	rtFieldCount<std::remove_cvref_t<decltype(Spec.status)>>() > 0 ||
+	std::remove_cvref_t<decltype(Spec.logCodes)>::count > 0 ||
+	std::remove_cvref_t<decltype(Spec.actions)>::triggers > 0 || liveMembersOf<Spec> > 0;
+/// Whether an argument list holds a text, which the realtime thread never writes.
+template <class ArgTypes> struct HasText;
+template <class... Args> struct HasText<std::tuple<Args...>> {
+	static constexpr bool value = ((Args::kind == ValueKind::text) || ...);
+};
+/// One argument of an event or a log code from process, as its 64 bits (realtimeBits): true when it fits its
+/// declaration.
+template <class ArgType, class Given>
+constexpr bool argumentBits(const ArgDeclaration& declared, Given given, std::uint64_t& bits) noexcept {
+	if constexpr (ArgType::kind == ValueKind::flag) {
+		static_assert(std::same_as<Given, bool>, "a flag argument takes a bool");
+		bits = given ? 1 : 0;
+		return true;
+	} else if constexpr (ArgType::kind == ValueKind::wholeNumber) {
+		static_assert(std::is_integral_v<Given> && !std::same_as<Given, bool>,
+		              "a whole-number argument takes a whole number");
+		const auto number = static_cast<std::int64_t>(given);
+		bits = std::bit_cast<std::uint64_t>(number);
+		return number >= declared.low && number <= declared.high;
+	} else if constexpr (ArgType::kind == ValueKind::decimal) {
+		static_assert(std::is_arithmetic_v<Given> && !std::same_as<Given, bool>, "a decimal argument takes a number");
+		const auto number = static_cast<double>(given);
+		bits = std::bit_cast<std::uint64_t>(number);
+		return std::isfinite(number);
+	} else {
+		static_assert(ArgType::kind == ValueKind::choice);
+		static_assert(std::same_as<Given, Choice>,
+		              "a choice argument from process is a value made at compile time: arg(\"value\")");
+		bits = given.index;
+		return given.index < declared.values.size();
+	}
+}
+} // namespace spec_detail
 
 /// Every bank of a spec with its members: what a type's ports() returns, {stream(members(n)), from(members(n))}.
 /// Each bank of the spec once, in any order; a bank of another spec, or one left out, does not compile.
@@ -218,9 +331,91 @@ private:
 	std::array<MemberList, List::count> members_;
 };
 
+/// One ramped live member over this block (docs/writing-a-node-type.md#live-rows), in its row's own unit, a boolean as
+/// its weight from 0 to 1: computed from the ramp's ends and where this block sits in it, so any frame is O(1) and
+/// nothing is buffered. Frame k of a ramp of N frames from v0 to t has v0 + (t - v0) (k + 1) / N, then t; a log
+/// taper's row ramps so on its logarithm.
+class Smoothed {
+public:
+	Smoothed(const LiveState& state, const LiveMember& member, std::uint64_t position, std::uint32_t frames) noexcept
+		: from_(state.from), to_(state.to), toValue_(state.toValue), startAt_(state.startAt), endsAt_(state.endsAt),
+		  position_(position), length_(member.frames), frames_(frames), log_(member.move == LiveMember::Move::log) {}
+	/// Every frame of the block is value().
+	bool steady() const noexcept { return position_ >= endsAt_; }
+	/// The frame from which every frame of the block is the target: 0 when steady, frames() or beyond when the ramp
+	/// outlasts the block.
+	std::uint64_t steadyFrom() const noexcept { return endsAt_ > position_ ? endsAt_ - position_ : 0; }
+	/// The block's last frame.
+	float value() const noexcept { return (*this)[frames_ > 0 ? frames_ - 1 : 0]; }
+	float operator[](std::uint32_t frame) const noexcept {
+		const std::uint64_t at = position_ + frame;
+		if (at >= endsAt_) return static_cast<float>(toValue_);
+		const double v = from_ + (to_ - from_) * static_cast<double>(at - startAt_ + 1) / static_cast<double>(length_);
+		return static_cast<float>(log_ ? std::exp(v) : v);
+	}
+	/// The slot's latest value, where the ramp ends.
+	float target() const noexcept { return static_cast<float>(toValue_); }
+
+private:
+	double from_;
+	double to_;
+	double toValue_;
+	std::uint64_t startAt_;
+	std::uint64_t endsAt_;
+	std::uint64_t position_;
+	std::uint32_t length_;
+	std::uint32_t frames_;
+	bool log_;
+};
+/// One stepped live member (docs/writing-a-node-type.md#live-rows): its value for the whole block, and its last edge,
+/// which the channels keep, so a crossfade made of (before, value, framesSince) goes on across a swap of the code.
+template <class V> class Stepped {
+public:
+	Stepped(V value, V before, bool changed, std::uint32_t since) noexcept
+		: value_(value), before_(before), changed_(changed), since_(since) {}
+	V value() const noexcept { return value_; }
+	/// This block is the first with value().
+	bool changed() const noexcept { return changed_; }
+	/// The value before the last edge; value() when there was none since the node was driven.
+	V before() const noexcept { return before_; }
+	/// Frames since the last edge, 0 in the block of the edge, saturating; the most there are when there was none.
+	std::uint32_t framesSince() const noexcept { return since_; }
+	/// A step holds for the whole block (forSegments).
+	std::uint64_t steadyFrom() const noexcept { return 0; }
+
+private:
+	V value_;
+	V before_;
+	bool changed_;
+	std::uint32_t since_;
+};
+/// Calls fn(begin, end) over [0, frames) in pieces of at most `piece` frames, each ending where any view's ramp ends,
+/// and once over the rest from where every view is steady: one call when all are steady. For a code that recomputes
+/// coefficients per piece.
+template <class Fn, class... Views>
+void forSegments(std::uint32_t frames, std::uint32_t piece, Fn&& fn, const Views&... views) noexcept {
+	if (piece == 0) piece = 1;
+	std::uint32_t begin = 0;
+	while (begin < frames) {
+		const std::uint64_t steadyAt = std::max<std::uint64_t>({std::uint64_t{0}, views.steadyFrom()...});
+		if (steadyAt <= begin) {
+			fn(begin, frames);
+			return;
+		}
+		std::uint64_t end = std::min<std::uint64_t>(frames, std::uint64_t{begin} + piece);
+		for (const std::uint64_t from : std::array<std::uint64_t, sizeof...(Views)>{views.steadyFrom()...})
+			if (from > begin && from < end) end = from;
+		fn(begin, static_cast<std::uint32_t>(end));
+		begin = static_cast<std::uint32_t>(end);
+	}
+}
+
 /// One cycle's audio, by bank (docs/writing-a-node-type.md#the-code): io[bank] is the bank's members, each a span of
 /// exactly frames() samples, an output's to write (every sample), an input's to read (an unlinked input reads zeros).
 /// Only the spec's own banks are taken. The layout is resolved once, before the first cycle, so io[bank] is an index.
+/// And what the code reports on the realtime thread (docs/writing-a-node-type.md#reporting-from-the-code): set an rt
+/// field, raise an event, write a log code, each by the spec's own handle, each into the configuration's realtime
+/// channels, stamped with the cycle's start; none allocates, locks or waits.
 template <const auto& Spec> class Io {
 	static_assert(linkage::named<Spec>, "a spec is declared in a named namespace, never an unnamed one");
 	using List = BanksOf<Spec>;
@@ -249,10 +444,16 @@ public:
 		}
 		return layout;
 	}
-	/// `inputs` are inputs then inside inputs, `outputs` outputs then inside outputs, as AudioCode::process gets them.
+	/// `inputs` are inputs then inside inputs, `outputs` outputs then inside outputs, as AudioCode::process gets them;
+	/// `channels` the configuration's realtime channels (null only for a spec that writes nothing on the realtime
+	/// thread), `startNs` the cycle's start.
+	/// `counts` each family's active members by row, as the code was made with them (io.count of a family whose count
+	/// row is not live).
 	Io(const Layout& layout, std::span<const std::span<const float>> inputs, std::span<const std::span<float>> outputs,
-	   std::uint32_t frames) noexcept
-		: layout_(&layout), inputs_(inputs), outputs_(outputs), frames_(frames) {}
+	   std::uint32_t frames, RealtimeChannels* channels = nullptr, std::int64_t startNs = 0,
+	   const std::uint32_t* counts = nullptr) noexcept
+		: layout_(&layout), inputs_(inputs), outputs_(outputs), frames_(frames), channels_(channels), startNs_(startNs),
+		  counts_(counts) {}
 	/// The bank's members, in order.
 	template <class Handle> std::span<const std::span<typename Handle::Sample>> operator[](Handle) const noexcept {
 		static_assert(isBankHandle<Handle>, "Io takes a bank handle");
@@ -264,11 +465,138 @@ public:
 	}
 	std::uint32_t frames() const noexcept { return frames_; }
 
+	/// Field `Field`, a writer::rt field of the spec, now `value`: a flag bool, a number std::int64_t, a decimal double,
+	/// a choice its Choice (`field("value")`). One atomic word: a value that differs from the last one the code wrote
+	/// is also a status record. A value outside the field's declaration fails the node, and nothing is written.
+	template <const auto& Field> void set(typename std::remove_cvref_t<decltype(Field)>::Value value) const noexcept {
+		using Kind = std::remove_cvref_t<decltype(Field)>;
+		static_assert(StatusOf<Spec>::template has<Field>, "io.set takes only its spec's status fields");
+		static_assert(Field.declaration().writer.kind == writer::Writer::Kind::rt,
+		              "io.set takes only a writer::rt field: a loop's field is written through Report");
+		constexpr auto index = static_cast<std::uint16_t>(StatusOf<Spec>::template indexOf<Field>);
+		const StatusDeclaration& declared = Field.declaration();
+		std::uint64_t bits = 0;
+		bool fits = true;
+		if constexpr (Kind::kind == ValueKind::flag) bits = value ? 1 : 0;
+		else if constexpr (Kind::kind == ValueKind::wholeNumber) {
+			bits = std::bit_cast<std::uint64_t>(static_cast<std::int64_t>(value));
+			fits = value >= declared.low && value <= declared.high;
+		} else if constexpr (Kind::kind == ValueKind::decimal) {
+			bits = std::bit_cast<std::uint64_t>(static_cast<double>(value));
+			fits = std::isfinite(value) && value >= declared.lowDecimal && value <= declared.highDecimal;
+		} else {
+			bits = value.index;
+			fits = value.index < declared.values.size();
+		}
+		if (!fits) return channels_->broke({.kind = RealtimeRecord::Kind::status, .index = index, .bits = bits});
+		channels_->setWord(index, bits, startNs_);
+	}
+	/// Event `Event` of the spec, with one value per argument in its declared order (at most four, none a text): a
+	/// number a whole number, a decimal a number, a flag a bool, a choice its Choice (`arg("value")`). One record in the
+	/// ring; a value outside its argument's declaration fails the node.
+	template <const auto& Event, class... Values> void raise(Values... values) const noexcept {
+		using Declared = std::remove_cvref_t<decltype(Event)>;
+		static_assert(EventsOf<Spec>::template has<Event>, "io.raise takes only its spec's events");
+		static_assert(sizeof...(Values) == Declared::arity, "io.raise takes one value per argument of the event");
+		static_assert(!spec_detail::HasText<typename Declared::ArgTypes>::value,
+		              "an event with a text argument is never raised from process: the realtime thread writes no text");
+		static_assert(Declared::arity <= 4, "an event raised from process has at most four arguments");
+		put<typename Declared::ArgTypes>(RealtimeRecord::Kind::event,
+		                                 static_cast<std::uint16_t>(EventsOf<Spec>::template indexOf<Event>),
+		                                 Event.declaration().args, values...);
+	}
+	/// Log code `Code` of the spec (its numbers, decimals and flags in order): one record in the ring, refused once the
+	/// ring is three quarters full, so status and events keep the rest.
+	template <const auto& Code, class... Values> void log(Values... values) const noexcept {
+		using Declared = std::remove_cvref_t<decltype(Code)>;
+		static_assert(LogCodesOf<Spec>::template has<Code>, "io.log takes only its spec's log codes");
+		static_assert(sizeof...(Values) == Declared::arity, "io.log takes one value per argument of the log code");
+		put<typename Declared::ArgTypes>(RealtimeRecord::Kind::log,
+		                                 static_cast<std::uint16_t>(LogCodesOf<Spec>::template indexOf<Code>),
+		                                 Code.declaration().args, values...);
+	}
+	/// Whether trigger `Trigger` of the spec was invoked since the code last saw it (docs/writing-a-node-type.md#actions):
+	/// true once, however many invokes came before this block; a code swapped in sees one its predecessor did not.
+	template <const auto& Trigger> bool triggered() const noexcept {
+		static_assert(ActionsOf<Spec>::template has<Trigger>, "io.triggered takes only its spec's actions");
+		static_assert(!std::remove_cvref_t<decltype(Trigger)>::isCall,
+		              "io.triggered takes a trigger: a call reaches its loop's state, never the code");
+		return channels_->triggered(ActionsOf<Spec>::template triggerIndexOf<Trigger>);
+	}
+
+	/// Live row `Row` of the spec over this block (docs/writing-a-node-type.md#live-rows): a Smoothed for a ramped row,
+	/// a Stepped of its value for a stepped one. A row that is not live, one the spec lacks, or a family without a
+	/// member does not compile.
+	template <const auto& Row> auto param() const noexcept {
+		using Table = SettingsOf<Spec>;
+		static_assert(Table::template listed<Row>, "io.param takes only its spec's rows");
+		static_assert(!setting::isIndexed<std::remove_cvref_t<decltype(Row)>>,
+		              "a family is read by member: io.param<family>(member), from 0");
+		static_assert(setting::isLive(Row.row()), "io.param reads a live row: a row that is not live is the config's");
+		return view<Row>(Table::template liveFirst<Row>);
+	}
+	/// Member `member` (from 0) of live family `Family`; a member at or above the family's maximum reads the last.
+	template <const auto& Family> auto param(std::size_t member) const noexcept {
+		using Table = SettingsOf<Spec>;
+		static_assert(Table::template listed<Family>, "io.param takes only its spec's rows");
+		static_assert(setting::isIndexed<std::remove_cvref_t<decltype(Family)>>,
+		              "only a family is read by member: io.param<row>() reads a plain row");
+		static_assert(setting::isLive(Family.row()),
+		              "io.param reads a live row: a row that is not live is the config's");
+		const std::size_t at = std::min<std::size_t>(member, Family.row().maxMembers - 1);
+		return view<Family>(Table::template liveFirst<Family> + at);
+	}
+	/// Family `Family`'s active members this block: its count row's stepped value when that row is live, else the count
+	/// the code was made with.
+	template <const auto& Family> std::uint32_t count() const noexcept {
+		using Table = SettingsOf<Spec>;
+		static_assert(Table::template listed<Family>, "io.count takes only its spec's rows");
+		static_assert(setting::isIndexed<std::remove_cvref_t<decltype(Family)>>, "io.count counts a family");
+		if constexpr (setting::isLive(Table::template countRowOf<Family>)) {
+			constexpr std::uint32_t at = Table::liveAt(Table::template countRowOf<Family>);
+			return static_cast<std::uint32_t>(channels_->liveState(at).bits);
+		} else {
+			return counts_ != nullptr ? counts_[Table::template rowIndexOf<Family>] : 0;
+		}
+	}
+
 private:
+	template <const auto& Row> auto view(std::size_t at) const noexcept {
+		const LiveState& state = channels_->liveState(at);
+		const std::uint64_t position = channels_->livePosition();
+		if constexpr (Row.row().rampMs > 0) {
+			return Smoothed(state, channels_->liveMember(at), position, frames_);
+		} else {
+			using Value = typename std::remove_cvref_t<decltype(Row)>::Value;
+			const Value value = setting::liveValueOf<Value>(Row.row(), state.bits);
+			const Value before = state.edged ? setting::liveValueOf<Value>(Row.row(), state.before) : value;
+			const std::uint64_t since = position - state.edgeAt;
+			const std::uint32_t framesSince =
+				state.edged ? static_cast<std::uint32_t>(std::min<std::uint64_t>(since, UINT32_MAX)) : UINT32_MAX;
+			return Stepped<Value>(value, before, state.edged && since == 0, framesSince);
+		}
+	}
+	template <class ArgTypes, class... Values> void put(RealtimeRecord::Kind kind, std::uint16_t index,
+	                                                    std::span<const ArgDeclaration> declared,
+	                                                    Values... values) const noexcept {
+		RealtimeRecord record{
+			.kind = kind, .count = static_cast<std::uint8_t>(sizeof...(Values)), .index = index, .startNs = startNs_};
+		const std::array<bool, sizeof...(Values)> fits = [&]<std::size_t... At>(std::index_sequence<At...>) {
+			return std::array<bool, sizeof...(Values)>{spec_detail::argumentBits<std::tuple_element_t<At, ArgTypes>>(
+				declared[At], values, record.values[At])...};
+		}(std::index_sequence_for<Values...>{});
+		for (std::uint8_t at = 0; at < fits.size(); ++at)
+			if (!fits[at])
+				return channels_->broke({.kind = kind, .index = index, .arg = at, .bits = record.values[at]});
+		channels_->put(record);
+	}
 	const Layout* layout_;
 	std::span<const std::span<const float>> inputs_;
 	std::span<const std::span<float>> outputs_;
 	std::uint32_t frames_;
+	RealtimeChannels* channels_;
+	std::int64_t startNs_;
+	const std::uint32_t* counts_;
 };
 
 /// One pass-through pair by handle: an input bank's ports copied to an output bank's.
@@ -287,10 +615,13 @@ template <class Process> struct ProcessOf {
 template <class Code, const auto& S> struct ProcessOf<void (Code::*)(Io<S>, const GraphCycle&) noexcept> {
 	static constexpr const auto& spec = S;
 };
-/// A code whose layout the type's config hands over: CreateOf::applied binds it to the node's ports.
+/// A code whose layout the type's config hands over: CreateOf::applied (and ChangeOf::applied, for a code swapped in)
+/// binds it to the node's ports and to its configuration's realtime channels.
 class BankBoundCode : public AudioCode {
 public:
-	virtual void bindPorts(const Ports& ports) noexcept = 0;
+	/// `counts`: each family's active members by row, as the settings the code is made with hold them (io.count).
+	virtual void bind(const Ports& ports, RealtimeChannels* channels,
+	                  std::span<const std::uint32_t> counts) noexcept = 0;
 };
 template <const auto& Spec, class Code> class ErasedSpecCode final : public BankBoundCode {
 	// Found by name, then held to its exact signature, so a misspelt signature is refused rather than never called.
@@ -311,16 +642,46 @@ template <const auto& Spec, class Code> class ErasedSpecCode final : public Bank
 
 public:
 	explicit ErasedSpecCode(Code code) : code_(std::move(code)) {}
-	void bindPorts(const Ports& ports) noexcept override { ports_ = &ports; }
+	void bind(const Ports& ports, RealtimeChannels* channels, std::span<const std::uint32_t> counts) noexcept override {
+		ports_ = &ports;
+		channels_ = channels;
+		if constexpr (SettingsOf<Spec>::rowCount > 0)
+			std::ranges::copy(counts.first(std::min(counts.size(), counts_.size())), counts_.begin());
+		else static_cast<void>(counts);
+		if constexpr (liveMembersOf<Spec> > 0) {
+			// Each family's members above the count this code was made with: held at their values, never ramped, so
+			// one a later reshape makes active plays its value from its first sample (docs/writing-a-node-type.md#live-rows).
+			idle_.fill(0);
+			std::size_t at = 0;
+			std::size_t index = 0;
+			for (const SettingRow* row : Spec.settings.rows()) {
+				const std::uint32_t members = setting::liveMembers(*row);
+				if (row->maxMembers > 0 && index < counts_.size() && counts_[index] > 0)
+					for (std::size_t member = counts_[index]; member < members; ++member) idle_[at + member] = 1;
+				at += members;
+				++index;
+			}
+			fresh_ = true;
+		}
+	}
 	void prepare(const AudioFormat& format) override {
 		if (ports_ == nullptr)
 			throw std::logic_error("a code written against a spec runs only in a type made by makeNodeType");
+		if constexpr (hasChannels<Spec>) {
+			if (channels_ == nullptr || channels_->fields() != StatusOf<Spec>::count ||
+			    channels_->triggers() != ActionsOf<Spec>::triggers || channels_->liveCount() != liveMembersOf<Spec>)
+				throw std::logic_error("a code that writes on the realtime thread runs only in a type made by "
+				                       "makeNodeType");
+		}
 		layout_ = Io<Spec>::resolve(*ports_);
 		if constexpr (hasPrepare) code_.prepare(format);
 	}
 	void process(std::span<const std::span<const float>> inputs, std::span<const std::span<float>> outputs,
 	             std::uint32_t frames, const GraphCycle& cycle) noexcept override {
-		code_.process(Io<Spec>(layout_, inputs, outputs, frames), cycle);
+		// The live views first (docs/architecture.md#the-realtime-channels): one load when nothing moved.
+		if constexpr (liveMembersOf<Spec> > 0) channels_->advanceLive(frames, idle_, std::exchange(fresh_, false));
+		code_.process(Io<Spec>(layout_, inputs, outputs, frames, channels_, cycle.startNs, counts_.data()), cycle);
+		if constexpr (writesRealtime<Spec>) channels_->cycleEnded();
 	}
 	void release() noexcept override {
 		if constexpr (hasRelease) code_.release();
@@ -329,7 +690,12 @@ public:
 private:
 	Code code_;
 	const Ports* ports_ = nullptr; // the config's, which outlives the code (teardown step 5)
+	// The configuration's, freed after the code (teardown step 5); a code swapped in is bound to the same ones.
+	RealtimeChannels* channels_ = nullptr;
 	typename Io<Spec>::Layout layout_;
+	std::array<std::uint32_t, SettingsOf<Spec>::rowCount> counts_{}; // io.count's, for the settings it was made with
+	std::array<std::uint8_t, liveMembersOf<Spec>> idle_{};           // the live members above their family's count
+	bool fresh_ = false;                                             // no block processed since bind
 };
 } // namespace spec_detail
 

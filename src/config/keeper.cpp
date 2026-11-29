@@ -61,18 +61,38 @@ control::AppliedKind kindOf(NodeOutcome outcome) {
 		return control::AppliedKind::reconfigure;
 	case NodeOutcome::reshape:
 		return control::AppliedKind::reshape;
+	case NodeOutcome::retune:
+		return control::AppliedKind::retune;
 	case NodeOutcome::unchanged:
 		break;
 	}
 	return control::AppliedKind::unchanged;
 }
 
+/// node.set's answer when it changes nothing: unchanged, with its empty retuned and alsoChanged
+/// (docs/control-port.md#retunes); a disable's or an enable's, unchanged alone.
+control::Applied unchangedFor(bool detailed) {
+	control::Applied applied{control::AppliedKind::unchanged};
+	if (detailed) {
+		applied.retuned.emplace();
+		applied.alsoChanged.emplace();
+	}
+	return applied;
+}
+
 /// An accepted disable's, enable's or set's answer from the plan's change of its node (docs/control-port.md#methods): no
-/// change is unchanged; node.set's carries, when the ports change, whether a reshape is in place, the ports added and
+/// change is unchanged; node.set's carries the live keys it retuned and the other nodes' keys it changed
+/// (docs/control-port.md#retunes), and, when the ports change, whether a reshape is in place, the ports added and
 /// removed and the routes it removed (or, dry, would remove).
-template <class Answer> CommandResult appliedOf(const Answer& answer, const std::optional<NodeChange>& change) {
-	if (!change) return control::Applied{control::AppliedKind::unchanged};
+template <class Answer> CommandResult appliedOf(const Answer& answer, const std::optional<NodeChange>& change,
+                                                std::vector<control::NodeKey> alsoChanged) {
+	if (!change) return unchangedFor(answer.detailed);
 	control::Applied applied{kindOf(change->outcome)};
+	if (answer.detailed) {
+		applied.retuned.emplace();
+		for (const Retuned& retune : change->retuned) applied.retuned->push_back(retune.key);
+		applied.alsoChanged = std::move(alsoChanged);
+	}
 	if (answer.detailed && change->portsChanged()) {
 		if (change->outcome == NodeOutcome::reshape) applied.inPlace = change->inPlace;
 		applied.ports = portsMoved(change->oldPorts, change->ports);
@@ -110,6 +130,14 @@ Stranded strandedBy(const GraphFileModel& before, const GraphFileModel& after, c
 	return out;
 }
 
+/// A batch's whole reply, every result filled.
+void replyWith(std::vector<std::optional<CommandResult>>& filled, control::BatchReply& reply) {
+	std::vector<CommandResult> results;
+	results.reserve(filled.size());
+	for (auto& result : filled) results.push_back(std::move(*result));
+	reply(std::move(results));
+}
+
 CommandResult refusalOf(const EditRefusal& refusal) {
 	return std::visit(Overloaded{[](const CommandError& e) { return refused(e); },
 	                             [](const control::FileRefusal& r) { return CommandResult{r}; }},
@@ -137,6 +165,16 @@ void Keeper::start() {
 		diskCheckQueued_ = true;
 	}
 	pump();
+}
+
+void Keeper::answered(Waiting& waiting, std::size_t index, CommandResult result) {
+	--waiting.outstanding;
+	if (!waiting.held) {
+		waiting.early.emplace_back(index, std::move(result));
+		return;
+	}
+	waiting.results[index] = std::move(result);
+	if (waiting.outstanding == 0) replyWith(waiting.results, waiting.reply); // behind every event before it
 }
 
 void Keeper::request(std::vector<control::Command> commands, control::BatchReply reply) {
@@ -210,7 +248,18 @@ void Keeper::advance(Batch batch) {
 			reads.push_back({index, std::move(*verb)});
 			continue;
 		}
+		if (const auto* invoke = std::get_if<control::InvokeNode>(&command)) {
+			reads.push_back({index, *invoke});
+			continue;
+		}
 		if (auto answer = take(command)) {
+			// A gesture's end that changes nothing in the file is still closed on the main loop: its slots hold the
+			// last tick.
+			if (const auto* commit = std::get_if<control::CommitGesture>(&command);
+			    commit && std::holds_alternative<control::GestureEnded>(*answer)) {
+				reads.push_back({index, CloseGesture{commit->ending.gesture, commit->ending.value}});
+				continue;
+			}
 			batch.results[index] = std::move(*answer);
 			continue;
 		}
@@ -221,7 +270,13 @@ void Keeper::advance(Batch batch) {
 		            control::FileChangeCause::edit,
 		            0,
 		            candidate_->answer.dryRun,
-		            candidate_->answer.node};
+		            candidate_->answer.node,
+		            candidate_->answer.kind};
+		if (const auto& ending = candidate_->answer.ending) {
+			offer.gesture = ending->gesture;
+			offer.gestureValue = ending->value;
+			offer.gestureReason = ending->reason;
+		}
 		const bool last = batch.next == batch.commands.size();
 		postStep(std::move(batch), std::move(reads), std::move(offer), index, candidate_->answer, last);
 		return;
@@ -236,7 +291,22 @@ std::optional<CommandResult> Keeper::take(const control::Command& command) {
 	if (const auto* set = std::get_if<control::SetGraphFile>(&command)) {
 		if (set->version != version()) return CommandResult{control::FileRefusal{control::FileChanged{}}};
 		if (workingFromText_ && set->text == working_.text()) return done();
+		answer.kind = OfferKind::fileSet;
 		edit = EditOutcome{std::optional<GraphFileModel>{working_.fresh(DiskText{set->text})}};
+	} else if (const auto* commit = std::get_if<control::CommitGesture>(&command)) {
+		// A gesture's end (docs/control-port.md#gestures): the node's settings with its key at the value, made at the
+		// definition like every edit, so every node it reaches changes in one commit.
+		const GestureEnding& ending = commit->ending;
+		if (working_.read().hasErrors()) return CommandResult{control::FileRefusal{control::FileInvalid{}}};
+		if (ending.value == ending.committed) return CommandResult{control::GestureEnded{ending.value}};
+		const auto& nodes = working_.read().wanted->nodes;
+		const auto held = std::ranges::find(nodes, ending.at.node, &NodeSpec::name);
+		if (held == nodes.end()) return refused(UnknownNode{ending.at.node});
+		NodeSettings merged = held->settings;
+		merged[ending.at.key] = ending.value;
+		answer.kind = OfferKind::gestureEnd;
+		answer.ending = ending;
+		edit = working_.updateNode(ending.at.node, merged);
 	} else if (const auto* replace = std::get_if<control::SetNodeText>(&command)) {
 		// The box's text was cut from `version` (docs/control-port.md#a-nodes-own-text): stale is file-changed first.
 		if (replace->version != version()) return CommandResult{control::FileRefusal{control::FileChanged{}}};
@@ -280,7 +350,10 @@ std::optional<CommandResult> Keeper::take(const control::Command& command) {
 		                  command);
 	}
 	if (!*edit) return refusalOf(edit->error());
-	if (!**edit) return answer.node ? CommandResult{control::Applied{control::AppliedKind::unchanged}} : done();
+	if (!**edit) {
+		if (answer.ending) return CommandResult{control::GestureEnded{answer.ending->value}};
+		return answer.node ? CommandResult{unchangedFor(answer.detailed)} : done();
+	}
 	GraphFileModel model = std::move(***edit);
 	// An edit's or a set's candidate that does not read cannot be planned: the text's errors answer it.
 	if (model.read().hasErrors())
@@ -315,7 +388,17 @@ void Keeper::postStep(Batch batch, std::vector<Read> reads, std::optional<Offer>
 	mainLoop_.post([&side = side_, &self = self_, keeper = this, batch = std::move(batch), reads = std::move(reads),
 	                offer = std::move(offer), offerIndex, answer = std::move(answer), last,
 	                stopped = stopped_]() mutable {
-		for (Read& read : reads)
+		for (Read& read : reads) {
+			if (auto* invoke = std::get_if<control::InvokeNode>(&read.what)) {
+				// Handed on, never waited for: its answer lands in the batch's waiting results, now or later
+				// (docs/control-port.md#actions).
+				++batch.waiting->outstanding;
+				side.invoke(invoke->node, invoke->action, invoke->args, stopped,
+				            [waiting = batch.waiting, index = read.index](CommandResult result) mutable {
+								answered(*waiting, index, std::move(result));
+							});
+				continue;
+			}
 			batch.results[read.index] =
 				std::visit(Overloaded{
 							   [&](std::monostate) { return CommandResult{side.graph()}; },
@@ -323,22 +406,33 @@ void Keeper::postStep(Batch batch, std::vector<Read> reads, std::optional<Offer>
 							   [&](std::pair<control::LifecycleVerb, NodeName>& verb) {
 								   return side.operate(verb.first, verb.second, stopped);
 							   },
+							   [](control::InvokeNode&) -> CommandResult { throw std::logic_error("keeper: invoke"); },
+							   [&](CloseGesture& close) { return side.closeGesture(close.gesture, close.value); },
 						   },
 			               read.what);
+		}
 		std::optional<Verdict> verdict;
 		if (offer) {
 			Judged judged = side.offer(std::move(*offer));
 			verdict = judged.verdict;
-			if (answer.node && judged.verdict == Verdict::accepted)
-				batch.results[offerIndex] = appliedOf(answer, judged.change);
+			if (answer.ending && judged.verdict == Verdict::accepted)
+				batch.results[offerIndex] = CommandResult{control::GestureEnded{answer.ending->value}};
+			else if (answer.node && judged.verdict == Verdict::accepted)
+				batch.results[offerIndex] = appliedOf(answer, judged.change, std::move(judged.alsoChanged));
 			else batch.results[offerIndex] = CommandResult{std::move(judged.result)};
 		}
 		std::optional<Batch> rest;
 		if (last) {
-			std::vector<CommandResult> results;
-			results.reserve(batch.results.size());
-			for (auto& result : batch.results) results.push_back(std::move(*result));
-			batch.reply(std::move(results));
+			Waiting& waiting = *batch.waiting;
+			for (auto& [index, result] : waiting.early) batch.results[index] = std::move(result);
+			waiting.early.clear();
+			if (waiting.outstanding > 0) { // held on the main loop until its last action answered
+				waiting.results = std::move(batch.results);
+				waiting.reply = std::move(batch.reply);
+				waiting.held = true;
+			} else {
+				replyWith(batch.results, batch.reply);
+			}
 		} else {
 			rest = std::move(batch);
 		}
@@ -464,7 +558,8 @@ FileState Keeper::fileState(const GraphFileModel& model, const std::string& vers
 		if (read.format->rate != engine_.rate) pending.push_back(control::FormatKey::graphFrequency);
 		if (read.format->maxBlock != engine_.maxBlock) pending.push_back(control::FormatKey::blockSize);
 	}
-	return FileState{version, model.text(), read.diagnostics, std::move(pending), writeFailed_, read.nodeTexts};
+	return FileState{version,      model.text(),   read.diagnostics,  std::move(pending),
+	                 writeFailed_, read.nodeTexts, model.reachIndex()};
 }
 
 } // namespace ear::config

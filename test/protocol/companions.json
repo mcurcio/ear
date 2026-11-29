@@ -22,7 +22,12 @@
           "node-text",
           "reshape",
           "node.set",
-          "dryRun"
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -35,6 +40,7 @@
           "rtp",
           "white"
         ],
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
         "nodes": [
           {
             "name": "desk",
@@ -76,7 +82,10 @@
                 "bank": "from_card",
                 "ready": true
               }
-            ]
+            ],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "fpp",
@@ -110,7 +119,10 @@
                 "bank": "from_rtp",
                 "ready": true
               }
-            ]
+            ],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "noise",
@@ -131,7 +143,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "rec",
@@ -163,7 +178,10 @@
                 "ready": true,
                 "dropped": 0
               }
-            ]
+            ],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "kitchen",
@@ -192,7 +210,10 @@
                 "bank": "from_airplay",
                 "ready": true
               }
-            ]
+            ],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           }
         ],
         "routes": [],
@@ -229,7 +250,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     },
     {
@@ -697,7 +721,12 @@
       "node-text",
       "reshape",
       "node.set",
-      "dryRun"
+      "dryRun",
+      "types",
+      "status",
+      "actions",
+      "live",
+      "gestures"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -710,6 +739,7 @@
       "rtp",
       "white"
     ],
+    "typeSchemaHash": "fnv1a64:0123456789abcdef",
     "nodes": [
       {
         "name": "desk",
@@ -751,7 +781,10 @@
             "bank": "from_card",
             "ready": true
           }
-        ]
+        ],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "fpp",
@@ -782,7 +815,10 @@
         "reason": {
           "code": "engine-refused",
           "detail": "the RTP receiver never ran (UDP port 5004 held?)"
-        }
+        },
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "kitchen",
@@ -811,7 +847,10 @@
             "bank": "from_airplay",
             "ready": true
           }
-        ]
+        ],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "noise",
@@ -832,7 +871,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "rec",
@@ -864,7 +906,10 @@
             "ready": true,
             "dropped": 0
           }
-        ]
+        ],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     ],
     "routes": [],

@@ -3,12 +3,14 @@
 #include "ear/control/status_log.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <utility>
 
 #include <nlohmann/json.hpp>
 
 #include "ear/control/graph_json.hpp"
+#include "ear/core/decimal_text.hpp"
 
 namespace ear::control {
 
@@ -41,6 +43,26 @@ std::string array(const std::vector<std::string>& values) {
 		text += value;
 	}
 	return text + ']';
+}
+
+/// A status value as JSON: null, true or false, a number, a string.
+std::string valueJson(const StatusValue& value) {
+	if (std::holds_alternative<std::monostate>(value)) return "null";
+	if (const auto* flag = std::get_if<bool>(&value)) return json(*flag);
+	if (const auto* number = std::get_if<std::int64_t>(&value)) return json(*number);
+	if (const auto* decimal = std::get_if<double>(&value)) return json(*decimal);
+	return json(std::get<std::string>(value));
+}
+
+/// A status value in a msg (docs/output-records.md#status): a text quoted when empty or holding a space, null
+/// `unknown`, a decimal as JSON writes it.
+std::string valueWords(const StatusValue& value) {
+	if (const auto* text = std::get_if<std::string>(&value)) {
+		if (text->empty() || text->find(' ') != std::string::npos) return json(*text);
+		return *text;
+	}
+	if (const auto* decimal = std::get_if<double>(&value)) return json(*decimal);
+	return valueText(value);
 }
 
 /// "<n> <noun>", the noun plural unless n is 1.
@@ -341,12 +363,45 @@ void StatusLog::nodeSays(const NodeName& node, const std::string& text) {
 	emit("note", {{"node", json(node)}, {"text", json(text)}}, std::format("node {} says {}", node, text));
 }
 
-void StatusLog::nodeDiagnostic(const NodeName& node, std::string_view code, const std::string& detail,
-                               std::span<const DiagnosticField> fields) {
-	Fields record{{"node", json(node)}, {"code", json(code)}};
-	for (const DiagnosticField& field : fields) record.emplace_back(std::string(field.key), json(field.value));
-	record.emplace_back("detail", json(detail));
-	emit("diagnostic", std::move(record), std::format("node {} {}: {}", node, code, detail));
+void StatusLog::nodeDiagnostic(const NodeName& node, const NodeDiagnostic& diagnostic) {
+	Fields record{{"node", json(node)}, {"code", json(diagnostic.code)}};
+	if (!diagnostic.subject.empty()) record.emplace_back("subject", json(diagnostic.subject));
+	record.emplace_back("active", json(diagnostic.active));
+	record.emplace_back("count", json(diagnostic.count));
+	for (const DiagnosticText& text : diagnostic.texts) record.emplace_back(std::string(text.key), json(text.value));
+	for (const DiagnosticField& field : diagnostic.fields)
+		record.emplace_back(std::string(field.key), json(field.value));
+	record.emplace_back("detail", json(diagnostic.detail));
+	emit("diagnostic", std::move(record), std::format("node {} {}: {}", node, diagnostic.code, diagnostic.detail));
+}
+
+void StatusLog::statusWritten(const NodeName& node, const StatusWrite& write) {
+	Fields record{{"node", json(node)},
+	              {"field", json(write.field)},
+	              {"from", valueJson(write.from)},
+	              {"to", valueJson(write.to)}};
+	std::string msg;
+	if (write.heldBack > 0) {
+		record.emplace_back("heldBack", json(write.heldBack));
+		msg = std::format("node {} {} now {} ({} held back)", node, write.field, valueWords(write.to),
+		                  counted(write.heldBack, "change", "changes"));
+	} else msg = std::format("node {} {} {} -> {}", node, write.field, valueWords(write.from), valueWords(write.to));
+	emit("status", std::move(record), std::move(msg));
+}
+
+void StatusLog::statusReset(const NodeName& node, std::span<const FieldValue>) {
+	emit("status", {{"node", json(node)}, {"reset", json(true)}}, std::format("node {} status reset", node));
+}
+
+void StatusLog::eventRaised(const NodeName& node, const RaisedEvent& event) {
+	Fields args;
+	for (const FieldValue& arg : event.args) args.emplace_back(std::string(arg.name), valueJson(arg.value));
+	emit("event",
+	     {{"node", json(node)},
+	      {"code", json(event.code)},
+	      {"severity", json(severityName(event.severity))},
+	      {"args", object(args)}},
+	     std::format("node {} {}", node, event.msg));
 }
 
 void StatusLog::engineDiagnostic(const EngineDiagnostic& diagnostic) {
@@ -402,25 +457,6 @@ void StatusLog::nodeMissedCycles(const NodeName& node, const NodeCounts& total, 
 	      {"overruns", json(since.overruns)},
 	      {"totalMissed", json(total.missedCycles)},
 	      {"totalOverruns", json(total.overruns)},
-	      {"detail", json(detail)}},
-	     std::format("node {} {}: {}", node, code, detail));
-}
-
-void StatusLog::companionFramesLost(const NodeName& node, const CompanionView& companion, std::uint64_t frames,
-                                    std::uint64_t totalFrames) {
-	const bool sink = companion.kind == CompanionKind::sink;
-	const std::string_view code = sink ? "ear.sink-dropped" : "ear.source-shortfall";
-	const std::string detail =
-		sink ? std::format("{} dropped {} its ring had no room for; {} since it was made", companion.name,
-	                       counted(frames, "frame", "frames"), totalFrames)
-			 : std::format("{} played {} short while its writer was not idle; {} since it was made", companion.name,
-	                       counted(frames, "frame", "frames"), totalFrames);
-	emit("diagnostic",
-	     {{"node", json(node)},
-	      {"code", json(code)},
-	      {"companion", json(companion.name)},
-	      {"frames", json(frames)},
-	      {"totalFrames", json(totalFrames)},
 	      {"detail", json(detail)}},
 	     std::format("node {} {}: {}", node, code, detail));
 }
@@ -485,7 +521,66 @@ void StatusLog::graphFileChanged(const GraphFileChanged& change) {
 
 	std::string msg;
 	for (const std::string& line : graphFileLines(change)) msg += (msg.empty() ? "" : "\n") + line;
+	{
+		const std::lock_guard lock(mutex_);
+		lastCause_ = change.cause;
+		lastGesture_ = change.gesture;
+		lastGestureReason_ = change.gestureReason;
+	}
 	emit("graph-file", std::move(fields), std::move(msg));
+}
+
+void StatusLog::nodeAdded(const NodeSpec&, std::shared_ptr<const NodeConfig>) {}
+void StatusLog::nodeUpdated(const NodeSpec&, std::shared_ptr<const NodeConfig>) {}
+void StatusLog::nodeRemoved(const NodeName&) {}
+
+void StatusLog::nodeChanged(const NodeSpec& node, std::shared_ptr<const NodeConfig>, const NodeChange& change) {
+	if (change.retuned.empty()) return;
+	FileChangeCause cause;
+	std::optional<std::string> gesture;
+	std::string reason;
+	{
+		const std::lock_guard lock(mutex_);
+		cause = lastCause_;
+		gesture = lastGesture_;
+		reason = lastGestureReason_;
+	}
+	// A decimal as ear.conf writes it (-6, -3.5), every other value as its JSON.
+	const auto text = [](const NodeSettings& value) {
+		if (value.is_number_float() && std::isfinite(value.get<double>())) return decimalText(value.get<double>());
+		return json(value);
+	};
+	for (const Retuned& retune : change.retuned) {
+		const std::string from = text(retune.from);
+		const std::string to = text(retune.to);
+		// A gesture's end commits as cause gesture, naming it, and a release with its reason.
+		Fields fields{{"node", json(node.name)},
+		              {"key", json(retune.key)},
+		              {"from", from},
+		              {"to", to},
+		              {"cause", gesture ? json(std::string("gesture")) : json(causeName(cause))}};
+		if (gesture) fields.emplace_back("gesture", json(*gesture));
+		if (gesture && !reason.empty()) fields.emplace_back("reason", json(reason));
+		emit("param", std::move(fields), std::format("node {} {} {} -> {}", node.name, retune.key, from, to));
+	}
+}
+
+void StatusLog::gestureChanged(const GestureNote& note) {
+	if (note.phase != GesturePhase::aborted) return;
+	const auto text = [](double value) { return std::isfinite(value) ? decimalText(value) : std::string("null"); };
+	for (const GestureKey& at : note.reach) {
+		const std::string from = text(note.handValue.value_or(0.0));
+		Fields fields{{"node", json(at.node)}, {"key", json(at.key)}, {"from", from}};
+		std::string msg = std::format("node {} {} gesture {} aborted ({})", at.node, at.key, note.gesture, note.reason);
+		if (note.value) {
+			fields.emplace_back("to", text(*note.value));
+			msg += ": back to " + text(*note.value);
+		}
+		fields.emplace_back("cause", json(std::string("aborted")));
+		fields.emplace_back("gesture", json(note.gesture));
+		fields.emplace_back("reason", json(note.reason));
+		emit("param", std::move(fields), std::move(msg));
+	}
 }
 
 void StatusLog::graphFileWritten(const std::string& version) {

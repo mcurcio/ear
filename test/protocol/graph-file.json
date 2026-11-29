@@ -87,7 +87,12 @@
           "node-text",
           "reshape",
           "node.set",
-          "dryRun"
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -98,6 +103,7 @@
           "file",
           "white"
         ],
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
         "nodes": [
           {
             "name": "desk",
@@ -125,7 +131,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "noise",
@@ -145,7 +154,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "porch",
@@ -173,7 +185,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "rec",
@@ -196,7 +211,10 @@
               "repositions": 0,
               "driverChanges": 0
             },
-            "companions": []
+            "companions": [],
+            "status": {},
+            "diagnostics": [],
+            "gestures": []
           }
         ],
         "routes": [
@@ -297,7 +315,8 @@
         "settings": {
           "path": "take2.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -502,7 +521,8 @@
         "settings": {
           "path": "take3.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -577,7 +597,8 @@
         "settings": {
           "path": "take2.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -675,7 +696,8 @@
           "play.3",
           "play.4"
         ],
-        "outputs": []
+        "outputs": [],
+        "retuned": []
       }
     },
     {
@@ -702,7 +724,8 @@
           "play.3",
           "play.4"
         ],
-        "outputs": []
+        "outputs": [],
+        "retuned": []
       }
     },
     {
@@ -971,7 +994,8 @@
         "settings": {
           "path": "take3.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -1112,7 +1136,8 @@
         "settings": {
           "path": "take2.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -1188,7 +1213,8 @@
         "settings": {
           "path": "take4.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     [
@@ -1209,7 +1235,12 @@
             "node-text",
             "reshape",
             "node.set",
-            "dryRun"
+            "dryRun",
+            "types",
+            "status",
+            "actions",
+            "live",
+            "gestures"
           ],
           "graphFrequency": 48000,
           "blockSize": 256,
@@ -1220,6 +1251,7 @@
             "file",
             "white"
           ],
+          "typeSchemaHash": "fnv1a64:0123456789abcdef",
           "nodes": [
             {
               "name": "desk",
@@ -1250,7 +1282,10 @@
                 "repositions": 0,
                 "driverChanges": 0
               },
-              "companions": []
+              "companions": [],
+              "status": {},
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "noise",
@@ -1270,7 +1305,10 @@
                 "repositions": 0,
                 "driverChanges": 0
               },
-              "companions": []
+              "companions": [],
+              "status": {},
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "porch",
@@ -1301,7 +1339,10 @@
                 "repositions": 0,
                 "driverChanges": 0
               },
-              "companions": []
+              "companions": [],
+              "status": {},
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "rec",
@@ -1324,7 +1365,10 @@
                 "repositions": 0,
                 "driverChanges": 0
               },
-              "companions": []
+              "companions": [],
+              "status": {},
+              "diagnostics": [],
+              "gestures": []
             }
           ],
           "routes": [
@@ -1373,7 +1417,12 @@
             "node-text",
             "reshape",
             "node.set",
-            "dryRun"
+            "dryRun",
+            "types",
+            "status",
+            "actions",
+            "live",
+            "gestures"
           ],
           "graphFrequency": 48000,
           "blockSize": 256,
@@ -1384,6 +1433,7 @@
             "file",
             "white"
           ],
+          "typeSchemaHash": "fnv1a64:0123456789abcdef",
           "nodes": [
             {
               "name": "desk",
@@ -1414,7 +1464,10 @@
                 "repositions": 0,
                 "driverChanges": 0
               },
-              "companions": []
+              "companions": [],
+              "status": {},
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "noise",
@@ -1434,7 +1487,10 @@
                 "repositions": 0,
                 "driverChanges": 0
               },
-              "companions": []
+              "companions": [],
+              "status": {},
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "porch",
@@ -1465,7 +1521,10 @@
                 "repositions": 0,
                 "driverChanges": 0
               },
-              "companions": []
+              "companions": [],
+              "status": {},
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "rec",
@@ -1488,7 +1547,10 @@
                 "repositions": 0,
                 "driverChanges": 0
               },
-              "companions": []
+              "companions": [],
+              "status": {},
+              "diagnostics": [],
+              "gestures": []
             }
           ],
           "routes": [
@@ -1652,7 +1714,12 @@
       "node-text",
       "reshape",
       "node.set",
-      "dryRun"
+      "dryRun",
+      "types",
+      "status",
+      "actions",
+      "live",
+      "gestures"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -1663,6 +1730,7 @@
       "file",
       "white"
     ],
+    "typeSchemaHash": "fnv1a64:0123456789abcdef",
     "nodes": [
       {
         "name": "desk",
@@ -1693,7 +1761,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "noise",
@@ -1713,7 +1784,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "porch",
@@ -1744,7 +1818,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "rec",
@@ -1767,7 +1844,10 @@
           "repositions": 0,
           "driverChanges": 0
         },
-        "companions": []
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
       }
     ],
     "routes": [

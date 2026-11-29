@@ -9,6 +9,7 @@
 #include "ear/control/graph_file_state.hpp"
 #include "ear/control/lifecycle_wire.hpp"
 #include "ear/control/rpc.hpp"
+#include "ear/core/gestures.hpp"
 #include "ear/core/graph_view.hpp"
 // The control port's methods (docs/control-port.md) as typed commands.
 namespace ear::control {
@@ -68,11 +69,27 @@ struct SetNode {
 	bool dryRun = false;
 	bool dropRoutes = false;
 };
-using Command =
-	std::variant<GetGraph, AddNode, UpdateNode, RemoveNode, AddRoute, RemoveRoute, GetGraphFile, SetGraphFile,
-                 StartNode, StopNode, RestartNode, DisableNode, EnableNode, SetNodeText, AddNodeText, SetNode>;
-using CommandResult =
-	std::variant<GraphView, std::expected<void, CommandError>, GraphFile, FileRefusal, Applied, ControlRefusal>;
+/// node.invoke {"name", "action", "args"?} (feature actions): one of the node's type actions, `args` an object or null
+/// when absent (docs/control-port.md#actions).
+struct InvokeNode {
+	NodeName node;
+	std::string action;
+	NodeSettings args = nullptr;
+};
+/// A gesture's end to commit (docs/control-port.md#gestures): made on the main loop from gesture.end or a release,
+/// never decoded from the wire.
+struct CommitGesture {
+	GestureEnding ending;
+};
+/// What an end committed: gesture.end's {"value"}.
+struct GestureEnded {
+	double value;
+};
+using Command = std::variant<GetGraph, AddNode, UpdateNode, RemoveNode, AddRoute, RemoveRoute, GetGraphFile,
+                             SetGraphFile, StartNode, StopNode, RestartNode, DisableNode, EnableNode, SetNodeText,
+                             AddNodeText, SetNode, InvokeNode, CommitGesture>;
+using CommandResult = std::variant<GraphView, std::expected<void, CommandError>, GraphFile, FileRefusal, Applied,
+                                   ControlRefusal, GestureEnded>;
 /// The wire's frame (docs/control-port.md#protocol-and-features): graph.get's "protocol" and "features".
 inline constexpr int wireProtocol = 1;
 /// A node's own knobly text: nodeTexts on the GraphFile and node.setText (docs/control-port.md#a-nodes-own-text).
@@ -84,14 +101,27 @@ inline constexpr std::string_view reshapeFeature = "reshape";
 /// (docs/control-port.md#nodeset-and-dry-runs).
 inline constexpr std::string_view nodeSetFeature = "node.set";
 inline constexpr std::string_view dryRunFeature = "dryRun";
-inline constexpr std::array<std::string_view, 7> wireFeatures{
-	"lifecycle", "counters", companionsFeature, nodeTextFeature, reshapeFeature, nodeSetFeature, dryRunFeature};
+/// The node types' schemas: types.get and the Graph's typeSchemaHash (docs/control-port.md#type-schemas); with it,
+/// invalid-settings carries data.key and data.detail (docs/control-port.md#error-codes).
+inline constexpr std::string_view typesFeature = "types";
+/// node.invoke and each type schema's actions (docs/control-port.md#actions).
+inline constexpr std::string_view actionsFeature = "actions";
+/// Live rows changed with no hook called: the schema's change "live", applied "retune", node.updated's and node.set's
+/// "retuned", node.set's "alsoChanged" (docs/control-port.md#retunes).
+inline constexpr std::string_view liveFeature = "live";
+/// gesture.begin, gesture.change, gesture.end, gesture.cancel, gesture.changed, the graph's per-node gestures and the
+/// code parameter-held (docs/control-port.md#gestures).
+inline constexpr std::string_view gesturesFeature = "gestures";
+inline constexpr std::array<std::string_view, 12> wireFeatures{
+	"lifecycle",   "counters",   companionsFeature, nodeTextFeature, reshapeFeature, nodeSetFeature,
+	dryRunFeature, typesFeature, "status",          actionsFeature,  liveFeature,    gesturesFeature};
 /// Control thread. Named params only, decoded with graph_json. Unknown method: methodNotFound;
 /// a missing, extra or mistyped key: invalidParams whose message is the JsonError
 /// ("/from/port: missing") and whose data is {"pointer"} (the JSON pointer it names). graphFile.get and
 /// graphFile.subscribe (params absent or {}) are GetGraphFile; graphFile.set is SetGraphFile (text and version, each a
 /// required string); node.setText is SetNodeText (name, text and version); node.addText is AddNodeText (text and
-/// version); node.start, node.stop, node.restart, node.disable and node.enable take {"name"}. The
+/// version); node.start, node.stop, node.restart, node.disable and node.enable take {"name"}; node.invoke is
+/// InvokeNode ({"name", "action", "args"?}: action a non-empty string, args an object). The
 /// graph file keeper runs every command (requests.hpp).
 std::expected<Command, RpcError> decodeCommand(std::string_view method, const nlohmann::json& params);
 /// Control thread. GraphView -> encodeGraph; success -> {}; CommandError ->
@@ -99,7 +129,8 @@ std::expected<Command, RpcError> decodeCommand(std::string_view method, const nl
 /// FileRefusal -> RpcError{commandRefused, describe(r), {"code": fileRefusalCode(r)}, plus
 /// "diagnostics" (InvalidText) or "line", "column" (SharedDefinition)}; Applied -> {"applied"};
 /// ControlRefusal -> RpcError{commandRefused, describe(r), {"code": controlRefusalCode(r)}, plus "reason"
-/// (NotRestartable)}.
+/// (NotRestartable), "ports" and "routes" (PortsInUse), "action" (UnknownAction), "key" and "detail" (InvalidArgs),
+/// "phase" (NotRunning), "detail" (ActionFailed)}.
 std::expected<nlohmann::json, RpcError> encodeCommandResult(const CommandResult& result);
 /// {"protocol", "features", "graphFrequency", ..., "nodes": [each with its health, docs/control-port.md#node-health],
 /// "routes"}.

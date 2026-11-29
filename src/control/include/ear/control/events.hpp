@@ -10,6 +10,7 @@
 #include "ear/control/companions_wire.hpp"
 #include "ear/control/graph_file_state.hpp"
 #include "ear/core/counter_watch.hpp"
+#include "ear/core/gestures.hpp"
 #include "ear/core/levels.hpp"
 #include "ear/core/node_host.hpp"
 #include "ear/core/reconciler.hpp"
@@ -22,6 +23,27 @@ struct NodeAdded {
 	Ports ports;       // public ports only
 	NodeHealth health; // from the spec alone
 	std::chrono::system_clock::time_point since;
+	std::vector<FieldValue> status{}; // feature status: every field of its type at its initial value
+};
+/// node.statusChanged (feature status, docs/control-port.md#status): the fields changed since the node's last, each at
+/// its value now; with `reset`, every field at its initial value after its configuration closed.
+struct NodeStatusChanged {
+	NodeName node;
+	std::vector<FieldValue> fields;
+	bool reset = false;
+};
+/// node.eventRaised (feature status): one event past the node's event pace, `t` when it was written.
+struct NodeEventRaised {
+	NodeName node;
+	RaisedEvent event;
+	std::chrono::system_clock::time_point t;
+};
+/// node.diagnostic (feature status, docs/control-port.md#node-diagnostics): one of the node's diagnostics as NodeHost
+/// kept it, `t` when it was said.
+struct NodeDiagnosed {
+	NodeName node;
+	NodeDiagnostic diagnostic;
+	std::chrono::system_clock::time_point t;
 };
 /// node.updated's members for a change of a node's ports (feature reshape, docs/control-port.md#notifications).
 struct NodeReshaped {
@@ -35,6 +57,7 @@ struct NodeUpdated {
 	bool disabled;
 	NodeOutcome applied;
 	std::optional<NodeReshaped> reshaped{}; // its ports changed
+	std::vector<std::string> retuned{};     // its live keys moved, key order (docs/control-port.md#retunes)
 };
 struct NodeRemoved {
 	NodeName node;
@@ -70,17 +93,21 @@ struct CountersChanged {
 	std::vector<NamedCounts> nodes;
 };
 using GraphEvent = std::variant<NodeAdded, NodeUpdated, NodeRemoved, NodeChanged, NodeStopped, NodeGone, RouteAdded,
-                                RouteRemoved, RouteChanged, CountersChanged, NodeCompanionsChanged>;
+                                RouteRemoved, RouteChanged, CountersChanged, NodeCompanionsChanged, NodeStatusChanged,
+                                NodeEventRaised, NodeDiagnosed>;
 class EventSink { // control thread
 public:
 	virtual void graphChanged(GraphEvent event) = 0;
 	virtual void graphFileChanged(GraphFileChanged change) = 0;
+	/// A gesture's note (feature gestures), each addressed by its phase (docs/control-port.md#gesturechanged).
+	virtual void gestureChanged(GestureNote note) { static_cast<void>(note); }
 
 protected:
 	~EventSink() = default;
 };
 std::string encodeEvent(const GraphEvent& event); // one notification
-/// node.updated's `applied`: "restart" | "reconfigure" | "reshape" | "disable" | "enable" | "stored" | "unchanged".
+/// node.updated's `applied`: "restart" | "reconfigure" | "reshape" | "disable" | "enable" | "stored" | "unchanged" |
+/// "retune".
 std::string_view outcomeName(NodeOutcome outcome) noexcept;
 std::string encodeLevels(std::span<const NodeLevels> levels); // one "levels" notification
 /// One "graphFile.changed" notification: the GraphFile JSON (encodeGraphFile) plus "cause", plus
