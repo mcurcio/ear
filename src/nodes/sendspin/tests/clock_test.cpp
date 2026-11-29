@@ -1656,8 +1656,8 @@ private:
 	std::optional<std::uint32_t> blendTailEnd_; // the ramp index to which the settles' soft sync may still blend
 	std::size_t tailBlends_ = 0;                // the blends it may still make
 	bool wasInLoss_ = false;                    // the last cycle lay in a loss of sync the library logged
-	std::uint64_t told_ = 0;     // the count the next report continues from: the tick's last, or the pacer's once taken back
-	std::uint64_t tickTold_ = 0; // the count the tick itself last told, which a cycle that tells nothing still shows
+	std::uint64_t told_ = 0;                    // what the next report counts on from: the tick's, or the pacer's
+	std::uint64_t tickTold_ = 0;                // what the tick itself last told: an untold cycle still shows it
 	std::uint64_t pendingTold_ = 0;             // skipped and read since, not told yet (overdue cycles tell nothing)
 	bool mustTell_ = false;                     // taken back from the pacer: the next report is owed whatever was read
 	// The pacer's timeline after a hand-over (timeline()): its state, the pacer's last finish, and the frames consumed and
