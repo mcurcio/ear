@@ -2230,6 +2230,7 @@
     "types": [
       "airplay",
       "card",
+      "crossover",
       "eq",
       "file",
       "gain",
