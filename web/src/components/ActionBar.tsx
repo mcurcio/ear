@@ -1,8 +1,8 @@
 // A node's type actions (docs/editor.md#actions): one button per action after the lifecycle bar, each enabled by
 // actions.ts; a call with arguments opens a small form under the bar, drawn from its argument rows as the settings form
-// draws a field, each patchbay's Field around its control. A button is busy (patchbay's spinner over its words, presses
-// ignored) while its own request is on its way; a refusal shows under the bar as well as in a toast
-// (docs/editor.md#where-a-refusal-lands).
+// draws a field, each patchbay's Field around its control (a flag its Checkbox, with its help and problem under it). A
+// button is busy (patchbay's spinner over its words, presses ignored) while its own request is on its way; a refusal
+// shows under the bar as well as in a toast (docs/editor.md#where-a-refusal-lands).
 import { Button, Checkbox, Field, Select, TextInput } from "@mcurcio/patchbay/primitives";
 import { useState } from "react";
 import { actionAvailability, actionLabel, argFields, argsOf } from "../actions";
@@ -35,13 +35,16 @@ function ArgsForm({
       {fields.map((field) => {
         const label = field.unit !== undefined ? `${field.key} (${field.unit})` : field.key;
         return field.control === "flag" ? (
-          <Checkbox
-            key={field.key}
-            label={label}
-            title={field.help}
-            checked={field.value === true}
-            onChange={(e) => set(field.key, e.target.checked)}
-          />
+          // A flag's row is its Checkbox with its help and problem under it, as the settings form draws a flag.
+          <div key={field.key}>
+            <Checkbox
+              label={label}
+              checked={field.value === true}
+              onChange={(e) => set(field.key, e.target.checked)}
+            />
+            {field.help !== undefined && <span className="settings-hint">{field.help}</span>}
+            {field.problem !== undefined && <p className="settings-problem">{field.problem}</p>}
+          </div>
         ) : (
           <Field key={field.key} label={label} error={field.problem ?? ""} hint={field.help}>
             {field.control === "select" ? (
