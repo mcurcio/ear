@@ -42,21 +42,6 @@ told (`param` with a new cause). Nothing in slice 6 blocks it.
 
 ## The speaker types
 
-`processing-nodes.md`'s speaker types (`delay`, `crossover`, `eq`, `limiter`, `compressor`, `gate`, `tone`, and
-`mix` and `select`; on its own branch) need nothing more from slice 6: each row is live, in place or a reshape in place
-from its first commit, choosing its mark by the built rule
-([writing-a-node-type.md](../writing-a-node-type.md#change-marks)):
-
-| Need there | Mark |
-|---|---|
-| `gainDb`, `levelDb.N`, `freqHz.N`, `q.N`, thresholds, ratios | live, ramped (decimal) |
-| `mute`, `mute.N`, `invert.N` | live, ramped (boolean, 0 to 1) |
-| `link`, attack, release, knee, hold | live, stepped (the envelope smooths it) |
-| `select`'s `input`, `eq`'s `bands` | live, stepped (whole number); the code crossfades on `changed()` |
-| `eq`'s `type.N`, `crossover`'s `slope` | live, stepped (choice); the code crossfades on `changed()` |
-| `delay`'s `ms.N`, `limiter`'s `lookaheadMs` | in place: they change the declared latency |
-| `channels`, `inputs`, `key` | reshape in place |
-
-That branch's interim (each live row an in-place row whose code ramps itself) is not to be built: every change would
-be a full change in place with its deadline and records, and the ramp's start value would live in a code a swap
-replaces.
+`processing-nodes.md`'s types need nothing more from slice 6: each row is live, in place or a reshape in place from its
+first commit, by the built rule ([writing-a-node-type.md](../writing-a-node-type.md#change-marks)). Their marks are on
+that page ([processing-nodes.md](processing-nodes.md#3-the-catalogue)).
