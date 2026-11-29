@@ -1,5 +1,6 @@
 // The airplay type through TypeHarness (docs/node-types.md#airplay): its spec, ports and speaker names, the program and
-// pipe receiver the framework makes of its configure, and its report loop fed a real captured feed. The loop runs a
+// pipe receiver the framework makes of its configure, and its report loop fed a real captured feed, judged by the status
+// fields and events it writes (docs/node-types.md#airplays-status-and-events). The loop runs a
 // real Advertiser (ear_mdns), so a listing is probed and goes out on the dev container's network as ear's does: the
 // test waits on the loop's real descriptors (poll), then rings them. Cases side by side list speakers of their own
 // names, so only the case that means to clash does; whether a sender finds a listing, plays to it and sees it go is the
@@ -25,7 +26,6 @@
 #include "catch2/catch.hpp"
 #include "ear/nodes/airplay.hpp"
 #include "ear/testing/type_harness.hpp"
-#include "notes.hpp"
 #include "reports.hpp"
 
 namespace airplay_test {
@@ -48,10 +48,29 @@ void running(Harness& h, const ear::NodeSettings& settings = ear::NodeSettings::
 	h.runLoops();
 }
 
-std::size_t saidCount(const Harness& h, std::string_view prefix) {
-	const auto& notes = const_cast<Harness&>(h)->notes();
+ear::StatusValue text(std::string_view value) { return ear::StatusValue{std::string(value)}; }
+
+/// Field `field`'s values in the node's status records (standard output's), in order: one per change the tick saw.
+std::vector<std::string> changesOf(const Harness& h, std::string_view field) {
+	std::vector<std::string> values;
+	for (const ear::testing::SeenStatus& record : h.statusRecord())
+		if (record.field == field) values.push_back(ear::valueText(record.to));
+	return values;
+}
+
+/// The codes of the events the node raised, in order.
+std::vector<std::string> eventCodes(const Harness& h) {
+	std::vector<std::string> codes;
+	for (const ear::testing::SeenEvent& event : h.events()) codes.push_back(event.code);
+	return codes;
+}
+
+/// The index in the node's reported lines (the wire's order) of the first that holds `part`; their count if none.
+std::size_t reportedAt(Harness& h, std::string_view part) {
+	const auto& lines = h->reported();
 	return static_cast<std::size_t>(
-		std::ranges::count_if(notes, [&](const std::string& n) { return n.starts_with(prefix); }));
+		std::ranges::find_if(lines, [&](const std::string& line) { return line.find(part) != std::string::npos; }) -
+		lines.begin());
 }
 
 /// `feed` up to and including its item number `items` (counted from 1).
@@ -187,9 +206,9 @@ std::string svrgItem(std::string_view data) {
 	       "</length>\n<data encoding=\"base64\">\n" + base64(data) + "</data></item>\n";
 }
 
-/// Until the node said `count` notes starting "listed ".
-void untilListed(Harness& h, std::size_t count = 1) {
-	REQUIRE(loopsUntil(h, [&] { return saidCount(h, "listed ") >= count; }));
+/// Until field `Field` (an instance field) holds `instance`: its listing announced.
+template <const auto& Field> void untilListed(Harness& h, std::string_view instance) {
+	REQUIRE(loopsUntil(h, [&] { return h.status<Field>() == text(instance); }));
 }
 
 } // namespace airplay_test
@@ -205,6 +224,26 @@ TEST_CASE(
 	CHECK(h->ports().inputs().empty());
 	CHECK(h->ports().outputs() == std::vector<ear::PortName>{"out.1", "out.2"});
 	CHECK(ear::nodes::makeAirplayNodeType()->name() == "airplay"); // its setting's kind: test/nodes' declared kinds
+}
+
+TEST_CASE("Its status fields and events are the report loop's, each field at its initial value until written, and it "
+          "says no notes",
+          "[airplay][reports]") {
+	Harness h;
+	running(h);
+	CHECK(h.status<airplay::fields::session>() == text("idle"));
+	CHECK(h.status<airplay::fields::rtspPort>() == ear::StatusValue{std::int64_t{0}});
+	CHECK(h.status<airplay::fields::raopInstance>() == text(""));
+	CHECK(h.status<airplay::fields::airplayInstance>() == text(""));
+	for (const ear::StatusDeclaration* field : ear::StatusOf<airplay::spec>::declared) {
+		CHECK(field->writer.kind == ear::writer::Writer::Kind::loop);
+		CHECK(field->display == (field->name == "session" ? ear::Display::box : ear::Display::panel));
+	}
+	CHECK(ear::StatusOf<airplay::spec>::count == 4);
+	CHECK(ear::EventsOf<airplay::spec>::count == 2);
+	CHECK(h.statusRecord().empty());
+	CHECK(h->notes().empty());
+	h.remove();
 }
 
 TEST_CASE("A speaker name is 1 to 50 bytes of UTF-8 with no control character, no %, no @ and no dot",
@@ -365,29 +404,39 @@ TEST_CASE("The pipe receiver is <node>.pipe on from_airplay, reading s16le at 44
 	CHECK(shape->rate == ear::SampleRate::fixed<44'100>());
 }
 
-TEST_CASE("The report loop announces the listing once probed, updates it on the same instance's next listing, and "
-          "says playing and idle",
+TEST_CASE("The report loop announces the listing once probed, writing rtspPort and raopInstance, updates it on the "
+          "same instance's next listing, and moves session to playing and back to idle",
           "[airplay][reports]") {
 	Harness h({.node = "kitchen"});
 	running(h, {{"name", "Den"}});
 	const std::string feed = capturedFeedOf("Den");
-	h.feedProgram(0, std::string(feedThrough(2, feed))); // its name, then its listing
+	const std::size_t listing = feedThrough(2, feed).size(); // its name, then its listing
+	const std::size_t began = feedThrough(17, feed).size();  // through its pbeg
+	h.feedProgram(0, feed.substr(0, listing));
 	h.runLoops();
 	CHECK(h.armed(airplay::reports) == 1); // the advertiser's descriptor, watched while it probes
-	CHECK(saidCount(h, "listed ") == 0);
-	untilListed(h);
-	CHECK(h->notes() == std::vector<std::string>{"listed D6065625AF29@Den on port 5100"});
-	h.feedProgram(0, feed.substr(feedThrough(2, feed).size()));
+	CHECK(h.status<airplay::fields::raopInstance>() == text("")); // "" while probing
+	CHECK(h.status<airplay::fields::rtspPort>() == ear::StatusValue{std::int64_t{0}});
+	untilListed<airplay::fields::raopInstance>(h, "D6065625AF29@Den");
+	CHECK(h.status<airplay::fields::rtspPort>() == ear::StatusValue{std::int64_t{5100}});
+	CHECK(h.status<airplay::fields::airplayInstance>() == text("")); // AirPlay 1 lists no _airplay._tcp
+	h.feedProgram(0, feed.substr(listing, began - listing));
 	h.runLoops();
+	CHECK(h.status<airplay::fields::session>() == text("playing"));
+	h.feedProgram(0, feed.substr(began));
+	h.runLoops();
+	CHECK(h.status<airplay::fields::session>() == text("idle"));
 	// The second and third listings are the same instance's: updated, never announced anew, and nothing failed.
-	CHECK(h->notes() == std::vector<std::string>{"listed D6065625AF29@Den on port 5100",
-	                                             std::string(airplay::notes::playing),
-	                                             std::string(airplay::notes::idle)});
+	CHECK(changesOf(h, "raopInstance") == std::vector<std::string>{"D6065625AF29@Den"});
+	CHECK(changesOf(h, "rtspPort") == std::vector<std::string>{"5100"});
+	CHECK(changesOf(h, "session") == std::vector<std::string>{"playing", "idle"});
+	CHECK(h.events().empty());
+	CHECK(h->notes().empty());
 	h.remove();
 	CHECK(h.gone());
 }
 
-TEST_CASE("AirPlay 2's two listings, _raop._tcp and _airplay._tcp, each get their own advertiser and listed note",
+TEST_CASE("AirPlay 2's two listings, _raop._tcp and _airplay._tcp, each get their own advertiser and instance field",
           "[airplay][reports][airplay2]") {
 	Harness h({.node = "attic"});
 	running(h, {{"name", "Attic"}, {"airplay2", true}});
@@ -395,26 +444,28 @@ TEST_CASE("AirPlay 2's two listings, _raop._tcp and _airplay._tcp, each get thei
 	                     svrgItem("service=_airplay._tcp\nname=Attic\nport=7000\ntxt=deviceid=0a:1b:2c:3d:4e:5f\n"));
 	h.runLoops();
 	CHECK(h.watchedDescriptors(airplay::reports).size() == 2);
-	untilListed(h, 2);
-	std::vector<std::string> notes = h->notes();
-	std::ranges::sort(notes);
-	CHECK(notes == std::vector<std::string>{"listed 0A1B2C3D4E5F@Attic on port 7000", "listed Attic on port 7000"});
+	untilListed<airplay::fields::raopInstance>(h, "0A1B2C3D4E5F@Attic");
+	untilListed<airplay::fields::airplayInstance>(h, "Attic");
+	CHECK(h.status<airplay::fields::rtspPort>() == ear::StatusValue{std::int64_t{7000}});
 	// The same instances again: updates, never new listings.
 	h.feedProgram(0, svrgItem("service=_airplay._tcp\nname=Attic\nport=7000\ntxt=deviceid=0a:1b:2c:3d:4e:5f\n"));
 	h.runLoops();
 	CHECK(h.watchedDescriptors(airplay::reports).size() == 2);
-	CHECK(h->notes().size() == 2);
+	CHECK(changesOf(h, "raopInstance") == std::vector<std::string>{"0A1B2C3D4E5F@Attic"});
+	CHECK(changesOf(h, "airplayInstance") == std::vector<std::string>{"Attic"});
+	CHECK(h.events().empty());
 	h.remove();
 	CHECK(h.gone());
 }
 
-TEST_CASE("A listing of another instance replaces the first, and a bad one is said as advertise-failed",
+TEST_CASE("A listing of another instance replaces the first, its field \"\" until announced, and a bad one raises "
+          "advertise-failed",
           "[airplay][reports]") {
 	Harness h({.node = "kitchen"});
 	running(h);
 	h.feedProgram(0, std::string(feedThrough(2, capturedFeedOf("Hall"))));
 	h.runLoops();
-	untilListed(h);
+	untilListed<airplay::fields::raopInstance>(h, "D6065625AF29@Hall");
 	h.feedProgram(0,
 	              "<item><type>73736e63</type><code>73767267</code><length>55</length>\n<data "
 	              "encoding=\"base64\">\nc2VydmljZT1fcmFvcC5fdGNwCm5hbWU9QkJCQkBLaXRjaGVuCnBvcnQ9NTEwMAp0eHQ9YT0xCg=="
@@ -422,15 +473,19 @@ TEST_CASE("A listing of another instance replaces the first, and a bad one is sa
 	h.feedProgram(0, "<item><type>73736e63</type><code>73767267</code><length>16</length>\n<data "
 	                 "encoding=\"base64\">\nbmFtZT1hQEsKcG9ydD0xCg==</data></item>\n"); // name=a@K port=1
 	h.runLoops();
-	untilListed(h, 2);
-	CHECK(h->notes() == std::vector<std::string>{"listed D6065625AF29@Hall on port 5100",
-	                                             "advertise-failed the listing has no service line",
-	                                             "listed BBBB@Kitchen on port 5100"});
+	CHECK(h.status<airplay::fields::raopInstance>() == text("")); // the first withdrawn, the second probing
+	untilListed<airplay::fields::raopInstance>(h, "BBBB@Kitchen");
+	CHECK(changesOf(h, "raopInstance") == std::vector<std::string>{"D6065625AF29@Hall", "", "BBBB@Kitchen"});
+	REQUIRE(h.events().size() == 1);
+	CHECK(h.events()[0].code == "advertise-failed");
+	CHECK(h.events()[0].severity == ear::EventSeverity::warn);
+	CHECK(h.events()[0].msg == "not advertised over mDNS, so senders cannot find it; one given its address can still "
+	                           "play: the listing has no service line");
 	CHECK(h.armed(airplay::reports) == 1);
 }
 
-TEST_CASE("A speaker whose instance another responder holds is renamed '(2)', said before its listed, and the same "
-          "instance's next listings update it without a note",
+TEST_CASE("A speaker whose instance another responder holds is renamed '(2)', raised as renamed before its field holds "
+          "the published name, and the same instance's next listings update it without a change",
           "[airplay][reports]") {
 	// The holder: the same instance on another port and host, announced before the node probes.
 	auto opened = ear::mdns::Advertiser::open(ear::mdns::Listing{.service = "_raop._tcp",
@@ -450,20 +505,28 @@ TEST_CASE("A speaker whose instance another responder holds is renamed '(2)', sa
 
 	h.feedProgram(0, std::string(feedThrough(2)));
 	h.runLoops();
-	REQUIRE(loopsUntil(h, [&] { return saidCount(h, "listed ") >= 1; }, holder.descriptor(), serveHolder));
-	const std::vector<std::string> said{"renamed D6065625AF29@Kitchen to D6065625AF29@Kitchen (2)",
-	                                    "listed D6065625AF29@Kitchen (2) on port 5100"};
-	CHECK(h->notes() == said);
+	REQUIRE(loopsUntil(
+		h, [&] { return h.status<airplay::fields::raopInstance>() == text("D6065625AF29@Kitchen (2)"); },
+		holder.descriptor(), serveHolder));
+	REQUIRE(eventCodes(h) == std::vector<std::string>{"renamed"});
+	const ear::testing::SeenEvent& renamed = h.events()[0];
+	CHECK(renamed.severity == ear::EventSeverity::info);
+	CHECK(renamed.msg == "listed raop as D6065625AF29@Kitchen (2), as another responder holds D6065625AF29@Kitchen");
+	CHECK(renamed.args ==
+	      std::vector<std::pair<std::string, ear::StatusValue>>{{"service", text("raop")},
+	                                                            {"asked", text("D6065625AF29@Kitchen")},
+	                                                            {"published", text("D6065625AF29@Kitchen (2)")}});
+	CHECK(reportedAt(h, "event renamed") < reportedAt(h, "raopInstance=D6065625AF29@Kitchen (2)"));
+	CHECK(reportedAt(h, "raopInstance=D6065625AF29@Kitchen (2)") < h->reported().size());
 	// The rest of the feed lists the instance shairport-sync asked for: updates, never a new listing, and never a
 	// goodbye to the one it holds.
 	GroupListener browser;
 	h.feedProgram(0, std::string(capturedFeed.substr(feedThrough(2).size())));
 	h.runLoops();
 	CHECK(browser.goodbyesFor("D6065625AF29@Kitchen (2)") == 0);
-	std::vector<std::string> then = said;
-	then.emplace_back(airplay::notes::playing);
-	then.emplace_back(airplay::notes::idle);
-	CHECK(h->notes() == then);
+	CHECK(changesOf(h, "raopInstance") == std::vector<std::string>{"D6065625AF29@Kitchen (2)"});
+	CHECK(eventCodes(h) == std::vector<std::string>{"renamed"});
+	CHECK(h->notes().empty());
 	h.remove();
 	CHECK(h.gone());
 }

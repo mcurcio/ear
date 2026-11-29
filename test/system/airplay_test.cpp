@@ -3,6 +3,9 @@
 // docs/testing.md#the-airplay-sender) finds a speaker by a multicast mDNS browse, as a phone does, and plays a tone to
 // it, which the WAV must hold channel for channel at its own level whatever volume the sender asks for. Removing the
 // node must leave no process, no runtime file and no listing; two nodes of one speaker name are told apart by probing.
+// The listing and the session are judged by the type's status fields and events
+// (docs/node-types.md#airplays-status-and-events): on standard output's records, and the session on the control port as
+// a client hears it.
 // With airplay2 the tests run nqptp as an operator would (test/system/nqptp.hpp) and judge the listings, the identity
 // across a restart and both ways nqptp's absence fails the node; AirPlay 2's sound is checked by hand
 // (docs/testing.md#what-ci-does-not-prove). Every wait is for an event (a line ear prints, a notification, a line the
@@ -19,7 +22,6 @@
 #include <fstream>
 #include <numbers>
 #include <optional>
-#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -191,22 +193,67 @@ void checkRecording(const std::filesystem::path& path, double left, double right
 	checkTone(wav, 1, from, right, left);
 }
 
-/// What a `listed` note names: the instance and its port.
+/// A listing as the node's status says it: an instance field's value and its rtspPort.
 struct Listed {
 	std::string instance;
 	int port = 0;
 };
 
-/// Node `node`'s first `listed` note, once ear printed it.
-Listed listedBy(ChildProcess& process, const std::string& node) {
-	const std::string prefix = "node " + node + " says listed ";
-	const auto listed = process.waitForLineStartingWith(prefix, deadline);
+/// Node `node`'s status record of `field` that `to` a value other than `""`, at or after record `from`.
+std::optional<json> instanceRecord(ChildProcess& process, const std::string& node, const std::string& field,
+                                   std::size_t from = 0) {
+	return process.waitForRecord(
+		[&](const json& r) {
+			return r.value("kind", "") == "status" && r.value("node", "") == node && r.value("field", "") == field &&
+		           r["to"].is_string() && !r["to"].get<std::string>().empty();
+		},
+		deadline, from);
+}
+
+/// Node `node`'s rtspPort as its last status record of it says.
+int rtspPortOf(const ChildProcess& process, const std::string& node) {
+	int port = 0;
+	for (const json& r : process.records())
+		if (r.value("kind", "") == "status" && r.value("node", "") == node && r.value("field", "") == "rtspPort")
+			port = r["to"].get<int>();
+	return port;
+}
+
+/// Node `node`'s listing of `field` (raopInstance or airplayInstance), once ear printed it: rtspPort is written before
+/// it, so it is in by then.
+Listed listedBy(ChildProcess& process, const std::string& node, const std::string& field = "raopInstance",
+                std::size_t from = 0) {
+	const auto record = instanceRecord(process, node, field, from);
 	INFO("ear printed:\n" << process.output());
-	REQUIRE(listed);
-	const std::string words = listed->substr(prefix.size());
-	const auto on = words.find(" on port ");
-	REQUIRE(on != std::string::npos);
-	return {words.substr(0, on), std::stoi(words.substr(on + std::string_view(" on port ").size()))};
+	REQUIRE(record);
+	const int port = rtspPortOf(process, node);
+	CHECK(port > 0);
+	return {(*record)["to"].get<std::string>(), port};
+}
+
+/// Node `node`'s `renamed` event records.
+std::vector<json> renamesOf(const ChildProcess& process, const std::string& node) {
+	std::vector<json> found;
+	for (const json& r : process.records())
+		if (r.value("kind", "") == "event" && r.value("node", "") == node && r.value("code", "") == "renamed")
+			found.push_back(r);
+	return found;
+}
+
+/// Is `message` node.statusChanged saying node `node`'s session is now `session`?
+bool sessionIs(const json& message, const std::string& node, const std::string& session) {
+	if (message.value("method", "") != "node.statusChanged") return false;
+	const json& params = message["params"];
+	return params.value("name", "") == node && params.contains("fields") && params["fields"].contains("session") &&
+	       params["fields"]["session"] == session;
+}
+
+/// Node `name`'s node in a Graph.
+json nodeIn(const json& graph, const std::string& name) {
+	for (const json& node : graph["nodes"])
+		if (node["name"] == name) return node;
+	FAIL("no node " << name << " in " << graph.dump());
+	return {};
 }
 
 /// The sender playing `wav` to the speaker `discovered` found, named `speaker`, at senderVolume.
@@ -216,28 +263,10 @@ ChildProcess playTo(const std::filesystem::path& wav, const json& discovered, in
 	               senderVolume});
 }
 
-/// Node `node`'s first `count` distinct `listed` notes, once ear printed them all.
-std::vector<Listed> listingsBy(ChildProcess& process, const std::string& node, std::size_t count) {
-	const std::string prefix = "node " + node + " says listed ";
-	std::set<std::string> seen;
-	std::vector<Listed> all;
-	while (all.size() < count) {
-		const auto record = process.waitForRecord(
-			[&](const json& r) {
-				const std::string msg = r.value("msg", "");
-				return msg.starts_with(prefix) && !seen.contains(msg);
-			},
-			deadline);
-		INFO("ear printed:\n" << process.output());
-		REQUIRE(record);
-		const std::string msg = (*record)["msg"].get<std::string>();
-		seen.insert(msg);
-		const std::string words = msg.substr(prefix.size());
-		const auto on = words.find(" on port ");
-		REQUIRE(on != std::string::npos);
-		all.push_back({words.substr(0, on), std::stoi(words.substr(on + std::string_view(" on port ").size()))});
-	}
-	return all;
+/// AirPlay 2's two listings of node `node`, its raopInstance and its airplayInstance, once ear printed both (at or
+/// after record `from`).
+std::vector<Listed> listingsBy(ChildProcess& process, const std::string& node, std::size_t from = 0) {
+	return {listedBy(process, node, "raopInstance", from), listedBy(process, node, "airplayInstance", from)};
 }
 
 /// AirPlay 2's RAOP instance's device id, from the two listings: "<12 uppercase hex>@<speaker>", the other the speaker.
@@ -280,8 +309,19 @@ TEST_CASE("An airplay node is found by an mDNS browse, plays an AirPlay 1 tone i
 	const Listed listed = listedBy(process, "kitchen");
 	CHECK(listed.instance.ends_with("@Kitchen"));
 	const int port = listed.port;
+	CHECK(renamesOf(process, "kitchen").empty());
 
-	// Found as a phone finds it: by multicast, on the port the note named.
+	// A client's view of it: the same fields in its snapshot, and AirPlay 1 lists no _airplay._tcp.
+	Rpc rpc(ear.port());
+	const json subscribed = rpc.call("graph.subscribe");
+	REQUIRE(subscribed.contains("result"));
+	const json fields = nodeIn(subscribed["result"], "kitchen")["status"];
+	CHECK(fields["raopInstance"] == listed.instance);
+	CHECK(fields["rtspPort"] == port);
+	CHECK(fields["airplayInstance"] == "");
+	CHECK(fields["session"] == "idle");
+
+	// Found as a phone finds it: by multicast, on the port its status named.
 	auto browser = sender({"--browse", "Kitchen"});
 	const auto discovered = waitForEvent(browser, "discovered", browseDeadline);
 	INFO("browser printed:\n" << browser.output());
@@ -290,19 +330,17 @@ TEST_CASE("An airplay node is found by an mDNS browse, plays an AirPlay 1 tone i
 
 	{
 		auto player = playTo(directory.path() / "tone.wav", *discovered, port, "Kitchen");
-		const bool playing = process.waitForLine("node kitchen says playing", playDeadline);
+		rpc.waitFor([](const json& m) { return sessionIs(m, "kitchen", "playing"); });
+		const std::size_t played = rpc.notifications.size();
 		const auto finished = waitForEvent(player, "finished", playDeadline);
-		const bool idle = process.waitForLine("node kitchen says idle", playDeadline);
 		INFO("player printed:\n" << player.output());
 		INFO("ear printed:\n" << process.output());
-		CHECK(playing);
 		REQUIRE(finished);
-		CHECK(idle);
+		rpc.waitFor([](const json& m) { return sessionIs(m, "kitchen", "idle"); }, played);
 		CHECK(player.waitForExit(deadline) == 0);
+		CHECK(nodeIn(rpc.call("graph.get")["result"], "kitchen")["status"]["session"] == "idle");
 	}
 
-	Rpc rpc(ear.port());
-	REQUIRE(rpc.call("graph.subscribe").contains("result"));
 	REQUIRE(rpc.call("node.remove", {{"name", "kitchen"}}).contains("result"));
 	rpc.waitFor([](const json& m) { return Rpc::matches(m, "node.gone", {{"name", "kitchen"}}); });
 
@@ -343,21 +381,27 @@ TEST_CASE("Two airplay nodes of one speaker name are told apart by probing: one 
 	ChildProcess& process = ear.process();
 	REQUIRE(process.waitForLine("node porch running", deadline));
 
+	Rpc rpc(ear.port());
+	REQUIRE(rpc.call("graph.subscribe").contains("result"));
 	const Listed kitchen = listedBy(process, "kitchen");
 	const Listed porch = listedBy(process, "porch");
 	INFO("ear printed:\n" << process.output());
 	CHECK(kitchen.port != porch.port);
-	// A rename is said before its listed, so both are in by now: exactly one node's, from the other's instance.
-	const auto kitchenRenamed = process.lineStartingWith("node kitchen says renamed ");
-	const auto porchRenamed = process.lineStartingWith("node porch says renamed ");
-	REQUIRE(kitchenRenamed.has_value() != porchRenamed.has_value());
+	// A rename is raised before its instance field is written, so both are in by now: exactly one node's, of the
+	// other's instance.
+	const std::vector<json> kitchenRenames = renamesOf(process, "kitchen");
+	const std::vector<json> porchRenames = renamesOf(process, "porch");
+	REQUIRE(kitchenRenames.size() + porchRenames.size() == 1);
+	const bool kitchenRenamed = !kitchenRenames.empty();
 	const Listed& kept = kitchenRenamed ? porch : kitchen;
 	const Listed& renamed = kitchenRenamed ? kitchen : porch;
 	REQUIRE(kept.instance.ends_with("@Kitchen"));
 	CHECK(renamed.instance == kept.instance + " (2)");
-	const std::string renamer = kitchenRenamed ? "kitchen" : "porch";
-	CHECK(process.lineStartingWith("node " + renamer + " says renamed ") ==
-	      std::optional<std::string>("node " + renamer + " says renamed " + kept.instance + " to " + renamed.instance));
+	const json& event = kitchenRenamed ? kitchenRenames[0] : porchRenames[0];
+	CHECK(event["severity"] == "info");
+	CHECK(event["args"] == json{{"service", "raop"}, {"asked", kept.instance}, {"published", renamed.instance}});
+	CHECK(event["msg"] == "node " + std::string(kitchenRenamed ? "kitchen" : "porch") + " listed raop as " +
+	                          renamed.instance + ", as another responder holds " + kept.instance);
 
 	// Each found by its own name, on its own port.
 	auto keptBrowser = sender({"--browse", "Kitchen"});
@@ -376,22 +420,24 @@ TEST_CASE("Two airplay nodes of one speaker name are told apart by probing: one 
 	const json& kitchenFound = kitchenRenamed ? *renamedFound : *keptFound;
 	const json& porchFound = kitchenRenamed ? *keptFound : *renamedFound;
 	{
+		const std::size_t before = rpc.notifications.size();
 		auto toKitchen = playTo(directory.path() / "kitchen.wav", kitchenFound, kitchen.port, "Kitchen");
 		auto toPorch = playTo(directory.path() / "porch.wav", porchFound, porch.port, "Kitchen");
-		const bool kitchenPlaying = process.waitForLine("node kitchen says playing", playDeadline);
-		const bool porchPlaying = process.waitForLine("node porch says playing", playDeadline);
+		rpc.waitFor([](const json& m) { return sessionIs(m, "kitchen", "playing"); }, before);
+		rpc.waitFor([](const json& m) { return sessionIs(m, "porch", "playing"); }, before);
 		const auto kitchenFinished = waitForEvent(toKitchen, "finished", playDeadline);
 		const auto porchFinished = waitForEvent(toPorch, "finished", playDeadline);
-		const bool kitchenIdle = process.waitForLine("node kitchen says idle", playDeadline);
-		const bool porchIdle = process.waitForLine("node porch says idle", playDeadline);
 		INFO("players printed:\n" << toKitchen.output() << toPorch.output());
 		INFO("ear printed:\n" << process.output());
-		CHECK(kitchenPlaying);
-		CHECK(porchPlaying);
 		REQUIRE(kitchenFinished);
 		REQUIRE(porchFinished);
-		CHECK(kitchenIdle);
-		CHECK(porchIdle);
+		const auto playingAt = [&](const std::string& node) {
+			std::size_t at = before;
+			while (at < rpc.notifications.size() && !sessionIs(rpc.notifications[at], node, "playing")) ++at;
+			return at;
+		};
+		rpc.waitFor([](const json& m) { return sessionIs(m, "kitchen", "idle"); }, playingAt("kitchen"));
+		rpc.waitFor([](const json& m) { return sessionIs(m, "porch", "idle"); }, playingAt("porch"));
 		CHECK(toKitchen.waitForExit(deadline) == 0);
 		CHECK(toPorch.waitForExit(deadline) == 0);
 	}
@@ -400,7 +446,7 @@ TEST_CASE("Two airplay nodes of one speaker name are told apart by probing: one 
 	CHECK(keptBrowser.waitForExit(deadline) == 0);
 	CHECK(renamedBrowser.waitForExit(deadline) == 0);
 
-	const auto status = ear.stop();
+	const auto status = ear.stop(rpc);
 	INFO("ear printed:\n" << process.output());
 	REQUIRE(status == 0);
 	checkRecording(directory.recordings() / "rec1.wav", 1000.0, 1500.0);
@@ -419,7 +465,7 @@ TEST_CASE("With airplay2 and nqptp running, an airplay node lists _raop._tcp and
 	{
 		Ear ear(directory, {"node kitchen running"}, {"--runtime-dir", runtime.string()});
 		ChildProcess& process = ear.process();
-		const std::vector<Listed> listings = listingsBy(process, "kitchen", 2);
+		const std::vector<Listed> listings = listingsBy(process, "kitchen");
 		prefix = raopPrefixOf(listings, "Kitchen");
 		CHECK(sharedMemoryExists("/ear-kitchen"));
 
@@ -444,7 +490,7 @@ TEST_CASE("With airplay2 and nqptp running, an airplay node lists _raop._tcp and
 	// The same host and node: the same device id, so a sender knows the speaker again.
 	Ear ear(directory, {"node kitchen running"}, {"--runtime-dir", runtime.string()});
 	ChildProcess& process = ear.process();
-	CHECK(raopPrefixOf(listingsBy(process, "kitchen", 2), "Kitchen") == prefix);
+	CHECK(raopPrefixOf(listingsBy(process, "kitchen"), "Kitchen") == prefix);
 
 	Rpc rpc(ear.port());
 	REQUIRE(rpc.call("graph.subscribe").contains("result"));
@@ -502,17 +548,8 @@ TEST_CASE("With airplay2, nqptp stopping removes the node's channel, and ear end
 		[](const json& r) { return r.value("msg", "") == "node kitchen running"; }, deadline, from);
 	INFO("ear printed:\n" << process.output());
 	REQUIRE(running);
-	std::set<std::string> listed;
-	while (listed.size() < 2) {
-		const auto record = process.waitForRecord(
-			[&](const json& r) {
-				const std::string msg = r.value("msg", "");
-				return msg.starts_with("node kitchen says listed ") && !listed.contains(msg);
-			},
-			deadline, from);
-		REQUIRE(record);
-		listed.insert((*record)["msg"].get<std::string>());
-	}
+	// The restart reset its status, so both instance fields are written anew.
+	CHECK(raopPrefixOf(listingsBy(process, "kitchen", from), "Kitchen").size() == 12);
 	CHECK(sharedMemoryExists("/ear-kitchen"));
 	REQUIRE(ear.stop(rpc) == 0);
 }

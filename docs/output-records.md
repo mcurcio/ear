@@ -94,10 +94,10 @@ records apart from the newer one's.
 ### `note`
 
 A note from a node's insides (`node rec says write-short rec.wav: <reason>`), never a state: the
-`file` and `airplay` nodes' texts, each listed on its type's page
-([node-types.md](node-types.md#file), [node-types.md](node-types.md#airplay)). Notes reach only
-standard output, not the control port or the editor. A type that reports status and events
-writes none (the `sendspin` node: [node-types.md](node-types.md#status-and-events)).
+`file` node's texts, listed on its type's page ([node-types.md](node-types.md#file)). Notes reach
+only standard output, not the control port or the editor. A type that reports status and events
+writes none (the `sendspin` and `airplay` nodes: [node-types.md](node-types.md#status-and-events),
+[node-types.md](node-types.md#airplays-status-and-events)).
 
 ### `status`
 

@@ -1,23 +1,22 @@
 # Control-port additions: AirPlay status, sound cards, logs
 
-Status: designed, and approved by the owner (2026-11-29, W2) with every decision in section 6; not built. Read against
-`origin/master` at 5efe467f07 (the 5.1.0 release). Three things reach only standard output today, and the owner chose
-(2026-11-29) to put them on the control port:
+Status: designed, and approved by the owner (2026-11-29, W2) with every decision in section 5; the first of its three
+additions is built. Read against `origin/master` at 5efe467f07 (the 5.1.0 release). Three things reached only standard
+output, and the owner chose (2026-11-29) to put them on the control port:
 
 1. **Logs and ear-wide warnings**: every `log` record (a program's lines such as shairport-sync's, a library's such as
    sendspin-cpp's on captured standard error, PipeWire's and alsa-lib's, a type's own) and the diagnostics that no
    held node carries ([output-records.md](../output-records.md#diagnostic)'s second table, and a gone node's leak).
-2. **AirPlay's notes** (`playing`, `idle`, `listed`, `renamed`, `advertise-failed`:
-   [node-types.md](../node-types.md#airplay), `src/nodes/airplay/notes.hpp`) as status fields and events in the
-   `airplay` type's schema, as `sendspin`'s are ([node-types.md](../node-types.md#status-and-events)).
+2. **AirPlay's notes** as status fields and events in the `airplay` type's schema, as `sendspin`'s are: built, and in
+   the library docs ([node-types.md](../node-types.md#airplays-status-and-events)).
 3. **A list of the sound cards ear can see**, so a client can offer the `card` node's `card` setting as a pick.
 
 Each is its own feature, its own commit and its own pull request; each changes the wire in one commit with its
 description and fixtures ([control-port.md](../control-port.md#changing-the-wire)). None moves `protocol`: all are
 additive ([control-port.md](../control-port.md#protocol-and-features)). They are built in this order (decided):
-AirPlay first (no new wire, only a type schema), then sound cards, then logs and the ear-wide diagnostics.
+AirPlay first (built), then sound cards, then logs and the ear-wide diagnostics.
 
-[U] = unverified, with the check that settles it. **Qn** = one of the owner's decisions (section 6), cited where the
+[U] = unverified, with the check that settles it. **Qn** = one of the owner's decisions (section 5), cited where the
 design rests on it.
 
 ## 1. The owner's words that bind it
@@ -25,10 +24,10 @@ design rests on it.
 | # | The owner's words or decision | Date | What it means here |
 |---|---|---|---|
 | W1 | Logs, ear-wide warnings, AirPlay's status and a sound-card list go on the control port (the brief's wording, not a quote) | 2026-11-29 | This page |
-| W2 | Approved this design, taking the recommended option of every question put to the owner (Q1 to Q14) | 2026-11-29 | Section 6 records each as decided |
+| W2 | Approved this design, taking the recommended option of every question put to the owner (Q1 to Q14) | 2026-11-29 | Section 5 records each as decided |
 | R9 | "Nodes should not have direct access to stdout or stderr. The core framework should expose the necessary primitives for events, diagnostics, and logging. …" | 2026-11-07 | Built; the wire's log stream is the framework's, never a node's own (section 2.4) |
 | — | "the control port shouldn't run in the PipeWire context, because it will not be real time" | | Nothing here runs on the data loop; the logs and ear-wide diagnostics cross to the control thread without the main loop (section 2.4) |
-| M5 | Patchbay draws what the editor needs; ear waits for the release that has it | 2026-11-29 | The log view and the condition list are requests to patchbay (section 5) |
+| M5 | Patchbay draws what the editor needs; ear waits for the release that has it | 2026-11-29 | The log view and the condition list are requests to patchbay (section 4) |
 
 ## 2. Logs and ear-wide diagnostics
 
@@ -218,70 +217,9 @@ own unbuilt work ([architecture.md](../architecture.md#not-built-yet)).
   binary, without stopping the watchdog thread too, has no inducer yet [U: a test seam that blocks the main loop on
   purpose, as [a fault on purpose](../testing.md#a-fault-on-purpose) throws on purpose].
 
-## 3. AirPlay's status and events
+## 3. The sound-card list
 
-### 3.1 The schema
-
-No new feature and no new wire: the `airplay` type declares status fields and events (feature `status`, built), so
-its schema in `types.get` gains them, `typeSchemaHash` changes, and a client draws them from the schema with no type's
-name written in it ([editor.md](../editor.md#status-events-and-diagnostics)). Every field's writer is the report
-loop (`writer::loop(reports)`), which already reads shairport-sync's feed; `Reports` holds a `Report<spec>` beside its
-`NodeHandle` (Q8, Q9):
-
-| Field | Kind | Display | Means |
-|---|---|---|---|
-| `session` | choice `idle`, `playing`; `idle` at first | `box` | `playing` from a sender's `pbeg` to its `pend` (shairport-sync's sessions, never the node's state). A stopped node is still listed and may say `playing` while nothing of it is heard ([node-types.md](../node-types.md#airplay)'s stop) |
-| `rtspPort` | number, 0 to 65535 | panel | The port senders connect to, from the first listing shairport-sync reports; 0 until then |
-| `raopInstance` | text, at most 63 bytes | panel | Its `_raop._tcp` instance (`<device id>@<name>`, or what probing renamed it to) once announced; `""` while probing, after an advertise failure, or before shairport-sync reported it |
-| `airplayInstance` | text, at most 63 bytes | panel | AirPlay 2 only: its `_airplay._tcp` instance (the speaker name, or its rename) once announced; `""` otherwise |
-
-| Event | Severity | Sentence |
-|---|---|---|
-| `renamed` | `info` | `listed {service} as {published}, as another responder holds {asked}`: `service` a choice of `raop` and `airplay`, `asked` and `published` texts of at most 63 bytes. Raised just before the instance field is written |
-| `advertise-failed` | `warn` | `not advertised over mDNS, so senders cannot find it; one given its address can still play: {detail}`, the advertiser's or the listing's words |
-
-```json
-{"jsonrpc":"2.0","method":"node.statusChanged","params":{"name":"den","fields":{"rtspPort":36017,"raopInstance":"0A3F5C11E2D4@Den"}}}
-{"jsonrpc":"2.0","method":"node.eventRaised","params":{"name":"den","code":"renamed","severity":"info","t":"2026-11-29T10:01:52.004211Z","args":{"service":"airplay","asked":"Den","published":"Den (2)"},"msg":"listed airplay as Den (2), as another responder holds Den"}}
-{"jsonrpc":"2.0","method":"node.statusChanged","params":{"name":"den","fields":{"airplayInstance":"Den (2)"}}}
-{"jsonrpc":"2.0","method":"node.statusChanged","params":{"name":"den","fields":{"session":"playing"}}}
-```
-
-- **Notes go.** `airplay` writes no `note` records once built (`notes.hpp` is deleted); standard output says each
-  change as `status` and `event` records, paced per field ([output-records.md](../output-records.md#status)). Only
-  `file` still writes notes; the `note` kind's removal stays reserved
-  ([control-plane.md](control-plane.md#reserved-not-designed)). The record schema's `v` stays 1: a kind's writers
-  change, not its shape.
-- **Belongs to the configuration**, as every status: a restart, a failure, a disable or a removal resets it (the
-  listing is withdrawn then anyway); a stop and a start keep it, shairport-sync and its listing running.
-- **Flapping.** `session` toggles with each sender's play and pause; its `flapsAbove` stays the default (10 in 10 s),
-  so a sender skipping tracks fast shows `ear.status-flapping` [U: whether a skip is a `pend` and `pbeg` pair or a
-  flush, on a real sender; if a pair, raise it to 20].
-- **Client without the change**: an older editor holding the old hash fetches the new schemas once
-  (`types.get` with `ifNoneMatch`), as for any type change. `protocol` stays 1.
-
-### 3.2 Where it lives
-
-`src/nodes/airplay/` only: `airplay_spec.hpp` gains the `StatusTable` and `EventTable`; `reports.cpp`'s eight
-`handle_.say` calls become `report.set` and `report.raise`; `configure` copies `node_.report()` into the report loop's
-state. No other package changes; `ear_core`'s `Report`, the per-configuration queue and the tick are built
-([architecture.md](../architecture.md#status-and-events)).
-
-### 3.3 Tests
-
-- **`ear_node_airplay_tests`** (`reports_test.cpp`, through `TypeHarness`'s captured reports): a listing's
-  announcement writes `rtspPort` then the instance field; a clash raises `renamed` before the field holds the
-  published name; an advertise failure raises `advertise-failed` and leaves the field `""`; `pbeg` and `pend` move
-  `session`; a second listing of the asked instance (a TXT update) writes nothing; nothing is said as a note.
-- **Fixtures**: `types.json`'s `airplay` schema and the new hash; the system tests already hold the real ear to it.
-- **`ear_system_tests`** (`airplay_test.cpp`): `listedBy` waits for `node.statusChanged` naming `raopInstance` (and
-  `airplayInstance` with `airplay2`) instead of the `says listed` line; the two nodes of one speaker name see one
-  `renamed` event; the scripted sender's play moves `session` to `playing` and its end back to `idle`, and the `file`
-  node's recording is judged as today.
-
-## 4. The sound-card list
-
-### 4.1 Feature, method and schema hint
+### 3.1 Feature, method and schema hint
 
 Feature **`sound-cards`** adds the method `soundCards.get` and a text row's hint `valuesFrom` (Q10).
 
@@ -333,7 +271,7 @@ and a card that appears in a pod cannot be opened before the pod restarts anyway
 **A client without the feature** never calls `soundCards.get` and ignores `valuesFrom` (an unknown member ear sends):
 it shows a plain text field, as today. `protocol` stays 1.
 
-### 4.2 Where it lives
+### 3.2 Where it lives
 
 - **D5. `ear_pipewire` reads the list** (Q14): `soundCardsSeen(const SoundCardRoots&)` beside `AlsaSoundCards`
   (`sound_cards.hpp`), which is the one home of `hw:CARD=<id>,DEV=0` and so of which device ear opens. It reads
@@ -352,13 +290,13 @@ it shows a plain text field, as today. `protocol` stays 1.
 - No package gains a dependency: `ear_control` declares, `ear_pipewire` reads, `ear_runtime` runs it, `main.cpp`
   joins them.
 
-### 4.3 Bounds
+### 3.3 Bounds
 
 At most the kernel's card slots (32 by default); one read is a handful of procfs files per card and a few `stat`s,
 well under a millisecond on a quiet host. One read at a time: a `soundCards.get` while one is in flight waits for that
 read's answer (every waiting request gets it). The result is at most a few KiB.
 
-### 4.4 Tests
+### 3.4 Tests
 
 - **`ear_pipewire_tests`**: `soundCardsSeen` over fixture trees under `src/pipewire/tests/asound/`: two cards (one
   HDA, one USB with a `stream0` of two altsets), a card with playback only, an open substream, a `/dev/snd` missing a
@@ -373,11 +311,9 @@ read's answer (every waiting request gets it). The result is at most a few KiB.
   module, so it proves `alsa: false` there and the full shape wherever a card exists; the fixture trees prove the
   parsing. That is not a skip: the case runs and judges what the host has.
 
-## 5. The editor
+## 4. The editor
 
-Drawn with patchbay, whose model wins (2026-11-26, [editor.md](../editor.md#what-patchbay-draws)). AirPlay needs no
-editor change: its fields land in the node panel's `KeyValue` and `session` on the box's line ("playing"), its events
-in the node's activity and, for `advertise-failed`, a toast. The `card` row's field becomes patchbay's `Select` of
+Drawn with patchbay, whose model wins (2026-11-26, [editor.md](../editor.md#what-patchbay-draws)). The `card` row's field becomes patchbay's `Select` of
 `soundCards.get`'s cards (`D24Ao — MOTU 24Ao`, marked "open", "not reachable: restart ear's container to open it",
 or "used by desk" from the Graph), with a Refresh and free text for a card not listed (patchbay's `Select` takes no
 free text in 0.14.0 [U]: a combobox is a request to patchbay if so). The ear-wide diagnostics show as a patchbay
@@ -390,7 +326,7 @@ level's tone, follow-tail and filters) and a `ConditionList` (active and settled
 to patchbay's maintainer, as the type meters were (M5), and the editor's log view waits for that release; the card
 pick and the banner do not.
 
-## 6. Decisions
+## 5. Decisions
 
 The owner's (2026-11-29, W2): each question with the option taken, why, and the options rejected.
 
@@ -429,16 +365,8 @@ subject its name. Rejected: (b) no, as built (the wire never hears a node it doe
 the name, as its diagnostics. *Why:* a leak outlives its node, holds its claims (a port, a card) and keeps ear's stop
 from ending normally, which is exactly what an operator needs to see; (c) would blame a node that did nothing.
 
-**Q8. Is an AirPlay listing status or an event?** Decided: status: `rtspPort`, `raopInstance`, `airplayInstance`, with
-`renamed` and `advertise-failed` as events, `sendspin`'s model. Rejected: (b) an event `listed {service, instance,
-port}` only; (c) both a `listed` event and the fields. *Why:* a listing has a value right now, which is the rule for a
-field ([writing-a-node-type.md](../writing-a-node-type.md#status-and-events)); standard output's `status` records keep
-its history; `sendspin`'s `instance` is a field and its `renamed` an event, so the two types read alike.
-
-**Q9. How does AirPlay say a sender is playing?** Decided: a choice field `session` of `idle` and `playing`, on the box.
-Rejected: (b) a flag `playing`; (c) events `session-began` and `session-ended` only. *Why:* it is a value now, shown on
-the box beside the health; a choice can gain `paused` later (shairport-sync's flush) without a second field, where a
-flag cannot.
+Q8 (an AirPlay listing as status fields, its rename and advertise failure as events) and Q9 (a choice field
+`session` on the box) are built: [node-types.md](../node-types.md#airplays-status-and-events) keeps them and why.
 
 **Q10. A method, or a member of the Graph?** Decided: `soundCards.get`, a method, with the `valuesFrom` hint on the row.
 Rejected: (b) a `soundCards` member of every Graph; (c) the ids in the `card` row's `values`. *Why:* the Graph is a
@@ -469,28 +397,28 @@ must know (which device ear opens, what a card id is to ALSA) is `ear_pipewire`'
 `DEV=0`; (c) is a package for one function until card hotplug or opening cards off the main loop
 ([cards-and-clock.md](cards-and-clock.md)) gives it more.
 
-## 7. What it changes in the built system
+## 6. What it changes in the built system
 
 | Built piece | Change |
 |---|---|
 | `docs/control-port.md` | Features `logs`, `graph-diagnostics`, `sound-cards`; `logs.subscribe`, `soundCards.get`; `logs`, `graph.diagnostic`; the Graph's `diagnostics`; the row member `valuesFrom`; the code `sound-cards-timeout`; the logs slot in the per-client limits; the fixtures table |
-| `docs/output-records.md` | `log` and the node-less diagnostics: "standard output only" becomes "also on the control port"; `note`: `airplay` writes none |
+| `docs/output-records.md` | `log` and the node-less diagnostics: "standard output only" becomes "also on the control port" |
 | `docs/architecture.md` | `ear_control`'s row (the feed), the control thread's row (drains the feed), the second crossing beside the gateway |
-| `docs/node-types.md` | `airplay`'s notes table becomes its status and events; `card`'s `card` row offered from the list |
-| `docs/writing-a-node-type.md` | A text row's `valuesFrom` hint; the node handle's `say` row no longer names `airplay` |
+| `docs/node-types.md` | `card`'s `card` row offered from the list |
+| `docs/writing-a-node-type.md` | A text row's `valuesFrom` hint |
 | `docs/editor.md`, `docs/testing.md` | The card pick, the banner, the log view once patchbay has it; the new tests |
 | `ear_control` | `ControlFeed`, `LogLineListener`, `GraphDiagnosticListener`, `FeedWake`, `SoundCardLister`; StatusLog tells; ControlHub's two methods, the logs slot, the Graph's `diagnostics`; encoders |
 | `ear_server` | `FeedBell`; the transport's `sendLogs` slot |
 | `ear_pipewire` | `soundCardsSeen` |
 | `ear_core` | `setting::ValuesFrom`; the text hint's member |
-| `src/nodes/airplay`, `src/nodes/card` | Status and events instead of notes; the `card` row's hint |
+| `src/nodes/card` | The `card` row's hint |
 | `src/main.cpp` | Wiring the feed, the bell and the lister |
-| `web/src/protocol.ts` and the editor | The types and stores; the drawing, as section 5 |
-| `test/protocol/` | `logs.json`, `graph-diagnostics.json`, `sound-cards.json`; `types.json`, `unknown-values.json` |
+| `web/src/protocol.ts` and the editor | The types and stores; the drawing, as section 4 |
+| `test/protocol/` | `logs.json`, `graph-diagnostics.json`, `sound-cards.json`; `types.json` (the `card` row), `unknown-values.json` |
 | `.claude/skills/control-port`, `ear-on-talos` | The new methods; the card id found by `soundCards.get` (with `reachable`) beside `talosctl read /proc/asound/cards` |
 | `docs/design/control-plane.md` | `log.subscribe` leaves "reserved" when this is built |
 
-## 8. Risks
+## 7. Risks
 
 - [U] Whether a wedged USB card's driver can block a read of its procfs files (`stream0`, a substream's `status`). If
   it can, the I/O thread stalls with it, and every store write behind it; checked on the MOTU with the
