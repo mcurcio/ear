@@ -355,6 +355,18 @@ public:
 	/// a change that answered whenReady waits for runLoops(), which runs its continuation (and lands its token's answer).
 	/// std::logic_error for settings the type refuses.
 	NodeOutcome change(const NodeSettings& settings);
+	/// Live member `key` (a live row's key, or a family member's) now holds `bits`, as its slot holds them
+	/// (setting::liveBits): NodeHost::setLive, then settled. A key that is not a live member is a std::logic_error.
+	void live(std::string_view key, std::uint64_t bits);
+	/// The node's live values (NodeHost::liveValues).
+	std::vector<std::uint64_t> liveValues() const;
+	/// The harness's NodeHost as gestures move it, and the timers advance() fires: what a test drives Gestures over
+	/// the node with (docs/architecture.md#gestures).
+	LiveTarget& liveTarget();
+	Timers& timers();
+	/// How many blocks the newest configuration's code loaded its slots in (RealtimeChannels::liveReloads): a steady
+	/// block loads none. 0 before any configuration; read only while that configuration lives.
+	std::uint64_t liveReloads() const noexcept;
 	/// With autoComplete off: every hold waiting acknowledged, as acknowledgeHolds, and a change to `settings`, as
 	/// change, queued on the main loop right behind the acknowledgements, so it runs after them and before anything
 	/// their turn posts (a change that reached the main loop while a hold's acknowledgement was on its way).
@@ -412,6 +424,10 @@ public:
 	std::span<const float> output(std::string_view port) const;
 	/// Output samples of the last process() left unwritten (NaN), over every output port.
 	std::size_t unwritten() const;
+	/// Meter `name`'s fold since the last read (docs/writing-a-node-type.md#meters): the largest reduction, or 1 for a
+	/// light on in any block; nothing when no block wrote it. process() throws std::logic_error when the code left a
+	/// meter unwritten in a block.
+	std::optional<float> meter(std::string_view name);
 	/// The fade gain the fake block applied to `port` at the last sample of the last process() (1 when none).
 	float lastFadeGain(std::string_view port) const;
 	/// The latency plan the fake block was last given (PortBlock::carryLatency, with each drive; cleared at a

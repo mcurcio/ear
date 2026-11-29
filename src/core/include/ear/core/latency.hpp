@@ -122,6 +122,9 @@ public:
 		const std::int64_t away = 2 * left >= nsPerSecond ? 1 : (2 * left <= -nsPerSecond ? -1 : 0);
 		return ns / nsPerSecond * rate + rest / nsPerSecond + away;
 	}
+	/// A frequency in hertz as cycles per frame (hertz over the rate): a filter's tuning and an oscillator's step
+	/// (docs/writing-a-node-type.md#filters). Half the rate is 0.5.
+	constexpr double cyclesPerFrame(double hertz) const noexcept { return hertz / static_cast<double>(rate_.hz()); }
 	/// When frame `offset` of a cycle that started at `startRawNs` is heard: once what lies `downstream` of it has
 	/// played (its most).
 	constexpr std::int64_t heardRawNs(std::int64_t startRawNs, std::uint32_t offset,

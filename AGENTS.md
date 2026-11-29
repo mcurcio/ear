@@ -8,8 +8,10 @@ docs in `docs/` do.
 
 EAR ("Einstein Audio Router") is a C++23 program for Linux that runs PipeWire's audio engine inside
 its own process and builds an audio graph from its graph file, `ear.conf` (written in the knobly
-language, mcurcio/knobly). It starts the nodes the file names (`white`, `file`, `card`, `rtp`,
-`sendspin`, `airplay`), links their ports as the file's routes say, prints a JSON record for every change, and
+language, mcurcio/knobly). It starts the nodes the file names, of the built-in types that
+[`docs/node-types.md`](docs/node-types.md) lists (sources, cards, streams and recorders such as `white`, `tone`, `card`,
+`rtp`, `sendspin`, `airplay` and `file`, and processing such as `gain`, `mix`, `eq`, `limiter` and `compressor`),
+links their ports as the file's routes say, prints a JSON record for every change, and
 keeps the file live: edits made through its control port (7777: a graph editor and JSON-RPC) are
 applied and written back into `ear.conf`, and hand edits are applied and shown in the editor. It
 ships as a container image published from GitHub Actions.
@@ -20,7 +22,7 @@ ships as a container image published from GitHub Actions.
 |---|---|
 | How ear works, as built: architecture, the graph file, node types, writing a node type, the control port, standard output's records, the engine, the editor, testing | `docs/` ([`docs/README.md`](docs/README.md) is the index and reading order) |
 | The timing model: one tick at one graph rate, clocks and rate conversion only in edge nodes | [`docs/architecture.md#the-timing-model`](docs/architecture.md#the-timing-model) (as built, and where the code still departs); its unbuilt part, the converter's set and tracked modes, is in [`docs/design/slice-3c-remainder.md`](docs/design/slice-3c-remainder.md) |
-| Designs for work not built yet (what slice 3c left, slices 5, 6, 8, cards and the clock) | [`docs/design/`](docs/design/README.md) |
+| Designs for work not built yet (what slices 3c, 5 and 6 left, the editor's drawing of the type meters, slice 8, cards and the clock) | [`docs/design/`](docs/design/README.md) |
 | Working guides for specific jobs | The skills in `.claude/skills/`: `pipewire-engine` (changing `src/pipewire/` or `engine.conf`, engine traps), `control-port` (talking to port 7777), `sendspin` (pairing and operating a `sendspin` node, the protocol library), `ear-on-talos` (the image on Talos with the MOTU 24Ao, FPP's RTP stream, `sendspin` and `airplay` nodes in a pod) |
 | Research notes | `docs/research/` (`motu-24ao-drivers/`: MOTU's macOS driver against `snd-usb-motu`, and the 24Ao's USB descriptors) |
 
@@ -152,7 +154,7 @@ Toolchain notes:
 
 | Path | Holds |
 |---|---|
-| `src/<package>/` | One C++ package each (`core`, `runtime`, `folder`, `pipewire`, `output`, `mdns`, `control`, `config`, `server`, `all_node_types`), with its own `CMakeLists.txt`, public headers in `include/ear/<package>/` and tests in `tests/` |
+| `src/<package>/` | One C++ package each (`core`, `runtime`, `folder`, `pipewire`, `output`, `mdns`, `dsp`, `control`, `config`, `server`, `all_node_types`), with its own `CMakeLists.txt`, public headers in `include/ear/<package>/` and tests in `tests/` |
 | `src/nodes/<type>/` | One node type each, its own library; a folder here registers its type and nothing else names it ([`docs/writing-a-node-type.md`](docs/writing-a-node-type.md) is how to add or remove one) |
 | `src/main.cpp` | The composition root: wiring, boot and stop order, glue |
 | `web/` | The graph editor; shares no code with the C++, only the wire format and `test/protocol/` |

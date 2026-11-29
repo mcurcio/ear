@@ -19,7 +19,7 @@ import {
   type ToastTone,
 } from "@mcurcio/patchbay/hooks";
 import { edgeId } from "./connect";
-import { rpcErrorCodes, type Graph, type Notifications, type RouteEnds } from "./protocol";
+import { rpcErrorCodes, type Graph, type JsonObject, type Notifications, type RouteEnds } from "./protocol";
 import { describeAsked, type Asked } from "./requests";
 import { ConnectionClosedError, RpcError } from "./rpc";
 import type { Selection } from "./selection";
@@ -37,6 +37,8 @@ export interface NoticeInput {
   verb: string;
   detail: string;
   subject?: NoticeSubject;
+  /** A gesture's notice: one button that sets the value the hand left again, by node.set ("Set -3.5 dB again"). */
+  again?: { label: string; name: string; settings: JsonObject };
 }
 
 /** A toast in the queue (its id, count, lastAt and expiresAt patchbay's) with the words it was last added with. */

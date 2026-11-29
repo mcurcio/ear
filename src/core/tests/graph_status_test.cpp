@@ -29,7 +29,7 @@ struct NullConsumer final : SinkConsumer {
 	void finish() override {}
 };
 
-constexpr auto seedRow = setting::optional("seed", setting::number(0, 100));
+constexpr auto seedRow = setting::optional("seed", setting::number(0, 100)).restarts("a test type restarts on it");
 constexpr auto noise = bank::output<"noise">;
 constexpr auto record = bank::input<"record">;
 constexpr auto tap = bank::insideOutput<"tap">;
@@ -102,8 +102,8 @@ struct Blocks final : PortBlockFactory {
 	std::map<NodeName, PortBlockEvents*> events; // the latest block of each name
 	std::map<NodeName, Block*> made;             // the latest block of each name
 	Completions completions;
-	std::unique_ptr<PortBlock> make(const NodeName& node, const Ports&, const AudioFormat&,
-	                                PortBlockEvents& e) override {
+	std::unique_ptr<PortBlock> make(const NodeName& node, const Ports&, const AudioFormat&, PortBlockEvents& e,
+	                                std::span<const MeterDeclaration>) override {
 		events[node] = &e;
 		auto block = std::make_unique<Block>(completions);
 		made[node] = block.get();

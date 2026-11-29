@@ -2,11 +2,13 @@
 // (health.ts's stateTone), with the counters' mark after the pill while a loss counter of its own rose in the last
 // minute (counters.ts, docs/editor.md#counters); its name with its type under it, as sent; the line that says why it is
 // silent or what it waits for (health.ts, docs/editor.md#a-nodes-health), its box status fields after it (activity.ts,
-// docs/editor.md#status-events-and-diagnostics); then its ports stacked (layout.ts's
-// nodePorts), the inputs' rows with their handles on the left and then the outputs' on the right, each a PortRow with its handle (connect.ts's handle id) and its level meter in the
-// trailing slot, in every phase; and in the footer its callouts' badges (a pairing code), its active diagnostics'
-// badges and the strip of its companions' badges (companions.ts, docs/editor.md#companions), outside every handle. While a wire is drawn each PortRow takes its hint from the canvas's
-// ConnectHints (patchbay's useConnectHints over connect.ts's connectRule, the drop rule itself).
+// docs/editor.md#status-events-and-diagnostics); then its ports stacked (layout.ts's nodePorts), the inputs' rows with
+// their handles on the left and then the outputs' on the right, each a PortRow with its handle (connect.ts's handle id)
+// and its level meter in the trailing slot, in every phase; and in the footer, with the gestures feature, a knob for
+// each live ramped decimal outside a family when the type has one or two (docs/editor.md#live-numbers-faders-and-knobs),
+// then its callouts' badges (a pairing code), its active diagnostics' badges and the strip of its companions' badges
+// (companions.ts, docs/editor.md#companions), outside every handle. While a wire is drawn each PortRow takes its hint
+// from the canvas's ConnectHints (patchbay's useConnectHints over connect.ts's connectRule, the drop rule itself).
 import { NodeBox, type PortSpec } from "@mcurcio/patchbay/graph";
 import { Badge, WarnMark } from "@mcurcio/patchbay/primitives";
 import type { Node, NodeProps } from "@xyflow/react";
@@ -15,10 +17,12 @@ import { boxLine, boxStatus, diagnosticBadges, type BoxStatus, type DiagnosticBa
 import { handleId, type Direction } from "../connect";
 import { describeHealth, startingLineDelayMs, stateTone } from "../health";
 import { nodePorts } from "../layout";
-import type { GraphNode } from "../protocol";
+import { boxKnobRows } from "../live";
+import { gesturesFeature, type GraphNode } from "../protocol";
 import { CompanionStrip } from "./CompanionStrip";
 import { NodeCounterMark } from "./Counters";
-import { useCompanionBadges, useNodeCounters, useNodeSchema } from "./hooks";
+import { useCompanionBadges, useGraph, useNodeCounters, useNodeSchema } from "./hooks";
+import { Knob, useLiveDisabled } from "./LiveControls";
 import { PortMeter } from "./Meter";
 import { StatePill } from "./StatePill";
 
@@ -92,10 +96,14 @@ export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
   const health = describeHealth(node, usePhaseSeen(node.phase, node.since));
   const companions = useCompanionBadges(node);
   const { mark } = useNodeCounters(node);
-  const status = boxStatus(node, useNodeSchema(node));
+  const schema = useNodeSchema(node);
+  const status = boxStatus(node, schema);
   const badges = diagnosticBadges(node);
+  // Feature gestures: a knob for each live ramped decimal outside a family, when the type has one or two.
+  const knobs = useGraph()?.features?.includes(gesturesFeature) === true ? boxKnobRows(schema) : [];
+  const liveDisabled = useLiveDisabled();
   const line = boxLine(health.line, status.line);
-  const footer = status.callouts.length > 0 || badges.length > 0 || companions.length > 0;
+  const footer = knobs.length > 0 || status.callouts.length > 0 || badges.length > 0 || companions.length > 0;
   // A change of ports redraws the same box (docs/editor.md#the-node-box): NodeBox has React Flow measure its handles
   // again, so a surviving port's wires stay on it and a new port's handle takes wires.
   return (
@@ -118,6 +126,13 @@ export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
       footer={
         footer ? (
           <>
+            {knobs.length > 0 && (
+              <div className="ear-node-knobs nodrag nowheel nopan nokey">
+                {knobs.map((row) => (
+                  <Knob key={row.key} node={node} row={row} disabledReason={liveDisabled} />
+                ))}
+              </div>
+            )}
             <Callouts callouts={status.callouts} />
             <DiagnosticBadges badges={badges} />
             <CompanionStrip badges={companions} />
@@ -125,6 +140,7 @@ export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
         ) : undefined
       }
       selected={selected}
+      className={knobs.length > 0 ? "ear-node-knobbed" : undefined}
     />
   );
 }

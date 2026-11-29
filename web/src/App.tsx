@@ -37,6 +37,7 @@ import { topBar } from "./components/TopBar";
 import { useCanvas } from "./components/useCanvas";
 import { useCommands } from "./components/useCommands";
 import { useDrawer } from "./components/useDrawer";
+import { useReleaseOnBlur } from "./components/LiveControls";
 
 /**
  * Fit's padding, the same for the view's own fit, the Fit tool, F and the palette's Fit view: a tenth of the canvas on
@@ -61,6 +62,8 @@ export function App({ prefs }: { prefs: Prefs }) {
   const fileState = useGraphFile();
   const flow = useReactFlow();
   const [platform] = useState(detectPlatform);
+  // A window that loses the focus or is hidden lets go of every held fader and knob (docs/editor.md#gestures-in-the-editor).
+  useReleaseOnBlur();
 
   // The theme is patchbay's useTheme under ear's own key (docs/editor.md#tokens-and-themes); index.html's inline
   // script applies a kept choice before the first paint.

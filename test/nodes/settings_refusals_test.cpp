@@ -248,13 +248,356 @@ TEST_CASE("Airplay's refusals, in order", "[nodes][settings]") {
 	CHECK(says("airplay", R"({"name":"","zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Gain's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view gainText = "gainDb: must be a number of dB from -90 to 24";
+	constexpr std::string_view gainChannelsText = "channels: must be a whole number of channels, 1-64";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("gain", bad) ==
+		      R"(settings: must be an object with optional "channels", "gainDb", "mute", "trimDb" and "invert")");
+	}
+	CHECK(says("gain", "{}") == accepted);
+	CHECK(says("gain", R"({"level":1})") == "unknown key level");
+	CHECK(says("gain", with("channels", "0")) == gainChannelsText);
+	CHECK(says("gain", with("channels", "65")) == gainChannelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("gain", with("channels", bad)) == gainChannelsText);
+	CHECK(says("gain", with("gainDb", "-90.5")) == gainText);
+	CHECK(says("gain", with("gainDb", "24.01")) == gainText);
+	CHECK(says("gain", with("gainDb", R"("-6")")) == gainText);
+	CHECK(says("gain", with("gainDb", "true")) == gainText);
+	CHECK(says("gain", with("gainDb", "null")) == gainText);
+	CHECK(says("gain", with("gainDb", "-90")) == accepted);
+	CHECK(says("gain", with("gainDb", "24")) == accepted);
+	CHECK(says("gain", with("gainDb", "-3.25")) == accepted);
+	CHECK(says("gain", with("mute", "1")) == "mute: must be true or false");
+	CHECK(says("gain", with("trimDb.1", "-24.5")) == "trimDb.1: must be a number of dB from -24 to 24");
+	CHECK(says("gain", with("trimDb.64", "24")) == accepted);
+	CHECK(says("gain", with("trimDb.65", "0")) == "trimDb.65: no such member (channels is at most 64)");
+	CHECK(says("gain", with("trimDb.0", "0")) == "unknown key trimDb.0");
+	CHECK(says("gain", with("trimDb.01", "0")) == "unknown key trimDb.01");
+	CHECK(says("gain", with("trimDb", "0")) == "unknown key trimDb");
+	CHECK(says("gain", with("invert.2", R"("yes")")) == "invert.2: must be true or false");
+	// A member above the count is kept, inactive: never refused.
+	CHECK(says("gain", R"({"channels":1,"trimDb.3":-6,"invert.64":true})") == accepted);
+	// Several problems: the first in order is told, members in number order.
+	CHECK(says("gain", R"({"channels":0,"gainDb":99})") == gainChannelsText);
+	CHECK(says("gain", R"({"gainDb":99,"mute":3})") == gainText);
+	CHECK(says("gain", R"({"trimDb.10":99,"trimDb.2":99})") == "trimDb.2: must be a number of dB from -24 to 24");
+	CHECK(says("gain", R"({"invert.1":0,"trimDb.1":99})") == "trimDb.1: must be a number of dB from -24 to 24");
+	CHECK(says("gain", R"({"gainDb":99,"zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Mix's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view inputsText = "inputs: must be a whole number of inputs, 1-8";
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view masterText = "masterDb: must be a number of dB from -90 to 12";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("mix", bad) ==
+		      R"(settings: must be an object with optional "inputs", "channels", "levelDb", "mute" and "masterDb")");
+	}
+	CHECK(says("mix", "{}") == accepted);
+	CHECK(says("mix", R"({"gainDb":1})") == "unknown key gainDb");
+	CHECK(says("mix", with("inputs", "0")) == inputsText);
+	CHECK(says("mix", with("inputs", "9")) == inputsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("mix", with("inputs", bad)) == inputsText);
+	CHECK(says("mix", with("channels", "65")) == channelsText);
+	CHECK(says("mix", with("masterDb", "-90.5")) == masterText);
+	CHECK(says("mix", with("masterDb", "12.01")) == masterText);
+	CHECK(says("mix", with("masterDb", R"("-6")")) == masterText);
+	CHECK(says("mix", with("masterDb", "-90")) == accepted);
+	CHECK(says("mix", with("masterDb", "12")) == accepted);
+	CHECK(says("mix", with("levelDb.1", "12.5")) == "levelDb.1: must be a number of dB from -90 to 12");
+	CHECK(says("mix", with("levelDb.8", "-90")) == accepted);
+	CHECK(says("mix", with("levelDb.9", "0")) == "levelDb.9: no such member (inputs is at most 8)");
+	CHECK(says("mix", with("levelDb", "0")) == "unknown key levelDb");
+	CHECK(says("mix", with("mute.2", "1")) == "mute.2: must be true or false");
+	CHECK(says("mix", with("mute.9", "true")) == "mute.9: no such member (inputs is at most 8)");
+	// A member above the count is kept, inactive: never refused.
+	CHECK(says("mix", R"({"inputs":1,"levelDb.3":-6,"mute.8":true})") == accepted);
+	// Several problems: the first in order is told.
+	CHECK(says("mix", R"({"inputs":0,"channels":0})") == inputsText);
+	CHECK(says("mix", R"({"levelDb.2":99,"masterDb":99})") == "levelDb.2: must be a number of dB from -90 to 12");
+	CHECK(says("mix", R"({"masterDb":99,"zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Select's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view inputsText = "inputs: must be a whole number of inputs, 2-8";
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view inputText =
+		R"(input: must be one of "none", "in1", "in2", "in3", "in4", "in5", "in6", "in7" and "in8")";
+	constexpr std::string_view fadeText = "fadeMs: must be a whole number of ms, 0-2000";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("select", bad) ==
+		      R"(settings: must be an object with optional "inputs", "channels", "input" and "fadeMs")");
+	}
+	CHECK(says("select", "{}") == accepted);
+	CHECK(says("select", with("inputs", "1")) == inputsText);
+	CHECK(says("select", with("inputs", "9")) == inputsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("select", with("inputs", bad)) == inputsText);
+	CHECK(says("select", with("channels", "0")) == channelsText);
+	for (const std::string_view bad : {R"("in9")", R"("In1")", R"("")", "1", "true", "null"})
+		CHECK(says("select", with("input", bad)) == inputText);
+	CHECK(says("select", with("input", R"("none")")) == accepted);
+	// An input beyond inputs plays as none: never refused.
+	CHECK(says("select", R"({"inputs":2,"input":"in8"})") == accepted);
+	CHECK(says("select", with("fadeMs", "2001")) == fadeText);
+	CHECK(says("select", with("fadeMs", "-1")) == fadeText);
+	CHECK(says("select", with("fadeMs", "0.5")) == fadeText);
+	CHECK(says("select", with("fadeMs", "0")) == accepted);
+	CHECK(says("select", with("fadeMs", "2000")) == accepted);
+	// Several problems: the first in order is told.
+	CHECK(says("select", R"({"input":"x","fadeMs":-1})") == inputText);
+	CHECK(says("select", R"({"fadeMs":-1,"zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Eq's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view bandsText = "bands: must be a whole number of bands, 1-8";
+	constexpr std::string_view typeText = R"(type.2: must be one of "peak", "lowShelf", "highShelf", "lowPass", )"
+										  R"("highPass", "notch", "bandPass" and "allPass")";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("eq", bad) ==
+		      R"(settings: must be an object with optional "channels", "bands", "type", "freqHz", "gainDb" and "q")");
+	}
+	CHECK(says("eq", "{}") == accepted);
+	CHECK(says("eq", with("channels", "0")) == channelsText);
+	CHECK(says("eq", with("bands", "0")) == bandsText);
+	CHECK(says("eq", with("bands", "9")) == bandsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("eq", with("bands", bad)) == bandsText);
+	for (const std::string_view bad : {R"("Peak")", R"("shelf")", R"("")", "1", "true", "null"})
+		CHECK(says("eq", with("type.2", bad)) == typeText);
+	CHECK(says("eq", with("type.8", R"("allPass")")) == accepted);
+	CHECK(says("eq", with("type.9", R"("peak")")) == "type.9: no such member (bands is at most 8)");
+	CHECK(says("eq", with("freqHz.1", "9.99")) == "freqHz.1: must be a number of Hz from 10 to 24000");
+	CHECK(says("eq", with("freqHz.1", "24000.5")) == "freqHz.1: must be a number of Hz from 10 to 24000");
+	CHECK(says("eq", with("freqHz.1", "24000")) == accepted);
+	CHECK(says("eq", with("gainDb.3", "-24.1")) == "gainDb.3: must be a number of dB from -24 to 24");
+	CHECK(says("eq", with("gainDb.3", "24")) == accepted);
+	CHECK(says("eq", with("q.4", "0.09")) == "q.4: must be a number from 0.1 to 24");
+	CHECK(says("eq", with("q.4", R"("2")")) == "q.4: must be a number from 0.1 to 24");
+	CHECK(says("eq", with("q.4", "24")) == accepted);
+	CHECK(says("eq", with("q", "1")) == "unknown key q");
+	// A band above the count is kept, inactive: never refused.
+	CHECK(says("eq", R"({"bands":1,"type.5":"notch","freqHz.8":100})") == accepted);
+	// Several problems: the first in order is told.
+	CHECK(says("eq", R"({"q.1":99,"bands":0})") == bandsText);
+	CHECK(says("eq", R"({"gainDb.1":99,"freqHz.2":1})") == "freqHz.2: must be a number of Hz from 10 to 24000");
+	CHECK(says("eq", R"({"q.1":99,"zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Crossover's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view freqText = "freqHz: must be a number of Hz from 20 to 20000";
+	constexpr std::string_view slopeText = R"(slope: must be one of "lr2", "lr4" and "lr8")";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("crossover", bad) ==
+		      R"(settings: must be an object with optional "channels", "freqHz" and "slope")");
+	}
+	CHECK(says("crossover", "{}") == accepted);
+	CHECK(says("crossover", with("channels", "0")) == channelsText);
+	CHECK(says("crossover", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("crossover", with("channels", bad)) == channelsText);
+	CHECK(says("crossover", with("freqHz", "19.9")) == freqText);
+	CHECK(says("crossover", with("freqHz", "20000.5")) == freqText);
+	CHECK(says("crossover", with("freqHz", R"("80")")) == freqText);
+	CHECK(says("crossover", with("freqHz", "20")) == accepted);
+	CHECK(says("crossover", with("freqHz", "20000")) == accepted);
+	for (const std::string_view bad : {R"("LR4")", R"("lr6")", R"("")", "4", "true", "null"})
+		CHECK(says("crossover", with("slope", bad)) == slopeText);
+	CHECK(says("crossover", with("slope", R"("lr2")")) == accepted);
+	CHECK(says("crossover", with("freqHz.1", "80")) == "unknown key freqHz.1");
+	// Several problems: the first in order is told.
+	CHECK(says("crossover", R"({"slope":"x","freqHz":1})") == freqText);
+	CHECK(says("crossover", R"({"slope":"x","zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Delay's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"})
+		CHECK(says("delay", bad) == R"(settings: must be an object with optional "channels" and "ms")");
+	CHECK(says("delay", "{}") == accepted);
+	CHECK(says("delay", with("channels", "0")) == channelsText);
+	CHECK(says("delay", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("delay", with("channels", bad)) == channelsText);
+	CHECK(says("delay", with("ms.1", "-0.01")) == "ms.1: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", with("ms.2", "1000.5")) == "ms.2: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", with("ms.2", R"("5")")) == "ms.2: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", with("ms.2", "true")) == "ms.2: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", with("ms.1", "0")) == accepted);
+	CHECK(says("delay", with("ms.1", "1000")) == accepted);
+	CHECK(says("delay", with("ms.1", "0.125")) == accepted);
+	CHECK(says("delay", with("ms", "5")) == "unknown key ms");
+	CHECK(says("delay", with("ms.0", "5")) == "unknown key ms.0");
+	CHECK(says("delay", with("ms.65", "5")) == "ms.65: no such member (channels is at most 64)");
+	// A delay above the count is kept, inactive: never refused.
+	CHECK(says("delay", R"({"channels":1,"ms.64":500})") == accepted);
+	// Several problems: the first in order is told.
+	CHECK(says("delay", R"({"ms.1":-1,"channels":0})") == channelsText);
+	CHECK(says("delay", R"({"ms.2":-1,"ms.1":2000})") == "ms.1: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", R"({"ms.1":-1,"zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Limiter's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view ceilingText = "ceilingDb: must be a number of dB from -30 to 0";
+	constexpr std::string_view releaseText = "releaseMs: must be a number of ms from 1 to 2000";
+	constexpr std::string_view lookaheadText = "lookaheadMs: must be a number of ms from 0 to 20";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("limiter", bad) == R"(settings: must be an object with optional "channels", "ceilingDb", )"
+		                              R"("releaseMs", "lookaheadMs" and "link")");
+	}
+	CHECK(says("limiter", "{}") == accepted);
+	CHECK(says("limiter", with("channels", "0")) == channelsText);
+	CHECK(says("limiter", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("limiter", with("channels", bad)) == channelsText);
+	CHECK(says("limiter", with("ceilingDb", "-30.5")) == ceilingText);
+	CHECK(says("limiter", with("ceilingDb", "0.1")) == ceilingText);
+	CHECK(says("limiter", with("ceilingDb", R"("-1")")) == ceilingText);
+	CHECK(says("limiter", with("ceilingDb", "-30")) == accepted);
+	CHECK(says("limiter", with("ceilingDb", "0")) == accepted);
+	CHECK(says("limiter", with("releaseMs", "0.5")) == releaseText);
+	CHECK(says("limiter", with("releaseMs", "2001")) == releaseText);
+	CHECK(says("limiter", with("releaseMs", "1")) == accepted);
+	CHECK(says("limiter", with("lookaheadMs", "-0.01")) == lookaheadText);
+	CHECK(says("limiter", with("lookaheadMs", "20.01")) == lookaheadText);
+	CHECK(says("limiter", with("lookaheadMs", "true")) == lookaheadText);
+	CHECK(says("limiter", with("lookaheadMs", "0")) == accepted);
+	CHECK(says("limiter", with("lookaheadMs", "20")) == accepted);
+	CHECK(says("limiter", with("link", "1")) == "link: must be true or false");
+	CHECK(says("limiter", with("link", "false")) == accepted);
+	CHECK(says("limiter", with("link.1", "true")) == "unknown key link.1");
+	// Several problems: the first in order is told.
+	CHECK(says("limiter", R"({"link":1,"ceilingDb":1})") == ceilingText);
+	CHECK(says("limiter", R"({"lookaheadMs":30,"releaseMs":0})") == releaseText);
+	CHECK(says("limiter", R"({"link":1,"zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Compressor's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view thresholdText = "thresholdDb: must be a number of dB from -60 to 0";
+	constexpr std::string_view ratioText = "ratio: must be a number from 1 to 20";
+	constexpr std::string_view kneeText = "kneeDb: must be a number of dB from 0 to 24";
+	constexpr std::string_view attackText = "attackMs: must be a number of ms from 0.1 to 200";
+	constexpr std::string_view releaseText = "releaseMs: must be a number of ms from 1 to 5000";
+	constexpr std::string_view makeupText = "makeupDb: must be a number of dB from -24 to 24";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("compressor", bad) == R"(settings: must be an object with optional "channels", "thresholdDb", )"
+		                                 R"("ratio", "kneeDb", "attackMs", "releaseMs", "makeupDb", "link" and "key")");
+	}
+	CHECK(says("compressor", "{}") == accepted);
+	CHECK(says("compressor", with("channels", "0")) == channelsText);
+	CHECK(says("compressor", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("compressor", with("channels", bad)) == channelsText);
+	CHECK(says("compressor", with("thresholdDb", "-60.5")) == thresholdText);
+	CHECK(says("compressor", with("thresholdDb", "0.1")) == thresholdText);
+	CHECK(says("compressor", with("thresholdDb", R"("-20")")) == thresholdText);
+	CHECK(says("compressor", with("thresholdDb", "-60")) == accepted);
+	CHECK(says("compressor", with("thresholdDb", "0")) == accepted);
+	CHECK(says("compressor", with("ratio", "0.99")) == ratioText);
+	CHECK(says("compressor", with("ratio", "20.5")) == ratioText);
+	CHECK(says("compressor", with("ratio", "1")) == accepted);
+	CHECK(says("compressor", with("ratio", "20")) == accepted);
+	CHECK(says("compressor", with("kneeDb", "-0.1")) == kneeText);
+	CHECK(says("compressor", with("kneeDb", "24.1")) == kneeText);
+	CHECK(says("compressor", with("kneeDb", "0")) == accepted);
+	CHECK(says("compressor", with("attackMs", "0.05")) == attackText);
+	CHECK(says("compressor", with("attackMs", "201")) == attackText);
+	CHECK(says("compressor", with("attackMs", "0.1")) == accepted);
+	CHECK(says("compressor", with("releaseMs", "0.5")) == releaseText);
+	CHECK(says("compressor", with("releaseMs", "5001")) == releaseText);
+	CHECK(says("compressor", with("releaseMs", "5000")) == accepted);
+	CHECK(says("compressor", with("makeupDb", "-24.5")) == makeupText);
+	CHECK(says("compressor", with("makeupDb", "24.5")) == makeupText);
+	CHECK(says("compressor", with("makeupDb", "24")) == accepted);
+	CHECK(says("compressor", with("link", "1")) == "link: must be true or false");
+	CHECK(says("compressor", with("key", R"("on")")) == "key: must be true or false");
+	CHECK(says("compressor", with("key", "true")) == accepted);
+	CHECK(says("compressor", with("key.1", "true")) == "unknown key key.1");
+	// Several problems: the first in order is told.
+	CHECK(says("compressor", R"({"key":1,"ratio":0})") == ratioText);
+	CHECK(says("compressor", R"({"makeupDb":30,"attackMs":0})") == attackText);
+	CHECK(says("compressor", R"({"key":1,"zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Gate's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view thresholdText = "thresholdDb: must be a number of dB from -90 to 0";
+	constexpr std::string_view hysteresisText = "hysteresisDb: must be a number of dB from 0 to 20";
+	constexpr std::string_view rangeText = "rangeDb: must be a number of dB from -90 to 0";
+	constexpr std::string_view attackText = "attackMs: must be a number of ms from 0.1 to 50";
+	constexpr std::string_view holdText = "holdMs: must be a number of ms from 0 to 2000";
+	constexpr std::string_view releaseText = "releaseMs: must be a number of ms from 1 to 5000";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("gate", bad) == R"(settings: must be an object with optional "channels", "thresholdDb", )"
+		                           R"("hysteresisDb", "rangeDb", "attackMs", "holdMs", "releaseMs", "link" and "key")");
+	}
+	CHECK(says("gate", "{}") == accepted);
+	CHECK(says("gate", with("channels", "0")) == channelsText);
+	CHECK(says("gate", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("gate", with("channels", bad)) == channelsText);
+	CHECK(says("gate", with("thresholdDb", "-90.5")) == thresholdText);
+	CHECK(says("gate", with("thresholdDb", "0.1")) == thresholdText);
+	CHECK(says("gate", with("thresholdDb", R"("-60")")) == thresholdText);
+	CHECK(says("gate", with("thresholdDb", "-90")) == accepted);
+	CHECK(says("gate", with("thresholdDb", "0")) == accepted);
+	CHECK(says("gate", with("hysteresisDb", "-0.1")) == hysteresisText);
+	CHECK(says("gate", with("hysteresisDb", "20.1")) == hysteresisText);
+	CHECK(says("gate", with("hysteresisDb", "0")) == accepted);
+	CHECK(says("gate", with("rangeDb", "-91")) == rangeText);
+	CHECK(says("gate", with("rangeDb", "0.5")) == rangeText);
+	CHECK(says("gate", with("rangeDb", "-90")) == accepted);
+	CHECK(says("gate", with("attackMs", "0.05")) == attackText);
+	CHECK(says("gate", with("attackMs", "51")) == attackText);
+	CHECK(says("gate", with("attackMs", "50")) == accepted);
+	CHECK(says("gate", with("holdMs", "-1")) == holdText);
+	CHECK(says("gate", with("holdMs", "2001")) == holdText);
+	CHECK(says("gate", with("holdMs", "0")) == accepted);
+	CHECK(says("gate", with("releaseMs", "0.5")) == releaseText);
+	CHECK(says("gate", with("releaseMs", "5001")) == releaseText);
+	CHECK(says("gate", with("releaseMs", "5000")) == accepted);
+	CHECK(says("gate", with("link", "1")) == "link: must be true or false");
+	CHECK(says("gate", with("key", R"("on")")) == "key: must be true or false");
+	CHECK(says("gate", with("key", "true")) == accepted);
+	CHECK(says("gate", with("key.1", "true")) == "unknown key key.1");
+	// Several problems: the first in order is told.
+	CHECK(says("gate", R"({"key":1,"rangeDb":1})") == rangeText);
+	CHECK(says("gate", R"({"releaseMs":0,"attackMs":0})") == attackText);
+	CHECK(says("gate", R"({"key":1,"zeta":1})") == "unknown key zeta");
+}
+
+TEST_CASE("Tone's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view freqText = "freqHz: must be a number of Hz from 10 to 24000";
+	constexpr std::string_view levelText = "levelDb: must be a number of dB from -90 to 0";
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"})
+		CHECK(says("tone", bad) == R"(settings: must be an object with optional "freqHz", "levelDb" and "channels")");
+	CHECK(says("tone", "{}") == accepted);
+	CHECK(says("tone", with("freqHz", "9.5")) == freqText);
+	CHECK(says("tone", with("freqHz", "24000.5")) == freqText);
+	CHECK(says("tone", with("freqHz", R"("440")")) == freqText);
+	CHECK(says("tone", with("freqHz", "10")) == accepted);
+	CHECK(says("tone", with("freqHz", "24000")) == accepted);
+	CHECK(says("tone", with("levelDb", "-90.5")) == levelText);
+	CHECK(says("tone", with("levelDb", "0.1")) == levelText);
+	CHECK(says("tone", with("levelDb", "true")) == levelText);
+	CHECK(says("tone", with("levelDb", "-90")) == accepted);
+	CHECK(says("tone", with("levelDb", "0")) == accepted);
+	CHECK(says("tone", with("channels", "0")) == channelsText);
+	CHECK(says("tone", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("tone", with("channels", bad)) == channelsText);
+	CHECK(says("tone", with("freqHz.1", "440")) == "unknown key freqHz.1");
+	// Several problems: the first in order is told.
+	CHECK(says("tone", R"({"channels":0,"freqHz":1})") == freqText);
+	CHECK(says("tone", R"({"levelDb":1,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
 }
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
-	for (const std::string_view type : {"file", "card", "rtp", "sendspin"}) {
+	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover",
+	                                    "delay", "limiter", "compressor", "gate", "tone"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }
@@ -268,15 +611,24 @@ TEST_CASE("Each type's setting kinds are what its parse checks", "[nodes][settin
 		CHECK(answer(name, good) == accepted);
 		CHECK(type->settingKinds().data() == type->settingKinds().data());
 		for (const auto& [key, kind] : type->settingKinds()) {
-			const std::string spelled(key);
+			const std::string spelled = ear::test::givenKey(*type, key, good);
 			INFO(spelled);
 			NodeSettings bad = good;
-			bad[spelled] = kind == ear::SettingKind::text ? NodeSettings(5) : NodeSettings("5");
+			const bool string = kind == ear::SettingKind::text || kind == ear::SettingKind::choice;
+			bad[spelled] = string ? NodeSettings(5) : NodeSettings("5");
 			const std::string told = answer(name, bad);
 			CHECK(told.starts_with(spelled + ": must be "));
 			if (kind == ear::SettingKind::wholeNumber) {
 				bad[spelled] = 5.5;
 				CHECK(answer(name, bad).starts_with(spelled + ": must be a whole number"));
+			}
+			if (kind == ear::SettingKind::choice) { // a string, and only one of its names
+				bad[spelled] = "not one of its names";
+				CHECK(answer(name, bad).starts_with(spelled + ": must be one of "));
+			}
+			if (kind == ear::SettingKind::decimal) { // a JSON number, never a boolean
+				bad[spelled] = true;
+				CHECK(answer(name, bad).starts_with(spelled + ": must be a number"));
 			}
 			if (kind == ear::SettingKind::rate) { // a whole number of Hz on the wire, never ear.conf's unit form
 				bad[spelled] = "48khz";

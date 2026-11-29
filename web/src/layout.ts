@@ -23,8 +23,8 @@ export const nodePorts: NodePorts = "stacked";
 /**
  * A node box's size on the canvas, by patchbay's one formula (docs/editor.md#the-node-box): its ports stacked, a
  * line while the node has one to say (as shown once its phase is due one) and a footer while it has a companion strip
- * or an active diagnostic. The box fields and callouts need the type's schema, so they are not counted; the line and
- * the footer come and go after placement, which keeps the place, and dagre needs only that estimate.
+ * or an active diagnostic. The box fields, callouts and knobs need the type's schema, so they are not counted; the
+ * line and the footer come and go after placement, which keeps the place, and dagre needs only that estimate.
  */
 export function nodeSize(node: GraphNode): { width: number; height: number } {
   return nodeBoxSize({

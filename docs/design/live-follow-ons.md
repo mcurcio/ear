@@ -1,0 +1,41 @@
+# Live rows: what slice 6 left
+
+Status: designed in outline; not built. Slice 6 (change marks, decimal, choice and indexed rows, live rows, retunes,
+the `gain` type, gestures and the editor's faders) is built and in the library docs
+([writing-a-node-type.md](../writing-a-node-type.md#change-marks), [#live-rows](../writing-a-node-type.md#live-rows),
+[architecture.md](../architecture.md#retunes), [#gestures](../architecture.md#gestures),
+[control-port.md](../control-port.md#gestures), [editor.md](../editor.md#live-numbers-faders-and-knobs)). This page
+keeps the two things it left, each decided by the owner on 2026-11-26 ("ill take the recommendations").
+
+## The owner's words that bind it
+
+| # | The owner's words | Date | What it means here |
+|---|---|---|---|
+| M3 | "Ideally all adjustments are live. Node restarts should be justified." | 2026-11-25 | A row restarts only with a true reason; the two below are the built rows whose reason is "has no change in place yet" |
+| O6 | The recommendation taken: "has no change in place yet" is a true restart reason for `file`'s `path` and `card`'s `card`; a small follow-on slice makes both in place | 2026-11-26 | Below, [`file` and `card` in place](#file-and-card-in-place) |
+| O12 | The recommendation taken: values a node learns itself become live rows later, not in slice 6 | 2026-11-26 | Below, [values a node learns itself](#values-a-node-learns-itself) |
+
+## `file` and `card` in place
+
+`file`'s `path` and `card`'s `card` restart their node today, saying so ("file has no change in place yet", "card has
+no change in place yet", [writing-a-node-type.md](../writing-a-node-type.md#change-marks)). Both can be in place with
+the built machinery ([architecture.md](../architecture.md#changes-in-place)):
+
+- **`file`'s `path`**: a change version that claims the new path (refused `held by node <other>` as a start is),
+  opens the new file on its writer loop and posts the switch there at the commit point, so the old file is closed
+  after its last block and the new one gets the next. The mark becomes `.inPlace()`; the system test records across
+  a change and finds every frame in exactly one of the two files.
+- **`card`'s `card`**: a change version that replaces the card's engine companion make-before-break, as a reshape
+  with companions would ([architecture.md](../architecture.md#not-built-yet)); it waits on that, or on a replacement
+  of one companion on an unchanged bank, which is the smaller half of the same work.
+
+Low cost right after slice 6, and nothing else waits for it.
+
+## Values a node learns itself
+
+A `sendspin` server's volume and an AirPlay sender's volume are values the node hears from its peer, not from
+`ear.conf`. As live rows they would let the editor's fader show and move them, but they need a second writer of a
+node's live values: today the main loop is the one writer ([architecture.md](../architecture.md#live-values)), and a
+gesture or a retune settles the slots to the committed config. The design to come must say which writer wins (the
+hand, `ear.conf` or the peer), whether a learned value is written back into `ear.conf`, and how a peer's change is
+told (`param` with a new cause). Nothing in slice 6 blocks it.

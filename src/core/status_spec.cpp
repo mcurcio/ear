@@ -1,4 +1,5 @@
 #include "ear/core/status_declarations.hpp"
+#include "ear/core/meter_declarations.hpp"
 namespace ear {
 StatusValue StatusDeclaration::initial() const {
 	if (initialUnknown) return std::monostate{};
@@ -40,6 +41,8 @@ std::string_view severityName(EventSeverity severity) noexcept {
 	}
 	return "info";
 }
+
+std::string_view meterKindName(MeterKind kind) noexcept { return kind == MeterKind::light ? "light" : "reduction"; }
 
 std::string_view valueKindName(ValueKind kind) noexcept {
 	switch (kind) {

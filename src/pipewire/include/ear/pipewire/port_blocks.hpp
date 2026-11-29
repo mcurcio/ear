@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <span>
 #include <vector>
 #include "ear/core/levels.hpp"
 #include "ear/core/node_host.hpp"
@@ -18,7 +19,12 @@ public:
 	FilterPortBlocks(Engine& engine, LevelWake& wake); // both outlive it
 	~FilterPortBlocks();
 	std::unique_ptr<PortBlock> make(const NodeName& node, const Ports& ports, const AudioFormat& format,
-	                                PortBlockEvents& events) override;
+	                                PortBlockEvents& events, std::span<const MeterDeclaration> meters) override;
+	/// A block of no meters (the engine's own tests).
+	std::unique_ptr<PortBlock> make(const NodeName& node, const Ports& ports, const AudioFormat& format,
+	                                PortBlockEvents& events) {
+		return make(node, ports, format, events, {});
+	}
 	std::vector<NodeLevels> latestLevels() override; // any thread
 private:
 	struct Impl;

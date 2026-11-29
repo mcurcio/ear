@@ -5,18 +5,23 @@ import { findShortcut, keyLabel, type Platform } from "@mcurcio/patchbay/hooks";
 import { describe, expect, it } from "vitest";
 import { shortcutKeys, shortcutLines, shortcutTable, type ShortcutAction } from "./keys";
 
-/** A stand-in for the element a key was pressed in: a text field or not. */
-function target(tagName: string): EventTarget {
-  return { tagName, closest: () => null, isContentEditable: false } as unknown as EventTarget;
+/** A stand-in for the element a key was pressed in: a text field or not, and inside `.nokey` or not. */
+function target(tagName: string, type?: string, nokey = false): EventTarget {
+  const closest = (selector: string) => (nokey && selector === ".nokey" ? {} : null);
+  return { tagName, type, closest, isContentEditable: false } as unknown as EventTarget;
 }
 
 interface Press {
   key: string;
   mods?: Partial<Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey">>;
   in?: string;
+  /** The input's type, when `in` is INPUT. */
+  type?: string;
+  /** Pressed inside `.nokey`, as a live control's hidden range input is. */
+  nokey?: boolean;
 }
 
-function keydown({ key, mods = {}, in: tag = "DIV" }: Press): KeyboardEvent {
+function keydown({ key, mods = {}, in: tag = "DIV", type, nokey = false }: Press): KeyboardEvent {
   const code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : "";
   return {
     key,
@@ -28,7 +33,7 @@ function keydown({ key, mods = {}, in: tag = "DIV" }: Press): KeyboardEvent {
     repeat: false,
     isComposing: false,
     defaultPrevented: false,
-    target: target(tag),
+    target: target(tag, type, nokey),
     ...mods,
   } as unknown as KeyboardEvent;
 }
@@ -75,6 +80,15 @@ describe("the shortcuts", () => {
     expect(actionOf({ key: "?", mods: { shiftKey: true } }, "other")).toBe("shortcuts");
     expect(actionOf({ key: "Delete" }, "other")).toBeUndefined();
     expect(actionOf({ key: "Backspace" }, "other")).toBeUndefined();
+  });
+
+  it("a live control's range input, inside .nokey, keeps its single keys and Escape; the chords still act", () => {
+    // docs/editor.md#faders-and-knobs: its arrows, Home, End and Escape stay its own.
+    for (const key of ["f", "l", "m", "a", "Escape"]) {
+      expect(actionOf({ key, in: "INPUT", type: "range", nokey: true }, "other")).toBeUndefined();
+    }
+    expect(actionOf({ key: "f", in: "INPUT", type: "range" }, "other")).toBe("fit");
+    expect(actionOf({ key: "k", mods: { ctrlKey: true }, in: "INPUT", type: "range", nokey: true }, "other")).toBe("palette");
   });
 
   it("only the palette's toggle acts while the palette is open", () => {

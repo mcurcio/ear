@@ -90,7 +90,10 @@
           "dryRun",
           "types",
           "status",
-          "actions"
+          "actions",
+          "live",
+          "gestures",
+          "meters"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -131,7 +134,8 @@
             },
             "companions": [],
             "status": {},
-            "diagnostics": []
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "noise",
@@ -153,7 +157,8 @@
             },
             "companions": [],
             "status": {},
-            "diagnostics": []
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "porch",
@@ -183,7 +188,8 @@
             },
             "companions": [],
             "status": {},
-            "diagnostics": []
+            "diagnostics": [],
+            "gestures": []
           },
           {
             "name": "rec",
@@ -208,7 +214,8 @@
             },
             "companions": [],
             "status": {},
-            "diagnostics": []
+            "diagnostics": [],
+            "gestures": []
           }
         ],
         "routes": [
@@ -309,7 +316,8 @@
         "settings": {
           "path": "take2.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -514,7 +522,8 @@
         "settings": {
           "path": "take3.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -589,7 +598,8 @@
         "settings": {
           "path": "take2.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -687,7 +697,8 @@
           "play.3",
           "play.4"
         ],
-        "outputs": []
+        "outputs": [],
+        "retuned": []
       }
     },
     {
@@ -714,7 +725,8 @@
           "play.3",
           "play.4"
         ],
-        "outputs": []
+        "outputs": [],
+        "retuned": []
       }
     },
     {
@@ -983,7 +995,8 @@
         "settings": {
           "path": "take3.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -1124,7 +1137,8 @@
         "settings": {
           "path": "take2.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     {
@@ -1200,7 +1214,8 @@
         "settings": {
           "path": "take4.wav"
         },
-        "applied": "restart"
+        "applied": "restart",
+        "retuned": []
       }
     },
     [
@@ -1224,7 +1239,10 @@
             "dryRun",
             "types",
             "status",
-            "actions"
+            "actions",
+            "live",
+            "gestures",
+            "meters"
           ],
           "graphFrequency": 48000,
           "blockSize": 256,
@@ -1268,7 +1286,8 @@
               },
               "companions": [],
               "status": {},
-              "diagnostics": []
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "noise",
@@ -1290,7 +1309,8 @@
               },
               "companions": [],
               "status": {},
-              "diagnostics": []
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "porch",
@@ -1323,7 +1343,8 @@
               },
               "companions": [],
               "status": {},
-              "diagnostics": []
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "rec",
@@ -1348,7 +1369,8 @@
               },
               "companions": [],
               "status": {},
-              "diagnostics": []
+              "diagnostics": [],
+              "gestures": []
             }
           ],
           "routes": [
@@ -1400,7 +1422,10 @@
             "dryRun",
             "types",
             "status",
-            "actions"
+            "actions",
+            "live",
+            "gestures",
+            "meters"
           ],
           "graphFrequency": 48000,
           "blockSize": 256,
@@ -1444,7 +1469,8 @@
               },
               "companions": [],
               "status": {},
-              "diagnostics": []
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "noise",
@@ -1466,7 +1492,8 @@
               },
               "companions": [],
               "status": {},
-              "diagnostics": []
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "porch",
@@ -1499,7 +1526,8 @@
               },
               "companions": [],
               "status": {},
-              "diagnostics": []
+              "diagnostics": [],
+              "gestures": []
             },
             {
               "name": "rec",
@@ -1524,7 +1552,8 @@
               },
               "companions": [],
               "status": {},
-              "diagnostics": []
+              "diagnostics": [],
+              "gestures": []
             }
           ],
           "routes": [
@@ -1691,7 +1720,10 @@
       "dryRun",
       "types",
       "status",
-      "actions"
+      "actions",
+      "live",
+      "gestures",
+      "meters"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -1735,7 +1767,8 @@
         },
         "companions": [],
         "status": {},
-        "diagnostics": []
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "noise",
@@ -1757,7 +1790,8 @@
         },
         "companions": [],
         "status": {},
-        "diagnostics": []
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "porch",
@@ -1790,7 +1824,8 @@
         },
         "companions": [],
         "status": {},
-        "diagnostics": []
+        "diagnostics": [],
+        "gestures": []
       },
       {
         "name": "rec",
@@ -1815,7 +1850,8 @@
         },
         "companions": [],
         "status": {},
-        "diagnostics": []
+        "diagnostics": [],
+        "gestures": []
       }
     ],
     "routes": [

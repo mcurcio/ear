@@ -19,7 +19,10 @@
           "dryRun",
           "types",
           "status",
-          "actions"
+          "actions",
+          "live",
+          "gestures",
+          "meters"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -71,7 +74,8 @@
                 "ms": 31,
                 "detail": "configure ran 31 ms"
               }
-            ]
+            ],
+            "gestures": []
           }
         ],
         "routes": [],
@@ -190,7 +194,10 @@
       "dryRun",
       "types",
       "status",
-      "actions"
+      "actions",
+      "live",
+      "gestures",
+      "meters"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -284,7 +291,8 @@
             "bits": 1,
             "detail": "a code this client does not know"
           }
-        ]
+        ],
+        "gestures": []
       }
     ],
     "routes": [],

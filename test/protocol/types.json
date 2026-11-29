@@ -1,10 +1,10 @@
 {
-  "description": "The node types' schemas (feature types, docs/control-port.md#type-schemas): types.get with no hash, a stale hash and the current one (notModified), and with an unknown member (-32602); the Graph names the same hash. The schemas and the hash are the real ear's: every built-in type's rows with their change, shapes, defaultFrom and text hints. The system tests send its types.get requests to the real ear and expect these replies, so a change to any type's settings rows regenerates this file in the same commit (run out/ear and take graph.get's and types.get's results).",
+  "description": "The node types' schemas (feature types, docs/control-port.md#type-schemas): types.get with no hash, a stale hash and the current one (notModified), and with an unknown member (-32602); the Graph names the same hash. The schemas and the hash are the real ear's: every built-in type's rows with their change, a restart row's restartReason, shapes, defaultFrom and text hints. The system tests send its types.get requests to the real ear and expect these replies, so a change to any type's settings rows regenerates this file in the same commit (run out/ear and take graph.get's and types.get's results).",
   "requests": [
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:cad4a00399572da9\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:b439737a1dff1a53\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -29,7 +29,10 @@
           "dryRun",
           "types",
           "status",
-          "actions"
+          "actions",
+          "live",
+          "gestures",
+          "meters"
         ],
         "graphFrequency": 48000,
         "nodes": [],
@@ -37,13 +40,23 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:cad4a00399572da9",
+        "typeSchemaHash": "fnv1a64:b439737a1dff1a53",
         "types": [
           "airplay",
           "card",
+          "compressor",
+          "crossover",
+          "delay",
+          "eq",
           "file",
+          "gain",
+          "gate",
+          "limiter",
+          "mix",
           "rtp",
+          "select",
           "sendspin",
+          "tone",
           "white"
         ]
       }
@@ -52,12 +65,14 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:cad4a00399572da9",
+        "hash": "fnv1a64:b439737a1dff1a53",
         "protocol": 1,
         "typeSchemas": [
           {
+            "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "airplay",
             "outputs": [
               "out"
@@ -71,24 +86,27 @@
                 "kind": "text",
                 "maxLength": 50,
                 "mustBe": "a speaker name: 1 to 50 bytes, no control characters, no %, @ or dot",
-                "required": false
+                "required": false,
+                "restartReason": "shairport-sync reads it only at start"
               },
               {
                 "change": "restart",
                 "help": "absent: AirPlay 1; AirPlay 2 needs nqptp beside ear",
                 "key": "airplay2",
                 "kind": "flag",
-                "required": false
+                "required": false,
+                "restartReason": "shairport-sync reads it only at start"
               }
             ],
-            "status": [],
-            "actions": []
+            "status": []
           },
           {
+            "actions": [],
             "events": [],
             "inputs": [
               "play"
             ],
+            "meters": [],
             "name": "card",
             "outputs": [
               "capture"
@@ -102,7 +120,8 @@
                 "maxLength": 15,
                 "mustBe": "an ALSA card id, 1-15 characters of [A-Za-z0-9_-] (as in /proc/asound/cards)",
                 "pattern": "^[A-Za-z0-9_-]{1,15}$",
-                "required": true
+                "required": true,
+                "restartReason": "card has no change in place yet"
               },
               {
                 "change": "restart",
@@ -112,6 +131,7 @@
                 "max": 64,
                 "min": 0,
                 "required": false,
+                "restartReason": "a companion on a resized bank cannot be replaced in place yet",
                 "shapes": true,
                 "unit": "channels"
               },
@@ -123,18 +143,435 @@
                 "max": 64,
                 "min": 0,
                 "required": false,
+                "restartReason": "a companion on a resized bank cannot be replaced in place yet",
                 "shapes": true,
                 "unit": "channels"
               }
             ],
-            "status": [],
-            "actions": []
+            "status": []
           },
           {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in",
+              "key"
+            ],
+            "meters": [
+              {
+                "help": "the most gain reduction in the window in dB, before makeup",
+                "kind": "reduction",
+                "max": 40,
+                "name": "reduction"
+              }
+            ],
+            "name": "compressor",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -20,
+                "help": "the level in dBFS above which it reduces the gain",
+                "key": "thresholdDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -60,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 2,
+                "default": 4,
+                "help": "how many dB a level rises above the threshold for each dB the output rises",
+                "key": "ratio",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 20,
+                "min": 1,
+                "required": false,
+                "taper": "log"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 6,
+                "help": "how wide the soft knee centred on the threshold is, 0 for a hard knee",
+                "key": "kneeDb",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 24,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 10,
+                "help": "how fast the gain falls once the level is over: 1 - 1/e of the way in this time",
+                "key": "attackMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 200,
+                "min": 0.1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 150,
+                "help": "how fast the gain recovers once the level falls: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 5000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "help": "a gain in dB after the reduction",
+                "key": "makeupDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -24,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one level for every channel, from the loudest, so the image never shifts",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              },
+              {
+                "change": "inPlace",
+                "default": false,
+                "help": "read the level from the key inputs instead of in, so another signal ducks this one",
+                "key": "key",
+                "kind": "flag",
+                "required": false,
+                "shapes": true
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "crossover",
+            "outputs": [
+              "low",
+              "high"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 80,
+                "help": "the crossover frequency, low and high moving together; at or above half the graph rate it plays just below it",
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 20000,
+                "min": 20,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "default": "lr4",
+                "help": "12, 24 or 48 dB per octave; a change crossfades both outputs over 50 ms",
+                "key": "slope",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "lr2",
+                  "lr4",
+                  "lr8"
+                ]
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "delay",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "inPlace",
+                "decimals": 2,
+                "default": 0,
+                "help": "the channel's delay, played to the nearest whole frame; a change crossfades from the old delay over 20 ms",
+                "indexed": {
+                  "by": "channels",
+                  "from": 1,
+                  "max": 64
+                },
+                "key": "ms",
+                "kind": "decimal",
+                "max": 1000,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "eq",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "default": 1,
+                "help": "the bands that sound, from band 1; one added or removed fades over 20 ms",
+                "key": "bands",
+                "kind": "wholeNumber",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 8,
+                "min": 1,
+                "required": false,
+                "unit": "bands"
+              },
+              {
+                "change": "live",
+                "default": "peak",
+                "help": "the band's response; a change crossfades over 20 ms",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "type",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "peak",
+                  "lowShelf",
+                  "highShelf",
+                  "lowPass",
+                  "highPass",
+                  "notch",
+                  "bandPass",
+                  "allPass"
+                ]
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 1000,
+                "help": "the band's frequency; at or above half the graph rate it plays just below it",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24000,
+                "min": 10,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "help": "the band's gain: read by peak, lowShelf and highShelf",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "gainDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -24,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 3,
+                "default": 0.707,
+                "help": "the band's Q",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "q",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": 0.1,
+                "required": false,
+                "taper": "log"
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "a band's frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
+          },
+          {
+            "actions": [],
             "events": [],
             "inputs": [
               "record"
             ],
+            "meters": [],
             "name": "file",
             "outputs": [],
             "reconfigureMs": 10000,
@@ -144,15 +581,497 @@
                 "key": "path",
                 "kind": "text",
                 "mustBe": "a non-empty string",
-                "required": true
+                "required": true,
+                "restartReason": "file has no change in place yet"
               }
             ],
-            "status": [],
-            "actions": []
+            "status": []
           },
           {
+            "actions": [
+              {
+                "args": [],
+                "by": "type",
+                "help": "clear the clipping flag",
+                "name": "reset-clip",
+                "target": "code"
+              }
+            ],
+            "events": [
+              {
+                "args": [
+                  {
+                    "kind": "wholeNumber",
+                    "max": 64,
+                    "min": 1,
+                    "name": "channel"
+                  },
+                  {
+                    "decimals": 2,
+                    "kind": "decimal",
+                    "name": "peakDb"
+                  }
+                ],
+                "code": "clipped",
+                "sentence": "channel {channel} clipped at {peakDb} dB",
+                "severity": "warn"
+              }
+            ],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "gain",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "key": "gainDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": false,
+                "key": "mute",
+                "kind": "flag",
+                "live": {
+                  "ms": 10,
+                  "transition": "ramp"
+                },
+                "required": false
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "indexed": {
+                  "by": "channels",
+                  "from": 1,
+                  "max": 64
+                },
+                "key": "trimDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -24,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": false,
+                "indexed": {
+                  "by": "channels",
+                  "from": 1,
+                  "max": 64
+                },
+                "key": "invert",
+                "kind": "flag",
+                "live": {
+                  "ms": 10,
+                  "transition": "ramp"
+                },
+                "required": false
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "an output went above full scale",
+                "initial": false,
+                "kind": "flag",
+                "name": "clipping"
+              }
+            ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in",
+              "key"
+            ],
+            "meters": [
+              {
+                "help": "the most the gain was below 0 dB in the window, in dB",
+                "kind": "reduction",
+                "max": 90,
+                "name": "reduction"
+              },
+              {
+                "help": "whether the gate was open in the window, its hold counted",
+                "kind": "light",
+                "name": "open"
+              }
+            ],
+            "name": "gate",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -60,
+                "help": "the level in dBFS above which it opens",
+                "key": "thresholdDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 3,
+                "help": "how far below the threshold the level must fall before it closes",
+                "key": "hysteresisDb",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 20,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -90,
+                "help": "the gain while closed in dB; -90 is silence",
+                "key": "rangeDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 1,
+                "help": "how fast it opens: 1 - 1/e of the way in this time",
+                "key": "attackMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 50,
+                "min": 0.1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 50,
+                "help": "how long it stays open once the level has fallen below the close level",
+                "key": "holdMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 200,
+                "help": "how fast it closes: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 5000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one gate for every channel, from the loudest, so the image never shifts",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              },
+              {
+                "change": "inPlace",
+                "default": false,
+                "help": "read the level from the key inputs instead of in, so another signal opens it",
+                "key": "key",
+                "kind": "flag",
+                "required": false,
+                "shapes": true
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [
+              {
+                "help": "the most gain reduction applied in the window, in dB",
+                "kind": "reduction",
+                "max": 40,
+                "name": "reduction"
+              }
+            ],
+            "name": "limiter",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -1,
+                "help": "no output sample goes above this level in dBFS",
+                "key": "ceilingDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -30,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 100,
+                "help": "how fast the gain recovers once a peak has played: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "inPlace",
+                "decimals": 2,
+                "default": 5,
+                "help": "how long the audio is held so the gain falls before a peak plays: the node's latency; a change crossfades over 20 ms",
+                "key": "lookaheadMs",
+                "kind": "decimal",
+                "max": 20,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one gain for every channel, from the loudest, so the image never shifts; a change crossfades over 20 ms",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in1",
+              "in2",
+              "in3",
+              "in4",
+              "in5",
+              "in6",
+              "in7",
+              "in8"
+            ],
+            "meters": [],
+            "name": "mix",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "inputs",
+                "kind": "wholeNumber",
+                "max": 8,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "inputs"
+              },
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "indexed": {
+                  "by": "inputs",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "levelDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 12,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": false,
+                "indexed": {
+                  "by": "inputs",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "mute",
+                "kind": "flag",
+                "live": {
+                  "ms": 10,
+                  "transition": "ramp"
+                },
+                "required": false
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "key": "masterDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 12,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "rtp",
             "outputs": [
               "stream"
@@ -194,6 +1113,7 @@
                 "max": 64,
                 "min": 1,
                 "required": true,
+                "restartReason": "a companion on a resized bank cannot be replaced in place yet",
                 "shapes": true
               },
               {
@@ -217,10 +1137,114 @@
                 "unit": "milliseconds"
               }
             ],
-            "status": [],
-            "actions": []
+            "status": []
           },
           {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in1",
+              "in2",
+              "in3",
+              "in4",
+              "in5",
+              "in6",
+              "in7",
+              "in8"
+            ],
+            "meters": [],
+            "name": "select",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "inputs",
+                "kind": "wholeNumber",
+                "max": 8,
+                "min": 2,
+                "required": false,
+                "shapes": true,
+                "unit": "inputs"
+              },
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "default": "in1",
+                "help": "the input to play; one above inputs plays as none",
+                "key": "input",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "none",
+                  "in1",
+                  "in2",
+                  "in3",
+                  "in4",
+                  "in5",
+                  "in6",
+                  "in7",
+                  "in8"
+                ]
+              },
+              {
+                "change": "live",
+                "default": 50,
+                "help": "the next crossfade's length; 0 cuts",
+                "key": "fadeMs",
+                "kind": "wholeNumber",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 0,
+                "required": false,
+                "unit": "ms"
+              }
+            ],
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the input the latest step fades to",
+                "initial": null,
+                "kind": "choice",
+                "name": "playing",
+                "values": [
+                  "none",
+                  "in1",
+                  "in2",
+                  "in3",
+                  "in4",
+                  "in5",
+                  "in6",
+                  "in7",
+                  "in8"
+                ]
+              }
+            ]
+          },
+          {
+            "actions": [],
             "events": [
               {
                 "args": [
@@ -298,6 +1322,7 @@
             "inputs": [
               "to"
             ],
+            "meters": [],
             "name": "sendspin",
             "outputs": [
               "from"
@@ -525,20 +1550,92 @@
                 "name": "sendingRate",
                 "unit": "Hz"
               }
-            ],
-            "actions": []
+            ]
           },
           {
+            "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
+            "name": "tone",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 1000,
+                "help": "the sine's frequency, a change gliding over 20 ms; at or above half the graph rate it plays just below it",
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24000,
+                "min": 10,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -20,
+                "help": "the sine's peak in dB of full scale; -90 is silence",
+                "key": "levelDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "inPlace",
+                "default": 1,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [],
+            "meters": [],
             "name": "white",
             "outputs": [
               "noise"
             ],
             "reconfigureMs": 10000,
             "settings": [],
-            "status": [],
-            "actions": []
+            "status": []
           }
         ]
       }
@@ -547,12 +1644,14 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:cad4a00399572da9",
+        "hash": "fnv1a64:b439737a1dff1a53",
         "protocol": 1,
         "typeSchemas": [
           {
+            "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "airplay",
             "outputs": [
               "out"
@@ -566,24 +1665,27 @@
                 "kind": "text",
                 "maxLength": 50,
                 "mustBe": "a speaker name: 1 to 50 bytes, no control characters, no %, @ or dot",
-                "required": false
+                "required": false,
+                "restartReason": "shairport-sync reads it only at start"
               },
               {
                 "change": "restart",
                 "help": "absent: AirPlay 1; AirPlay 2 needs nqptp beside ear",
                 "key": "airplay2",
                 "kind": "flag",
-                "required": false
+                "required": false,
+                "restartReason": "shairport-sync reads it only at start"
               }
             ],
-            "status": [],
-            "actions": []
+            "status": []
           },
           {
+            "actions": [],
             "events": [],
             "inputs": [
               "play"
             ],
+            "meters": [],
             "name": "card",
             "outputs": [
               "capture"
@@ -597,7 +1699,8 @@
                 "maxLength": 15,
                 "mustBe": "an ALSA card id, 1-15 characters of [A-Za-z0-9_-] (as in /proc/asound/cards)",
                 "pattern": "^[A-Za-z0-9_-]{1,15}$",
-                "required": true
+                "required": true,
+                "restartReason": "card has no change in place yet"
               },
               {
                 "change": "restart",
@@ -607,6 +1710,7 @@
                 "max": 64,
                 "min": 0,
                 "required": false,
+                "restartReason": "a companion on a resized bank cannot be replaced in place yet",
                 "shapes": true,
                 "unit": "channels"
               },
@@ -618,18 +1722,435 @@
                 "max": 64,
                 "min": 0,
                 "required": false,
+                "restartReason": "a companion on a resized bank cannot be replaced in place yet",
                 "shapes": true,
                 "unit": "channels"
               }
             ],
-            "status": [],
-            "actions": []
+            "status": []
           },
           {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in",
+              "key"
+            ],
+            "meters": [
+              {
+                "help": "the most gain reduction in the window in dB, before makeup",
+                "kind": "reduction",
+                "max": 40,
+                "name": "reduction"
+              }
+            ],
+            "name": "compressor",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -20,
+                "help": "the level in dBFS above which it reduces the gain",
+                "key": "thresholdDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -60,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 2,
+                "default": 4,
+                "help": "how many dB a level rises above the threshold for each dB the output rises",
+                "key": "ratio",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 20,
+                "min": 1,
+                "required": false,
+                "taper": "log"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 6,
+                "help": "how wide the soft knee centred on the threshold is, 0 for a hard knee",
+                "key": "kneeDb",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 24,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 10,
+                "help": "how fast the gain falls once the level is over: 1 - 1/e of the way in this time",
+                "key": "attackMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 200,
+                "min": 0.1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 150,
+                "help": "how fast the gain recovers once the level falls: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 5000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "help": "a gain in dB after the reduction",
+                "key": "makeupDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -24,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one level for every channel, from the loudest, so the image never shifts",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              },
+              {
+                "change": "inPlace",
+                "default": false,
+                "help": "read the level from the key inputs instead of in, so another signal ducks this one",
+                "key": "key",
+                "kind": "flag",
+                "required": false,
+                "shapes": true
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "crossover",
+            "outputs": [
+              "low",
+              "high"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 80,
+                "help": "the crossover frequency, low and high moving together; at or above half the graph rate it plays just below it",
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 20000,
+                "min": 20,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "default": "lr4",
+                "help": "12, 24 or 48 dB per octave; a change crossfades both outputs over 50 ms",
+                "key": "slope",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "lr2",
+                  "lr4",
+                  "lr8"
+                ]
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "delay",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "inPlace",
+                "decimals": 2,
+                "default": 0,
+                "help": "the channel's delay, played to the nearest whole frame; a change crossfades from the old delay over 20 ms",
+                "indexed": {
+                  "by": "channels",
+                  "from": 1,
+                  "max": 64
+                },
+                "key": "ms",
+                "kind": "decimal",
+                "max": 1000,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "eq",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "default": 1,
+                "help": "the bands that sound, from band 1; one added or removed fades over 20 ms",
+                "key": "bands",
+                "kind": "wholeNumber",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 8,
+                "min": 1,
+                "required": false,
+                "unit": "bands"
+              },
+              {
+                "change": "live",
+                "default": "peak",
+                "help": "the band's response; a change crossfades over 20 ms",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "type",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "peak",
+                  "lowShelf",
+                  "highShelf",
+                  "lowPass",
+                  "highPass",
+                  "notch",
+                  "bandPass",
+                  "allPass"
+                ]
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 1000,
+                "help": "the band's frequency; at or above half the graph rate it plays just below it",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24000,
+                "min": 10,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "help": "the band's gain: read by peak, lowShelf and highShelf",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "gainDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -24,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 3,
+                "default": 0.707,
+                "help": "the band's Q",
+                "indexed": {
+                  "by": "bands",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "q",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": 0.1,
+                "required": false,
+                "taper": "log"
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "a band's frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
+          },
+          {
+            "actions": [],
             "events": [],
             "inputs": [
               "record"
             ],
+            "meters": [],
             "name": "file",
             "outputs": [],
             "reconfigureMs": 10000,
@@ -639,15 +2160,497 @@
                 "key": "path",
                 "kind": "text",
                 "mustBe": "a non-empty string",
-                "required": true
+                "required": true,
+                "restartReason": "file has no change in place yet"
               }
             ],
-            "status": [],
-            "actions": []
+            "status": []
           },
           {
+            "actions": [
+              {
+                "args": [],
+                "by": "type",
+                "help": "clear the clipping flag",
+                "name": "reset-clip",
+                "target": "code"
+              }
+            ],
+            "events": [
+              {
+                "args": [
+                  {
+                    "kind": "wholeNumber",
+                    "max": 64,
+                    "min": 1,
+                    "name": "channel"
+                  },
+                  {
+                    "decimals": 2,
+                    "kind": "decimal",
+                    "name": "peakDb"
+                  }
+                ],
+                "code": "clipped",
+                "sentence": "channel {channel} clipped at {peakDb} dB",
+                "severity": "warn"
+              }
+            ],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "gain",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "key": "gainDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": false,
+                "key": "mute",
+                "kind": "flag",
+                "live": {
+                  "ms": 10,
+                  "transition": "ramp"
+                },
+                "required": false
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "indexed": {
+                  "by": "channels",
+                  "from": 1,
+                  "max": 64
+                },
+                "key": "trimDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24,
+                "min": -24,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": false,
+                "indexed": {
+                  "by": "channels",
+                  "from": 1,
+                  "max": 64
+                },
+                "key": "invert",
+                "kind": "flag",
+                "live": {
+                  "ms": 10,
+                  "transition": "ramp"
+                },
+                "required": false
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "an output went above full scale",
+                "initial": false,
+                "kind": "flag",
+                "name": "clipping"
+              }
+            ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in",
+              "key"
+            ],
+            "meters": [
+              {
+                "help": "the most the gain was below 0 dB in the window, in dB",
+                "kind": "reduction",
+                "max": 90,
+                "name": "reduction"
+              },
+              {
+                "help": "whether the gate was open in the window, its hold counted",
+                "kind": "light",
+                "name": "open"
+              }
+            ],
+            "name": "gate",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -60,
+                "help": "the level in dBFS above which it opens",
+                "key": "thresholdDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 3,
+                "help": "how far below the threshold the level must fall before it closes",
+                "key": "hysteresisDb",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 20,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -90,
+                "help": "the gain while closed in dB; -90 is silence",
+                "key": "rangeDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 1,
+                "help": "how fast it opens: 1 - 1/e of the way in this time",
+                "key": "attackMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 50,
+                "min": 0.1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 50,
+                "help": "how long it stays open once the level has fallen below the close level",
+                "key": "holdMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 200,
+                "help": "how fast it closes: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 5000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one gate for every channel, from the loudest, so the image never shifts",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              },
+              {
+                "change": "inPlace",
+                "default": false,
+                "help": "read the level from the key inputs instead of in, so another signal opens it",
+                "key": "key",
+                "kind": "flag",
+                "required": false,
+                "shapes": true
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [
+              {
+                "help": "the most gain reduction applied in the window, in dB",
+                "kind": "reduction",
+                "max": 40,
+                "name": "reduction"
+              }
+            ],
+            "name": "limiter",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -1,
+                "help": "no output sample goes above this level in dBFS",
+                "key": "ceilingDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -30,
+                "required": false,
+                "taper": "linear",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 100,
+                "help": "how fast the gain recovers once a peak has played: 1 - 1/e of the way in this time",
+                "key": "releaseMs",
+                "kind": "decimal",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 1,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "inPlace",
+                "decimals": 2,
+                "default": 5,
+                "help": "how long the audio is held so the gain falls before a peak plays: the node's latency; a change crossfades over 20 ms",
+                "key": "lookaheadMs",
+                "kind": "decimal",
+                "max": 20,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              },
+              {
+                "change": "live",
+                "default": true,
+                "help": "one gain for every channel, from the loudest, so the image never shifts; a change crossfades over 20 ms",
+                "key": "link",
+                "kind": "flag",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in1",
+              "in2",
+              "in3",
+              "in4",
+              "in5",
+              "in6",
+              "in7",
+              "in8"
+            ],
+            "meters": [],
+            "name": "mix",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "inputs",
+                "kind": "wholeNumber",
+                "max": 8,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "inputs"
+              },
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "indexed": {
+                  "by": "inputs",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "levelDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 12,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "live",
+                "default": false,
+                "indexed": {
+                  "by": "inputs",
+                  "from": 1,
+                  "max": 8
+                },
+                "key": "mute",
+                "kind": "flag",
+                "live": {
+                  "ms": 10,
+                  "transition": "ramp"
+                },
+                "required": false
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": 0,
+                "key": "masterDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 12,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              }
+            ],
+            "status": []
+          },
+          {
+            "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "rtp",
             "outputs": [
               "stream"
@@ -689,6 +2692,7 @@
                 "max": 64,
                 "min": 1,
                 "required": true,
+                "restartReason": "a companion on a resized bank cannot be replaced in place yet",
                 "shapes": true
               },
               {
@@ -712,10 +2716,114 @@
                 "unit": "milliseconds"
               }
             ],
-            "status": [],
-            "actions": []
+            "status": []
           },
           {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in1",
+              "in2",
+              "in3",
+              "in4",
+              "in5",
+              "in6",
+              "in7",
+              "in8"
+            ],
+            "meters": [],
+            "name": "select",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "inputs",
+                "kind": "wholeNumber",
+                "max": 8,
+                "min": 2,
+                "required": false,
+                "shapes": true,
+                "unit": "inputs"
+              },
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "default": "in1",
+                "help": "the input to play; one above inputs plays as none",
+                "key": "input",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "none",
+                  "in1",
+                  "in2",
+                  "in3",
+                  "in4",
+                  "in5",
+                  "in6",
+                  "in7",
+                  "in8"
+                ]
+              },
+              {
+                "change": "live",
+                "default": 50,
+                "help": "the next crossfade's length; 0 cuts",
+                "key": "fadeMs",
+                "kind": "wholeNumber",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 0,
+                "required": false,
+                "unit": "ms"
+              }
+            ],
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the input the latest step fades to",
+                "initial": null,
+                "kind": "choice",
+                "name": "playing",
+                "values": [
+                  "none",
+                  "in1",
+                  "in2",
+                  "in3",
+                  "in4",
+                  "in5",
+                  "in6",
+                  "in7",
+                  "in8"
+                ]
+              }
+            ]
+          },
+          {
+            "actions": [],
             "events": [
               {
                 "args": [
@@ -793,6 +2901,7 @@
             "inputs": [
               "to"
             ],
+            "meters": [],
             "name": "sendspin",
             "outputs": [
               "from"
@@ -1020,20 +3129,92 @@
                 "name": "sendingRate",
                 "unit": "Hz"
               }
-            ],
-            "actions": []
+            ]
           },
           {
+            "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
+            "name": "tone",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "live",
+                "decimals": 0,
+                "default": 1000,
+                "help": "the sine's frequency, a change gliding over 20 ms; at or above half the graph rate it plays just below it",
+                "key": "freqHz",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 24000,
+                "min": 10,
+                "required": false,
+                "taper": "log",
+                "unit": "Hz"
+              },
+              {
+                "change": "live",
+                "decimals": 1,
+                "default": -20,
+                "help": "the sine's peak in dB of full scale; -90 is silence",
+                "key": "levelDb",
+                "kind": "decimal",
+                "live": {
+                  "ms": 20,
+                  "transition": "ramp"
+                },
+                "max": 0,
+                "min": -90,
+                "minIsSilence": true,
+                "required": false,
+                "taper": "db",
+                "unit": "dB"
+              },
+              {
+                "change": "inPlace",
+                "default": 1,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              }
+            ],
+            "status": [
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the frequency is at or above half the graph rate: it plays below it",
+                "initial": false,
+                "kind": "flag",
+                "name": "clamped"
+              }
+            ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [],
+            "meters": [],
             "name": "white",
             "outputs": [
               "noise"
             ],
             "reconfigureMs": 10000,
             "settings": [],
-            "status": [],
-            "actions": []
+            "status": []
           }
         ]
       }
@@ -1043,7 +3224,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:cad4a00399572da9",
+        "hash": "fnv1a64:b439737a1dff1a53",
         "notModified": true
       }
     },
@@ -1077,7 +3258,10 @@
       "dryRun",
       "types",
       "status",
-      "actions"
+      "actions",
+      "live",
+      "gestures",
+      "meters"
     ],
     "graphFrequency": 48000,
     "nodes": [],
@@ -1085,13 +3269,23 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:cad4a00399572da9",
+    "typeSchemaHash": "fnv1a64:b439737a1dff1a53",
     "types": [
       "airplay",
       "card",
+      "compressor",
+      "crossover",
+      "delay",
+      "eq",
       "file",
+      "gain",
+      "gate",
+      "limiter",
+      "mix",
       "rtp",
+      "select",
       "sendspin",
+      "tone",
       "white"
     ]
   }
