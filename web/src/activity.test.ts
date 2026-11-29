@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   Activity,
   activityCap,
+  boxLine,
   boxStatus,
   diagnosticBadges,
   noticePerNodeMs,
@@ -59,6 +60,13 @@ describe("a node's status in the editor", () => {
     });
     expect(boxStatus({ ...pairing, state: "failed" }, schema)).toStrictEqual({ line: "", callouts: [] });
     expect(boxStatus(pairing)).toStrictEqual({ line: "", callouts: [] }); // no schema held: none
+  });
+
+  it("puts the box fields after the health line on NodeBox's one line", () => {
+    expect(boxLine("", "")).toBe("");
+    expect(boxLine("", "connected · 0")).toBe("connected · 0");
+    expect(boxLine("no input routed", "")).toBe("no input routed");
+    expect(boxLine("no input routed", "connected · 0")).toBe("no input routed · connected · 0");
   });
 });
 
