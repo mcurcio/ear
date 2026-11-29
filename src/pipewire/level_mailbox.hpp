@@ -9,7 +9,9 @@
 //
 // Each publish carries the block's window before it as well, so a reader that meets the
 // realtime thread half way through one cycle's blocks (some have published window N, some not
-// yet) can still take window N - 1 from every block: one snapshot is one window.
+// yet) can still take window N - 1 from every block: one snapshot is one window. A window's meter readings
+// (docs/engine.md#levels) ride beside its levels in every slot and in the previous window, so a snapshot that takes a
+// block's previous window takes that window's meters too.
 #pragma once
 
 #include <algorithm>
@@ -23,10 +25,11 @@
 
 namespace ear::pipewire {
 
-/// One finished window of one block: a level per metered port.
+/// One finished window of one block: a level per metered port, and a reading per meter of its type.
 struct LevelWindow {
 	std::uint64_t windowEnd = 0;
 	std::vector<Level> levels;
+	std::vector<MeterReading> meters;
 };
 
 /// What the reader sees: the block's latest window and, when it has one, the window before.
@@ -38,11 +41,14 @@ struct PublishedLevels {
 
 class LevelMailbox {
 public:
-	/// Main thread: sizes every slot for `ports` levels.
-	explicit LevelMailbox(std::size_t ports) : last_{0, std::vector<Level>(ports)} {
+	/// Main thread: sizes every slot for `ports` levels and `meters` readings.
+	explicit LevelMailbox(std::size_t ports, std::size_t meters = 0)
+		: last_{0, std::vector<Level>(ports), std::vector<MeterReading>(meters)} {
 		for (Slot& slot : slots_) {
 			slot.levels.latest.levels.assign(ports, Level{0.0F, 0.0F});
 			slot.levels.previous.levels.assign(ports, Level{0.0F, 0.0F});
+			slot.levels.latest.meters.assign(meters, MeterReading{});
+			slot.levels.previous.meters.assign(meters, MeterReading{});
 		}
 	}
 
@@ -51,6 +57,8 @@ public:
 
 	/// Realtime thread: where the next window's levels go (one per port, before publish()).
 	std::span<Level> next() noexcept { return slots_[back_].levels.latest.levels; }
+	/// Realtime thread: where the next window's meter readings go (one per meter, before publish()).
+	std::span<MeterReading> nextMeters() noexcept { return slots_[back_].levels.latest.meters; }
 
 	/// Realtime thread: the window filled through next() ended at `windowEnd`.
 	void publish(std::uint64_t windowEnd) noexcept {
@@ -59,9 +67,11 @@ public:
 		slot.levels.hasPrevious = hasLast_;
 		slot.levels.previous.windowEnd = last_.windowEnd;
 		std::ranges::copy(last_.levels, slot.levels.previous.levels.begin());
+		std::ranges::copy(last_.meters, slot.levels.previous.meters.begin());
 		slot.valid = true;
 		last_.windowEnd = windowEnd;
 		std::ranges::copy(slot.levels.latest.levels, last_.levels.begin());
+		std::ranges::copy(slot.levels.latest.meters, last_.meters.begin());
 		hasLast_ = true;
 		back_ = middle_.exchange(back_ | kFresh, std::memory_order_acq_rel) & kIndex;
 	}

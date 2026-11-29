@@ -1,13 +1,17 @@
 // dBFS conversion and clamp; a wire's level is its from port's; a port update
-// notifies only that port's listeners; a node missing from the next message reads silent.
+// notifies only that port's listeners; a node missing from the next message reads silent. The type meters' readings
+// (feature meters) from levels.json and unknown-values.json: a reading per node and meter, "no reading" when a snapshot
+// lacks it, and a listener told only when its meter changed.
 import { describe, expect, it } from "vitest";
 import { LevelStore, floorDb, fractionOfDb, meterFraction, toDbfs, wireLevel } from "./levels";
 import type { Notifications } from "./protocol";
+import rowsFixture from "../../test/protocol/rows.json";
 import { fixtures } from "./testFixtures";
 
-const levelMessages = fixtures.levels.messages
+const levelParams = fixtures.levels.messages
   .filter((message) => "method" in message && message.method === "levels")
-  .map((message) => (message as { params: Notifications["levels"] }).params.nodes);
+  .map((message) => (message as { params: Notifications["levels"] }).params);
+const levelMessages = levelParams.map((params) => params.nodes);
 
 describe("dBFS", () => {
   it("converts linear levels and clamps at -60", () => {
@@ -75,5 +79,65 @@ describe("the level store", () => {
     unsubscribe();
     store.replace({ noise: { "noise.mono": [0.5, 0.25] } });
     expect(told).toBe(0);
+  });
+});
+
+describe("the level store's meters", () => {
+  const rows = rowsFixture.typeSchemas[0]!;
+
+  it("keeps each declared meter's reading of the window and reads no reading once a snapshot lacks it", () => {
+    const store = new LevelStore();
+    const names = rows.meters.map((meter) => meter.name);
+    expect(names).toEqual(["reduction", "open"]);
+    store.replace(levelParams[0]!.nodes, levelParams[0]!.meters);
+    for (const name of names) expect(store.meter("probe", name)).toBeNull();
+    store.replace(levelParams[2]!.nodes, levelParams[2]!.meters);
+    expect(store.meter("probe", "reduction")).toBe(4.2);
+    expect(store.meter("probe", "open")).toBe(true);
+    // probe stopped: its ports still have levels, its meters no reading, never their last value.
+    store.replace(levelParams[3]!.nodes, levelParams[3]!.meters);
+    expect(store.get("probe", "out.mono")).toEqual([0, 0]);
+    expect(store.meter("probe", "reduction")).toBeNull();
+    expect(store.meter("probe", "open")).toBeNull();
+  });
+
+  it("reads no meter from an ear without the feature, and none after the connection closed", () => {
+    const store = new LevelStore();
+    store.replace(levelParams[2]!.nodes);
+    expect(store.meter("probe", "reduction")).toBeNull();
+    store.replace(levelParams[2]!.nodes, levelParams[2]!.meters);
+    store.clear();
+    expect(store.meter("probe", "open")).toBeNull();
+    expect(store.get("probe", "out.mono")).toEqual([0, 0]);
+  });
+
+  it("tells a meter's listener only when its reading changed, no reading included", () => {
+    const store = new LevelStore();
+    const told: string[] = [];
+    store.subscribeMeter("probe", "reduction", () => told.push("reduction"));
+    const unsubscribe = store.subscribeMeter("probe", "open", () => told.push("open"));
+    store.replace({}, { probe: { reduction: 3, open: true } });
+    expect(told.sort()).toEqual(["open", "reduction"]);
+    told.length = 0;
+    store.replace({}, { probe: { reduction: 4.2, open: true } });
+    expect(told).toEqual(["reduction"]);
+    told.length = 0;
+    store.replace({}, { probe: { reduction: 4.2 } });
+    expect(told).toEqual(["open"]);
+    told.length = 0;
+    unsubscribe();
+    store.replace({}, {});
+    expect(told).toEqual(["reduction"]);
+  });
+
+  it("keeps a reading no schema declares as sent, which nothing asks for", () => {
+    const message = fixtures.unknownValues.messages.find(
+      (one) => "method" in one && (one as { method: string }).method === "levels",
+    ) as { params: Notifications["levels"] } | undefined;
+    expect(message).toBeDefined();
+    const store = new LevelStore();
+    expect(() => store.replace(message!.params.nodes, message!.params.meters)).not.toThrow();
+    expect(store.meter("noise", "tilt")).toBe(3.5);
+    expect(store.meter("noise", "reduction")).toBeNull();
   });
 });

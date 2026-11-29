@@ -51,13 +51,14 @@
 namespace ear::pipewire {
 namespace {
 
-/// One block as latestLevels sees it: its name, its public ports (inputs then outputs) and the
-/// mailbox its realtime side publishes into.
+/// One block as latestLevels sees it: its name, its public ports (inputs then outputs), its type's meters
+/// (docs/writing-a-node-type.md#meters) and the mailbox its realtime side publishes into.
 struct RegisteredBlock {
-	RegisteredBlock(NodeName name, std::vector<PortName> metered)
-		: node(std::move(name)), ports(std::move(metered)), mailbox(ports.size()) {}
+	RegisteredBlock(NodeName name, std::vector<PortName> metered, std::span<const MeterDeclaration> declared)
+		: node(std::move(name)), ports(std::move(metered)), meters(declared), mailbox(ports.size(), meters.size()) {}
 	NodeName node;
 	std::vector<PortName> ports;
+	std::span<const MeterDeclaration> meters; // static storage: the type's spec
 	LevelMailbox mailbox;
 };
 
@@ -182,13 +183,15 @@ std::vector<std::int32_t> indexMap(const std::vector<PortKey>& now, const std::v
 /// in the layout installed before it, so the meters, the holds and the fade mask carry on across the install.
 struct Layout {
 	Layout(const Ports& ports, std::vector<void*> inputHandles, std::vector<void*> outputHandles,
-	       std::vector<void*> zeros, const NodeName& node, const AudioFormat& format)
+	       std::vector<void*> zeros, const NodeName& node, const AudioFormat& format,
+	       std::span<const MeterDeclaration> typeMeters)
 		: view(ports), inputPorts(std::move(inputHandles)), outputPorts(std::move(outputHandles)),
 		  zeroFill(std::move(zeros)), publicInputs(ports.inputs().size()), publicOutputs(ports.outputs().size()),
 		  inputs(inputPorts.size()), outputs(outputPorts.size()), meters(publicInputs + publicOutputs),
-		  registered(node, publicPorts(ports)), downstream(outputPorts.size()), downstreamNow(outputPorts.size()),
-		  inputToldNow(inputPorts.size()), outputToldNow(outputPorts.size()), hold(format.rate, outputPorts.size()),
-		  fadeMask(outputPorts.size(), 0), sinks(insideBanks(ports, Direction::output)), tapSpans(outputPorts.size()),
+		  registered(node, publicPorts(ports), typeMeters), downstream(outputPorts.size()),
+		  downstreamNow(outputPorts.size()), inputToldNow(inputPorts.size()), outputToldNow(outputPorts.size()),
+		  hold(format.rate, outputPorts.size()), fadeMask(outputPorts.size(), 0),
+		  sinks(insideBanks(ports, Direction::output)), tapSpans(outputPorts.size()),
 		  sources(insideBanks(ports, Direction::input)), sourceSpans(inputPorts.size()) {
 		for (std::size_t i = 0; i < outputPorts.size(); ++i) scratch.emplace_back(format.maxBlock, 0.0f);
 		// A source plays into scratch of the block's own, never into PipeWire's buffer of its (unlinked) port: one
@@ -236,11 +239,11 @@ struct Layout {
 class FilterPortBlock final : public PortBlock, public FaultOwner {
 public:
 	FilterPortBlock(Engine& engine, std::shared_ptr<Levels> levels, const NodeName& node, const Ports& ports,
-	                const AudioFormat& format, PortBlockEvents& events)
+	                const AudioFormat& format, PortBlockEvents& events, std::span<const MeterDeclaration> meters)
 		: engine_(engine), events_(events), loop_(engine.mainLoop()), node_(node), format_(format),
 		  maxBlock_(format.maxBlock), windowFrames_(std::max(levelWindowFrames(format.rate), 1U)),
-		  zeros_(format.maxBlock, 0.0f), levels_(std::move(levels)), target_(ports), latencyPorts_(ports),
-		  rate_(format.rate), cuts_(engine.cuts()), internalClock_(engine.internalClockId()),
+		  zeros_(format.maxBlock, 0.0f), levels_(std::move(levels)), typeMeters_(meters), target_(ports),
+		  latencyPorts_(ports), rate_(format.rate), cuts_(engine.cuts()), internalClock_(engine.internalClockId()),
 		  account_(FrameClock(format.rate), &cuts_), cycleClock_(format.rate), fade_(format.rate) {
 		// Each registration is held by a member declared, like it, in this order, so a throw anywhere below unwinds
 		// every one made so far before anything it calls into goes (docs/architecture.md#faults-by-owner).
@@ -441,7 +444,7 @@ private:
 			if (std::ranges::find(outputs, key) == outputs.end())
 				if (void* port = handle(key)) zeroFill.push_back(port);
 		auto& layout = *layouts_.emplace_back(std::make_unique<Layout>(
-			view, std::move(inputHandles), std::move(outputHandles), std::move(zeroFill), node_, format_));
+			view, std::move(inputHandles), std::move(outputHandles), std::move(zeroFill), node_, format_, typeMeters_));
 		if (lastAsked_ != nullptr) {
 			layout.outputFrom = indexMap(outputs, processOrder(lastAsked_->view, Direction::output));
 			const auto metered = [](const Ports& ports) {
@@ -950,9 +953,16 @@ private:
 			layout.meters[layout.publicInputs + i].add(layout.outputs[i]);
 	}
 
+	/// The window's levels, and its meters' readings through the code in the block at its end: a window that ends with
+	/// no code in it has none, and the fold a code a stop released collected is cleared by the next drive's snap
+	/// (docs/engine.md#levels).
 	void publish(Layout& layout, std::uint64_t windowEnd) noexcept {
 		const std::span<Level> next = layout.registered.mailbox.next();
 		for (std::size_t i = 0; i < layout.meters.size(); ++i) next[i] = layout.meters[i].take();
+		const std::span<MeterReading> readings = layout.registered.mailbox.nextMeters();
+		std::ranges::fill(readings, MeterReading{});
+		if (AudioCode* code = code_.load(std::memory_order_acquire); code != nullptr && !readings.empty())
+			code->takeMeters(readings);
 		layout.registered.mailbox.publish(windowEnd);
 		if (levels_->rungFor.exchange(windowEnd, std::memory_order_acq_rel) != windowEnd) {
 			levels_->wake.levelsPublished();
@@ -969,6 +979,7 @@ private:
 	std::uint32_t windowFrames_;
 	std::vector<float> zeros_; // an unlinked input reads these
 	std::shared_ptr<Levels> levels_;
+	std::span<const MeterDeclaration> typeMeters_; // static storage: the type's meters, every layout's
 	// Main thread only: the block's ports (its last reshape's, else its making's), its ports in the engine by key, the
 	// ports the latency plan was worked out for, what each port's peers report and what each port told them last (by
 	// handle), the plan, and the facts it last worked out.
@@ -1073,8 +1084,8 @@ FilterPortBlocks::FilterPortBlocks(Engine& engine, LevelWake& wake)
 FilterPortBlocks::~FilterPortBlocks() = default;
 
 std::unique_ptr<PortBlock> FilterPortBlocks::make(const NodeName& node, const Ports& ports, const AudioFormat& format,
-                                                  PortBlockEvents& events) {
-	return std::make_unique<FilterPortBlock>(impl_->engine, impl_->levels, node, ports, format, events);
+                                                  PortBlockEvents& events, std::span<const MeterDeclaration> meters) {
+	return std::make_unique<FilterPortBlock>(impl_->engine, impl_->levels, node, ports, format, events, meters);
 }
 
 /// One snapshot is one window. Blocks publish one after another within a cycle, so a read can
@@ -1107,6 +1118,11 @@ std::vector<NodeLevels> FilterPortBlocks::latestLevels() {
 		node.ports.reserve(block->ports.size());
 		for (std::size_t i = 0; i < block->ports.size(); ++i) {
 			node.ports.push_back(PortLevel{block->ports[i], window->levels[i]});
+		}
+		for (std::size_t m = 0; m < block->meters.size() && m < window->meters.size(); ++m) {
+			if (!window->meters[m].reading) continue;
+			const MeterDeclaration& declared = block->meters[m];
+			node.meters.push_back(MeterLevel{declared.name, declared.kind, window->meters[m].value});
 		}
 		snapshot.push_back(std::move(node));
 	}

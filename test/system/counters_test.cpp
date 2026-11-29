@@ -138,7 +138,7 @@ TEST_CASE("A stall ear took reaches a graph record, the control port agrees with
 	INFO("the snapshot: " << snapshot.dump());
 	CHECK(snapshot["features"] ==
 	      json::array({"lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types",
-	                   "status", "actions", "live", "gestures"}));
+	                   "status", "actions", "live", "gestures", "meters"}));
 	REQUIRE(snapshot.contains("counters"));
 	CHECK(number(snapshot["counters"], "cycles") > 0);
 	REQUIRE(snapshot["nodes"].size() == 2);

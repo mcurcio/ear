@@ -467,8 +467,8 @@ private:
 
 struct TellingBlocks final : PortBlockFactory {
 	TellingBlock* made = nullptr;
-	std::unique_ptr<PortBlock> make(const NodeName&, const Ports&, const AudioFormat&,
-	                                PortBlockEvents& events) override {
+	std::unique_ptr<PortBlock> make(const NodeName&, const Ports&, const AudioFormat&, PortBlockEvents& events,
+	                                std::span<const MeterDeclaration>) override {
 		auto block = std::make_unique<TellingBlock>(events);
 		made = block.get();
 		return block;

@@ -34,6 +34,7 @@
 #endif
 
 #include "../callback_boundary.hpp"
+#include "../level_mailbox.hpp"
 #include "catch2/catch.hpp"
 #include "cycle_judge.hpp"
 #include "cycle_table.hpp"
@@ -3480,5 +3481,250 @@ TEST_CASE("A reshape grows a block past 32 inputs beside a ramp that never break
 	const std::size_t grown = listener.count();
 	REQUIRE(waiter.until([&] { return next.calls() > 4 && listener.count() >= grown + 8 * kBlock; }));
 	CHECK(rampBreaks(listener, 0, settled) == 0);
+	CHECK(events.lostDetail == std::nullopt);
+}
+
+// A type's meters on the real data loop (docs/engine.md#levels): a code written against a spec with a reduction and a
+// light, bound to its configuration's channels as NodeHost binds it, each meter written from the test's knobs.
+namespace port_block_meters {
+using namespace ear;
+inline constexpr auto out = bank::output<"out">;
+inline constexpr auto reduction = meter::reduction<"reduction">(40.0).help("the most gain reduction of the window");
+inline constexpr auto open = meter::light<"open">().help("whether it opened in the window");
+inline constexpr TypeSpec spec{
+	.settings = SettingsTable<>{"meterer"}, .banks = Banks<out>{}, .meters = MeterTable<reduction, open>{}};
+/// What the code writes in each block.
+struct Knobs {
+	std::atomic<float> reductionDb{0.0F};
+	std::atomic<bool> on{false};
+	std::atomic<std::uint64_t> calls{0}; // blocks run
+	LevelWake* wake = nullptr;           // told after each block, when given
+};
+struct Code {
+	Knobs* knobs;
+	void process(Io<spec> io, const GraphCycle&) noexcept {
+		for (const auto member : io[out]) std::ranges::fill(member, 0.25F);
+		io.meter<reduction>(knobs->reductionDb.load(std::memory_order_relaxed));
+		io.meter<open>(knobs->on.load(std::memory_order_relaxed));
+		knobs->calls.fetch_add(1, std::memory_order_release);
+		if (knobs->wake != nullptr) knobs->wake->levelsPublished();
+	}
+};
+const Ports ports{{{Direction::output, "out", {"a"}}}};
+/// The erased code writing `knobs`, bound to `channels` (a configuration's: a code swapped in shares them).
+std::unique_ptr<AudioCode> bound(RealtimeChannels& channels, Knobs& knobs) {
+	std::unique_ptr<AudioCode> code = eraseSpecCode(Code{&knobs});
+	static_cast<spec_detail::BankBoundCode&>(*code).bind(ports, &channels, {});
+	code->prepare(AudioFormat{SampleRate::fixed<48000>(), 256});
+	return code;
+}
+/// The window whose publish takes the cycle that starts at `position`: the first window end after it.
+std::uint64_t windowOf(std::uint64_t position, std::uint64_t window) { return (position / window + 1) * window; }
+const MeterLevel* meterOf(const NodeLevels& node, std::string_view name) {
+	const auto it = std::ranges::find(node.meters, name, &MeterLevel::name);
+	return it == node.meters.end() ? nullptr : &*it;
+}
+} // namespace port_block_meters
+
+TEST_CASE("The level mailbox carries a window's meter readings beside its levels, in the previous window too",
+          "[blocks][levels][meters]") {
+	ear::pipewire::LevelMailbox mailbox(1, 2);
+	const auto publish = [&](std::uint64_t end, float peak, ear::MeterReading first, ear::MeterReading second) {
+		mailbox.next()[0] = ear::Level{peak, peak};
+		mailbox.nextMeters()[0] = first;
+		mailbox.nextMeters()[1] = second;
+		mailbox.publish(end);
+	};
+	publish(1600, 0.5F, {4.0F, true}, {1.0F, true});
+	const ear::pipewire::PublishedLevels* one = mailbox.read();
+	REQUIRE(one != nullptr);
+	CHECK_FALSE(one->hasPrevious);
+	CHECK(one->latest.meters[0].value == 4.0F);
+	publish(3200, 0.25F, {2.0F, true}, {});
+	// A reader that meets this block at window 3200 and another still at 1600 takes 1600 from both: its levels and
+	// its meters, never 3200's meters or none.
+	const ear::pipewire::PublishedLevels* two = mailbox.read();
+	REQUIRE(two != nullptr);
+	REQUIRE(two->hasPrevious);
+	CHECK(two->previous.windowEnd == 1600);
+	CHECK(two->previous.levels[0].peak == 0.5F);
+	CHECK(two->previous.meters[0].value == 4.0F);
+	CHECK(two->previous.meters[0].reading);
+	CHECK(two->previous.meters[1].reading);
+	CHECK(two->latest.meters[0].value == 2.0F);
+	CHECK_FALSE(two->latest.meters[1].reading);
+}
+
+TEST_CASE("A type's meters reach latestLevels in its ports' window, a window that ends silent has none, and a light "
+          "on at a stop reads off in the first window after the start",
+          "[blocks][levels][meters]") {
+	using namespace port_block_meters;
+	auto engine = makeEngine();
+	Waiter waiter(*engine);
+	Bell bell(waiter);
+	FilterPortBlocks blocks(*engine, bell);
+	BlockEvents events(waiter);
+	Done done(waiter);
+	Knobs knobs;
+	knobs.reductionDb = 6.5F;
+	knobs.on = true;
+	RealtimeChannels channels({}, nullptr, 0, {}, 2);
+	const auto code = bound(channels, knobs);
+	auto block = blocks.make("gate", ports, kFormat, events, MetersOf<spec>::declared);
+	channels.snapLive(); // as NodeHost before each drive
+	block->drive(DriveRequest{code.get(), {}}, done.drive(1));
+	REQUIRE(waiter.until([&] { return done.has(1); }));
+	const std::uint64_t started = done.takens.back();
+	NodeLevels reading;
+	REQUIRE(waiter.until([&] {
+		const auto snapshot = blocks.latestLevels();
+		const NodeLevels* gate = find(snapshot, "gate");
+		if (gate == nullptr || gate->windowEnd <= windowOf(started, kWindow)) return false;
+		reading = *gate;
+		return true;
+	}));
+	// One NodeLevels: the ports' levels and the meters of one window, in declaration order.
+	REQUIRE(reading.ports.size() == 1);
+	CHECK(reading.ports[0].level.peak == 0.25F);
+	REQUIRE(reading.meters.size() == 2);
+	CHECK(reading.meters[0].name == "reduction");
+	CHECK(reading.meters[0].kind == MeterKind::reduction);
+	CHECK(reading.meters[0].value == 6.5F);
+	CHECK(reading.meters[1].name == "open");
+	CHECK(reading.meters[1].kind == MeterKind::light);
+	CHECK(reading.meters[1].value == 1.0F);
+
+	// A stop: from the window the silence's first cycle falls in, no window has a reading, the one the code ran part
+	// of included; the block still publishes its ports' levels.
+	block->drive(DriveRequest{nullptr, {}}, done.drive(2));
+	REQUIRE(waiter.until([&] { return done.has(2); }));
+	const std::uint64_t stopped = done.takens.back();
+	std::size_t silentWindows = 0;
+	std::size_t silentRead = 0;
+	std::uint64_t seen = 0;
+	// Waiter::until asks once more after the loop quits, so each wait that counts windows answers its last verdict
+	// again rather than count a window twice.
+	bool over = false;
+	REQUIRE(waiter.until([&] {
+		if (over) return true;
+		const auto snapshot = blocks.latestLevels();
+		const NodeLevels* gate = find(snapshot, "gate");
+		if (gate == nullptr || gate->windowEnd == seen) return false;
+		seen = gate->windowEnd;
+		if (gate->windowEnd >= windowOf(stopped, kWindow)) {
+			++silentWindows;
+			if (!gate->meters.empty() || gate->ports.size() != 1) ++silentRead;
+		}
+		return over = gate->windowEnd >= windowOf(stopped, kWindow) + 2 * kWindow;
+	}));
+	CHECK(silentWindows > 0);
+	CHECK(silentRead == 0);
+
+	// The start: the light is off and the reduction 1 dB, and what the code folded before the stop is gone.
+	knobs.reductionDb = 1.0F;
+	knobs.on = false;
+	channels.snapLive();
+	block->drive(DriveRequest{code.get(), {}}, done.drive(3));
+	REQUIRE(waiter.until([&] { return done.has(3); }));
+	const std::uint64_t restarted = done.takens.back();
+	std::size_t read = 0;
+	std::size_t stale = 0;
+	seen = 0;
+	over = false;
+	REQUIRE(waiter.until([&] {
+		if (over) return true;
+		const auto snapshot = blocks.latestLevels();
+		const NodeLevels* gate = find(snapshot, "gate");
+		if (gate == nullptr || gate->windowEnd == seen || gate->windowEnd < windowOf(restarted, kWindow)) return false;
+		seen = gate->windowEnd;
+		const MeterLevel* on = meterOf(*gate, "open");
+		const MeterLevel* db = meterOf(*gate, "reduction");
+		if (on == nullptr || db == nullptr) return false;
+		++read;
+		if (on->value != 0.0F || db->value != 1.0F) ++stale;
+		return over = read >= 3;
+	}));
+	CHECK(stale == 0);
+	REQUIRE(ear::testing::driveNow(*block, nullptr));
+	CHECK(events.lostDetail == std::nullopt);
+}
+
+TEST_CASE("A code swapped in during a window carries its meters' fold on to the window's end",
+          "[blocks][levels][meters]") {
+	using namespace port_block_meters;
+	auto engine = makeEngine();
+	Waiter waiter(*engine);
+	Bell bell(waiter);
+	FilterPortBlocks blocks(*engine, bell);
+	BlockEvents events(waiter);
+	Done done(waiter);
+	Knobs high;
+	high.reductionDb = 9.0F;
+	high.wake = &bell;
+	Knobs low;
+	low.reductionDb = 1.0F;
+	RealtimeChannels channels({}, nullptr, 0, {}, 2);
+	const auto first = bound(channels, high);
+	const auto second = bound(channels, low);
+	auto block = blocks.make("comp", ports, kFormat, events, MetersOf<spec>::declared);
+	channels.snapLive();
+	block->drive(DriveRequest{first.get(), {}}, done.drive(0));
+	REQUIRE(waiter.until([&] { return done.has(0); }));
+	// Swapped from the 9 dB code to the 1 dB one until a window that spans the swap is seen: it reads 9, the fold of
+	// both codes' blocks, and the windows after it 1. A swap asked as a window is read lands just after that window's
+	// end, so each attempt waits a different number of the old code's blocks first; a swap on a window's edge, or a
+	// window the reader missed, is swapped back and tried again.
+	bool spanned = false;
+	for (int attempt = 0; attempt < 20 && !spanned; ++attempt) {
+		CAPTURE(attempt);
+		std::uint64_t seen = 0;
+		REQUIRE(waiter.until([&] {
+			const auto snapshot = blocks.latestLevels();
+			const NodeLevels* comp = find(snapshot, "comp");
+			return comp != nullptr && meterOf(*comp, "reduction") != nullptr &&
+			       meterOf(*comp, "reduction")->value == 9.0F;
+		}));
+		const std::uint64_t ran = high.calls.load(std::memory_order_acquire);
+		const auto later = static_cast<std::uint64_t>(1 + attempt % 6);
+		REQUIRE(waiter.until([&] { return high.calls.load(std::memory_order_acquire) >= ran + later; }));
+		const int tag = 2 * attempt + 1;
+		block->swap(DriveRequest{second.get(), {}}, done.drive(tag));
+		REQUIRE(waiter.until([&] { return done.has(tag); }));
+		const std::uint64_t at = done.takens.back();
+		const std::uint64_t lastOld = windowOf(at - kBlock, kWindow);
+		const std::uint64_t firstNew = windowOf(at, kWindow);
+		std::optional<float> across;
+		std::size_t after = 0;
+		std::size_t wrongAfter = 0;
+		seen = 0;
+		bool over = false; // Waiter::until asks once more after the loop quits: its last verdict, again
+		REQUIRE(waiter.until([&] {
+			if (over) return true;
+			const auto snapshot = blocks.latestLevels();
+			const NodeLevels* comp = find(snapshot, "comp");
+			if (comp == nullptr || comp->windowEnd == seen) return false;
+			seen = comp->windowEnd;
+			const MeterLevel* db = meterOf(*comp, "reduction");
+			if (db == nullptr) { // a code is in the block at every window's end: each has a reading
+				++wrongAfter;
+				return false;
+			}
+			if (comp->windowEnd == lastOld && lastOld == firstNew) across = db->value;
+			if (comp->windowEnd > firstNew) {
+				++after;
+				if (db->value != 1.0F) ++wrongAfter;
+			}
+			return over = after >= 2;
+		}));
+		CHECK(wrongAfter == 0);
+		if (across) {
+			CHECK(*across == 9.0F);
+			spanned = true;
+		}
+		block->swap(DriveRequest{first.get(), {}}, done.drive(tag + 1));
+		REQUIRE(waiter.until([&] { return done.has(tag + 1); }));
+	}
+	CHECK(spanned);
+	REQUIRE(ear::testing::driveNow(*block, nullptr));
 	CHECK(events.lostDetail == std::nullopt);
 }

@@ -1332,6 +1332,25 @@ most once per window; only the realtime side remembers which window it rang for,
 without reading never silences later windows. `latestLevels()` returns one window for every block
 that has one, the oldest latest window, since blocks publish one after another within a cycle.
 
+Every publish also carries the block's window before it, so a reader that meets the realtime thread half way through
+a cycle's blocks (some have published window N, some not yet) takes window N - 1 from every block: one snapshot is
+one window.
+
+**Type meters.** A type's meters ([writing-a-node-type.md](writing-a-node-type.md#meters)) ride in the same mailbox
+slot as its ports' levels: `PortBlockFactory::make` takes the type's meter declarations, every slot's latest and
+previous window holds a reading per meter, sized when the block is made, and each publish copies the readings into
+the previous window as it does the levels. So a node's meters and its ports' levels are always one window, also when a
+snapshot takes a block's previous window. In the cycle that crosses the window's end, after the code's `process`, the
+block takes each meter's fold through the code in it (`AudioCode::takeMeters`, which clears the fold), on the data
+loop in the same callback as the fold, so nothing waits. A window has a reading of a meter only when, at its end, a
+code is in the block and it wrote that meter: so a window whose end finds the block silent has none, both one in
+which no code ran (a stop's silence) and one in which the code ran for part of the window before a stop. A code a
+stop released is not the block's to call, and what it folded is cleared by the next drive's snap
+([architecture.md](architecture.md#the-realtime-channels)). `NodeLevels` carries the readings (`MeterLevel`: name,
+kind, value) for the meters that have one (`ear_pipewire_tests`: the mailbox's previous window carries them; on the
+real data loop a test type's readings arrive in its ports' window, a stop's windows have none, a light on at the stop
+reads off after the start, and a code swapped in during a window carries the fold on).
+
 ## The realtime bell
 
 A node's code that reports from `process` ([architecture.md](architecture.md#the-realtime-channels))

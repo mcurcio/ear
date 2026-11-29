@@ -65,6 +65,8 @@ target_sources(ear_core PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
 	include/ear/core/log.hpp
 	include/ear/core/loop.hpp
 	include/ear/core/main_loop_activity.hpp
+	include/ear/core/meter_declarations.hpp
+	include/ear/core/meter_spec.hpp
 	include/ear/core/node_catalogue.hpp
 	include/ear/core/node_handle.hpp
 	include/ear/core/node_host.hpp
@@ -133,6 +135,7 @@ if(BUILD_TESTS)
 		tests/live_test.cpp
 		tests/loop_test.cpp
 		tests/main_loop_activity_test.cpp
+		tests/meters_test.cpp
 		tests/module_run_test.cpp
 		tests/node_handle_test.cpp
 		tests/node_host_test.cpp
@@ -319,6 +322,23 @@ if(BUILD_TESTS)
 	ear_realtime_compile_fail(report-of-other-spec "set takes only its spec's status fields")
 	ear_realtime_compile_fail(report-constructed "Report<.*>::Report\\(.*is private within this context")
 	ear_realtime_compile_fail(pass-through-with-rt "answers with a code of its own, never a pass-through")
+
+	# A type's meters (docs/writing-a-node-type.md#meters): their table, io.meter and no pass-through;
+	# tests/compile_fail/meter_bad.cpp says what each case is.
+	set(bad_meter "${CMAKE_CURRENT_SOURCE_DIR}/tests/compile_fail/meter_bad.cpp")
+	ear_compile_check(ear_meter_compile_fail_control "${bad_meter}")
+	function(ear_meter_compile_fail case regex)
+		ear_compile_fail(ear_meter_compile_fail_${case} "${bad_meter}" ${case} "${regex}")
+	endfunction()
+	ear_meter_compile_fail(meter-max-out-of-range "a reduction meter's max is 1 to 120 dB")
+	ear_meter_compile_fail(meter-name-not-camel "a meter's name is camelCase")
+	ear_meter_compile_fail(meter-without-help "every meter has its help line")
+	ear_meter_compile_fail(meters-one-name "a type's meters have unique names")
+	ear_meter_compile_fail(meters-over-eight "a type has at most 8 meters")
+	ear_meter_compile_fail(meter-not-in-spec "io.meter takes only its spec's meters")
+	ear_meter_compile_fail(light-given-number "a light meter takes a bool")
+	ear_meter_compile_fail(reduction-given-bool "a reduction meter takes its reduction in dB")
+	ear_meter_compile_fail(pass-through-with-meters "a spec with meters answers with a code of its own")
 
 	# Live rows (docs/writing-a-node-type.md#live-rows): their marks, their reads and io.param;
 	# tests/compile_fail/live_bad.cpp says what each case is.

@@ -109,10 +109,15 @@ inline constexpr auto slopeRow =
                        Slope::gentle)
 		.live(setting::step);
 inline constexpr auto out = bank::output<"out">;
+// One meter of each kind, so rows.json's schema carries both (its code is never run here).
+inline constexpr auto reductionMeter =
+	meter::reduction<"reduction">(40.0).help("the most gain reduction of the window");
+inline constexpr auto openMeter = meter::light<"open">().help("whether it opened in the window");
 inline constexpr TypeSpec spec{
 	.settings = SettingsTable<levelRow, cutoffRow, spreadRow, onRow, channelsRow, trimFamily, invertFamily, shapeRow,
                               modeRow, curveFamily, gainRow, muteRow, inputRow, slopeRow>{"rows"},
-	.banks = Banks<out>{}};
+	.banks = Banks<out>{},
+	.meters = MeterTable<reductionMeter, openMeter>{}};
 struct Rows {
 	static Members<spec> ports(const CheckedOf<spec>&) { return {out(members("mono"))}; }
 	Configured configure(CreateOf<spec>&, const CheckedOf<spec>&) {
@@ -185,7 +190,7 @@ TEST_CASE("Each row kind and mark is on the wire as the control port takes the k
 	     "help": "absent: quiet"},
 	    {"key": "port", "kind": "wholeNumber", "required": false, "change": "restart", "restartReason": "the port is bound at start", "min": 1, "max": 9,
 	     "onlyWithout": "shape"}],
-	  "status": [], "events": [], "actions": []})"));
+	  "status": [], "events": [], "actions": [], "meters": []})"));
 }
 
 TEST_CASE("The row vocabulary no built-in type has is on the wire as rows.json says",

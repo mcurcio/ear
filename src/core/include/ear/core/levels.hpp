@@ -2,7 +2,9 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <string_view>
 #include "ear/core/graph_spec.hpp"
+#include "ear/core/meter_declarations.hpp"
 #include "ear/core/sample_rate.hpp"
 namespace ear {
 /// One port over one window, linear (1.0 = full scale): sample peak and RMS.
@@ -14,13 +16,23 @@ struct PortLevel {
 	PortName port;
 	Level level;
 };
-/// One port block's latest window: its public ports, inputs then outputs, declaration order.
+/// One meter of a type over one window (docs/writing-a-node-type.md#meters): its name and kind (the spec's, static
+/// storage) and its reading, a reduction's dB from 0 to its max or a light's 0 or 1.
+struct MeterLevel {
+	std::string_view name;
+	MeterKind kind;
+	float value;
+};
+/// One port block's latest window: its public ports, inputs then outputs, declaration order, and the readings of its
+/// node's meters in that same window, in declaration order: only those with a reading (none while no code is in the
+/// block at the window's end, docs/engine.md#levels).
 /// windowEnd: the graph clock position (frames) where the window ended. Every block's windows
 /// end at the same positions (multiples of levelWindowFrames), so one snapshot is one window.
 struct NodeLevels {
 	NodeName node;
 	std::uint64_t windowEnd;
 	std::vector<PortLevel> ports;
+	std::vector<MeterLevel> meters{};
 };
 /// Windows per second (the one home). A stated display rate: meters are read by eye, browsers
 /// paint at 60 Hz, and 30 is the common meter refresh; at 48 kHz a window is 1600 frames

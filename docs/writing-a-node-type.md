@@ -65,7 +65,7 @@ src/nodes/<type>/
 In the type's private header, inside its own named namespace `ear::nodes::<type>` (never an
 unnamed one), every constant `inline constexpr`. A `TypeSpec`'s members come in this order, and
 designated initialisers follow it: `.settings`, `.banks`, `.stores`, `.loops`, `.lifecycle`,
-`.status`, `.events`, `.actions`, `.logCodes`. Only the first two are required; a spec gives any of the rest it
+`.status`, `.events`, `.actions`, `.logCodes`, `.meters`. Only the first two are required; a spec gives any of the rest it
 uses, in that order, and deduces the others empty. The header includes `ear/core/lifecycle.hpp`,
 which brings in `type_spec.hpp` and `settings_table.hpp`.
 
@@ -363,8 +363,8 @@ twice) and a restart with an empty reason do not compile. A call's arguments
 order (each with its key, rule, required, default of its kind, `onlyWithout`, its [change mark](#change-marks) and its
 reason, a [family](#indexed-families)'s count row and maximum, and the marks above; `settingKinds()` names a family
 by its family's key), its banks in
-declaration order, its in-place deadline (`.lifecycle`), and its status fields and events in
-declaration order ([status and events](#status-and-events)). Everything in it views the spec's static
+declaration order, its in-place deadline (`.lifecycle`), its status fields and events in
+declaration order ([status and events](#status-and-events)), its actions and its [meters](#meters). Everything in it views the spec's static
 storage, so it is the same every call. Nothing but the table and the spec makes it: a type writes no
 schema of its own.
 
@@ -798,6 +798,56 @@ with the rule's text (`status level: 101 is outside 0 to 100`), and nothing is w
 channels belong to the configuration: a code a change swaps in writes the same ones, so a field
 keeps the value the old code last wrote, and a new configuration's fields start at their initial
 values again.
+
+### Meters
+
+A **meter** is a value the code computes every block for a person to watch, such as a dynamics type's gain reduction
+or a gate's open light. It reaches a client with the ports' levels, in the same window, 30 times a second
+([control-port.md](control-port.md#levels)). It is never a status field: a field that moves every block writes a record
+each time it changes, on standard output and to every client, and trips `ear.status-flapping`. A meter writes no
+record, is never on standard output, and nothing latches it. A spec declares at most 8, in `.meters` (after
+`.logCodes`), each a camelCase name unique in the spec with its help line:
+
+```cpp
+inline constexpr auto reduction = meter::reduction<"reduction">(40.0).help("the most gain reduction of the window");
+inline constexpr auto open = meter::light<"open">().help("whether it opened in the window");
+inline constexpr TypeSpec spec{.settings = table, .banks = Banks<in, out>{}, .meters = MeterTable<reduction, open>{}};
+
+void process(Io<spec> io, const GraphCycle&) noexcept {
+	// ... write every output ...
+	io.meter<reduction>(mostDb); // this block's largest gain reduction, in dB
+	io.meter<open>(opened);      // whether it was open in this block
+}
+```
+
+| Kind | Declared | The code writes, per block | A window reads |
+|---|---|---|---|
+| `reduction` | `meter::reduction<"name">(maxDb)`, `maxDb` from 1 to 120 | `io.meter<m>(db)`: the block's largest reduction in dB, 0 or more | The largest written in the window, 0 to `maxDb` |
+| `light` | `meter::light<"name">()` | `io.meter<m>(on)`: a `bool`, whether it was on in the block | On when it was on in any block of the window |
+
+These rules hold:
+
+- **A meter belongs to the node, not to a channel.** An unlinked type writes the most any channel reduced, and a
+  light that is on when any channel's is.
+- **Every block writes every meter.** A code writes each meter in every block it runs, as it writes every output
+  sample. `TypeHarness` fails a block that left one unwritten.
+- **An out-of-range value is clamped, not refused.** A meter is a display, so `io.meter` clamps a value outside its
+  range before it folds, rather than failing the node as a status field's broken value does: a reduction that is not
+  finite (NaN or an infinity) folds as `maxDb`, a negative one as 0, and one above `maxDb` as `maxDb`. So the fold
+  only ever holds a number from 0 to `maxDb`, and a NaN never decides a max by the order of its arguments.
+- **A pass-through has none.** A spec with meters answers `configure` and its change version with a code of its own:
+  a pass-through never runs, so it would never write its meters, and they would read "no reading" forever. Answering
+  with `passThrough(...)` does not compile.
+- **The fold belongs to the configuration.** It lives in the configuration's realtime channels
+  ([architecture.md](architecture.md#the-realtime-channels)), so a code that a change swaps in during a window
+  carries the fold on. A restart's new configuration starts from none, and each drive (a start after a stop
+  included) starts the fold afresh, so a window after a start never reads what the code wrote before the stop.
+- **A stopped node has no reading.** A window has a reading only when a code is in the block at the window's end
+  ([engine.md](engine.md#levels)), so a stopped node reads "no reading" from the first window that ends while it is
+  silent.
+
+Its own tests read a meter with the harness's `h.meter<m>()`: the fold since the last read (a reduction's largest dB,
+a light's whether it was on in any block), or nothing when no block wrote it.
 
 ### State across a change and a start
 

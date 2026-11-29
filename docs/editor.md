@@ -1028,6 +1028,10 @@ takes its defaults, which `meters.test.ts` pins to what this section says.
   through refs, animating on animation frames only while the tick is above the live peak or the lamp is lit. A
   closed connection resets it: the bar empty, the hold and the lamp forgotten.
 - **Times** are taken on the browser's monotonic clock, as [Recent marks](#recent-marks) does.
+- **Type meters' readings** (feature `meters`, [control-port.md](control-port.md#levels)) are kept by the level store
+  beside the levels: `meter(node, name)` is a reduction's dB, a light's state, or `null` for no reading (a snapshot
+  that lacks it), and `subscribeMeter` tells a listener only when that meter's reading changed. A closed connection
+  clears them with the levels. Nothing draws them yet.
 
 ## A node's health
 

@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:1424bf68e505f142\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:66f8dd57cc03d4ce\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -31,7 +31,8 @@
           "status",
           "actions",
           "live",
-          "gestures"
+          "gestures",
+          "meters"
         ],
         "graphFrequency": 48000,
         "nodes": [],
@@ -39,7 +40,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:1424bf68e505f142",
+        "typeSchemaHash": "fnv1a64:66f8dd57cc03d4ce",
         "types": [
           "airplay",
           "card",
@@ -55,13 +56,14 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:1424bf68e505f142",
+        "hash": "fnv1a64:66f8dd57cc03d4ce",
         "protocol": 1,
         "typeSchemas": [
           {
             "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "airplay",
             "outputs": [
               "out"
@@ -95,6 +97,7 @@
             "inputs": [
               "play"
             ],
+            "meters": [],
             "name": "card",
             "outputs": [
               "capture"
@@ -144,6 +147,7 @@
             "inputs": [
               "record"
             ],
+            "meters": [],
             "name": "file",
             "outputs": [],
             "reconfigureMs": 10000,
@@ -192,6 +196,7 @@
             "inputs": [
               "in"
             ],
+            "meters": [],
             "name": "gain",
             "outputs": [
               "out"
@@ -293,6 +298,7 @@
             "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "rtp",
             "outputs": [
               "stream"
@@ -439,6 +445,7 @@
             "inputs": [
               "to"
             ],
+            "meters": [],
             "name": "sendspin",
             "outputs": [
               "from"
@@ -672,6 +679,7 @@
             "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "white",
             "outputs": [
               "noise"
@@ -687,13 +695,14 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:1424bf68e505f142",
+        "hash": "fnv1a64:66f8dd57cc03d4ce",
         "protocol": 1,
         "typeSchemas": [
           {
             "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "airplay",
             "outputs": [
               "out"
@@ -727,6 +736,7 @@
             "inputs": [
               "play"
             ],
+            "meters": [],
             "name": "card",
             "outputs": [
               "capture"
@@ -776,6 +786,7 @@
             "inputs": [
               "record"
             ],
+            "meters": [],
             "name": "file",
             "outputs": [],
             "reconfigureMs": 10000,
@@ -824,6 +835,7 @@
             "inputs": [
               "in"
             ],
+            "meters": [],
             "name": "gain",
             "outputs": [
               "out"
@@ -925,6 +937,7 @@
             "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "rtp",
             "outputs": [
               "stream"
@@ -1071,6 +1084,7 @@
             "inputs": [
               "to"
             ],
+            "meters": [],
             "name": "sendspin",
             "outputs": [
               "from"
@@ -1304,6 +1318,7 @@
             "actions": [],
             "events": [],
             "inputs": [],
+            "meters": [],
             "name": "white",
             "outputs": [
               "noise"
@@ -1320,7 +1335,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:1424bf68e505f142",
+        "hash": "fnv1a64:66f8dd57cc03d4ce",
         "notModified": true
       }
     },
@@ -1356,7 +1371,8 @@
       "status",
       "actions",
       "live",
-      "gestures"
+      "gestures",
+      "meters"
     ],
     "graphFrequency": 48000,
     "nodes": [],
@@ -1364,7 +1380,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:1424bf68e505f142",
+    "typeSchemaHash": "fnv1a64:66f8dd57cc03d4ce",
     "types": [
       "airplay",
       "card",

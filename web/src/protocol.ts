@@ -430,6 +430,18 @@ export interface ActionSchema {
   args: ActionArgSchema[];
 }
 
+/**
+ * One type meter (feature meters, docs/control-port.md#type-schemas): a value the node's code computes every block,
+ * read in the levels notification's window. kind is open: one a client does not know is drawn as its name and its
+ * value in text. A reduction reads 0 to max dB.
+ */
+export interface MeterSchema {
+  name: string;
+  kind: "reduction" | "light" | (string & {});
+  help: string;
+  max?: number;
+}
+
 /** One node type, as types.get says it. */
 export interface TypeSchema {
   name: string;
@@ -444,6 +456,8 @@ export interface TypeSchema {
   events?: EventSchema[];
   /** Feature actions: its actions, in declaration order. */
   actions?: ActionSchema[];
+  /** Feature meters: its meters, in declaration order. */
+  meters?: MeterSchema[];
 }
 
 /** types.get's result: the schemas, or notModified when ifNoneMatch named the hash. */
@@ -585,6 +599,8 @@ export type MethodName = keyof Methods;
 
 /** [peak, rms], linear (1.0 = full scale), 4 decimals. */
 export type Level = [peak: number, rms: number];
+/** One node's meter readings of a window, by meter name (feature meters): a number for a reduction, a boolean for a light. */
+export type MeterReadings = { [meter: string]: number | boolean };
 
 export interface Notifications {
   /** Public ports only; its health from its spec (added, or disabled). */
@@ -616,8 +632,11 @@ export interface Notifications {
   "route.added": RouteEnds;
   "route.removed": RouteEnds;
   "route.status": RouteEnds & { status: RouteStatusName; detail?: string };
-  /** A complete snapshot: every port block's latest window; a node missing has no level. */
-  levels: { nodes: { [node: string]: { [port: string]: Level } } };
+  /**
+   * A complete snapshot: every port block's latest window; a node missing has no level. Feature meters: each node's
+   * meter readings of that window (a reduction's dB, a light's state); a meter missing has no reading.
+   */
+  levels: { nodes: { [node: string]: { [port: string]: Level } }; meters?: { [node: string]: MeterReadings } };
   /** Before the node and route events it causes. droppedEdits (disk only): accepted edits not yet written, now gone. */
   "graphFile.changed": GraphFile & { cause: FileChangeCause; droppedEdits?: number };
   /**
@@ -925,6 +944,7 @@ export const typesFeature = "types";
 export const actionsFeature = "actions";
 export const liveFeature = "live";
 export const gesturesFeature = "gestures";
+export const metersFeature = "meters";
 
 // ----- The conformance fixtures (test/protocol/*.json) -----
 

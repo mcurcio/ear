@@ -424,6 +424,10 @@ public:
 	std::span<const float> output(std::string_view port) const;
 	/// Output samples of the last process() left unwritten (NaN), over every output port.
 	std::size_t unwritten() const;
+	/// Meter `name`'s fold since the last read (docs/writing-a-node-type.md#meters): the largest reduction, or 1 for a
+	/// light on in any block; nothing when no block wrote it. process() throws std::logic_error when the code left a
+	/// meter unwritten in a block.
+	std::optional<float> meter(std::string_view name);
 	/// The fade gain the fake block applied to `port` at the last sample of the last process() (1 when none).
 	float lastFadeGain(std::string_view port) const;
 	/// The latency plan the fake block was last given (PortBlock::carryLatency, with each drive; cleared at a

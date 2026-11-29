@@ -16,6 +16,7 @@
 #include "ear/core/latency.hpp" // Latency, BankPair
 #include "ear/core/node_handle.hpp"
 #include "ear/core/sample_rate.hpp"
+#include "ear/core/meter_declarations.hpp"
 #include "ear/core/status_declarations.hpp"
 #include "ear/core/store_rule.hpp"
 namespace ear {
@@ -152,6 +153,10 @@ public:
 	                     std::uint32_t frames, const GraphCycle& cycle) noexcept = 0;
 	/// Main thread, after the last process() returned.
 	virtual void release() noexcept = 0;
+	/// Realtime, on the thread that runs process(), after it (docs/writing-a-node-type.md#meters): each declared
+	/// meter's reading since the last take, one per meter in declaration order, and a fresh fold for the next. A code
+	/// with no meters writes none.
+	virtual void takeMeters(std::span<MeterReading> readings) noexcept { static_cast<void>(readings); }
 };
 /// A type's code written against its spec (type_spec.hpp: `void process(Io<spec>, const GraphCycle&) noexcept`), not
 /// an AudioCode: erased once, by eraseSpecCode, which type_spec.hpp defines (a type that names its code includes it).
@@ -245,6 +250,9 @@ public:
 	/// Its realtime log codes (docs/writing-a-node-type.md#log-codes), in declaration order: what the drain reads the
 	/// ring's log records by.
 	virtual std::span<const LogCodeDeclaration> logCodesDeclared() const { return {}; }
+	/// Its meters (docs/writing-a-node-type.md#meters), in declaration order: what its realtime channels fold and its
+	/// port block reads.
+	virtual std::span<const MeterDeclaration> metersDeclared() const { return {}; }
 	/// Its actions (docs/writing-a-node-type.md#actions), in declaration order: what NodeHost's invoke finds by name.
 	virtual std::span<const ActionDeclaration> actionsDeclared() const { return {}; }
 	/// Its settings' rows, in the walk's order: what its live members are made from
@@ -290,7 +298,7 @@ struct SettingDeclaration {
 };
 /// What a type declares, as the control port's types.get says it (docs/writing-a-node-type.md#the-type-schema): its name, its
 /// setting rows in the walk's order, its banks in declaration order, its in-place deadline, and its status fields,
-/// events and actions in declaration order. Every member views static storage (the type's spec), so a schema outlives nothing.
+/// events, actions and meters in declaration order. Every member views static storage (the type's spec), so a schema outlives nothing.
 struct TypeSchema {
 	std::string_view name;
 	std::span<const SettingRow* const> settings;
@@ -299,6 +307,7 @@ struct TypeSchema {
 	std::span<const StatusDeclaration* const> status{};
 	std::span<const EventDeclaration> events{};
 	std::span<const ActionDeclaration> actions{};
+	std::span<const MeterDeclaration> meters{};
 };
 namespace spec_detail {
 template <const auto& Spec, class Type> class SpecNodeType; // lifecycle.hpp
@@ -347,8 +356,8 @@ private:
 	                  std::chrono::milliseconds reconfigureDeadline = std::chrono::seconds(10),
 	                  std::span<const BankDeclaration> banks = {},
 	                  std::span<const StatusDeclaration* const> status = {},
-	                  std::span<const EventDeclaration> events = {},
-	                  std::span<const ActionDeclaration> actions = {}) noexcept;
+	                  std::span<const EventDeclaration> events = {}, std::span<const ActionDeclaration> actions = {},
+	                  std::span<const MeterDeclaration> meters = {}) noexcept;
 	/// The one customisation point. Called only with what the table's walk made.
 	virtual MadeConfig makeConfig(const NodeName& node, CheckedSettings settings) const = 0;
 	const AnySettingsTable* table_;            // static storage: the spec's table
@@ -358,5 +367,6 @@ private:
 	std::span<const StatusDeclaration* const> status_; // static storage: the spec's StatusTable::declared
 	std::span<const EventDeclaration> events_;         // static storage: the spec's EventTable::declared
 	std::span<const ActionDeclaration> actions_;       // static storage: the spec's ActionTable::declared
+	std::span<const MeterDeclaration> meters_;         // static storage: the spec's MeterTable::declared
 };
 } // namespace ear

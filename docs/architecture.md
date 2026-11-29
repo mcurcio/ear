@@ -475,6 +475,7 @@ never touches a queue, a lock or a clock of its own.
 | A live slot (in) | one `std::atomic<std::uint64_t>` per live member (a decimal's bits, a whole number, a boolean 0 or 1, a choice's index), written by the main loop ([writing-a-node-type.md](writing-a-node-type.md#live-rows)) | 256 live members per type, each family at its count row's maximum | none: the word holds the latest |
 | The generation word (in) | one `std::atomic<std::uint64_t>`: the write count in its low 32 bits, moved after each batch of slot writes, and the snap epoch in its high 32, moved before each drive; stored with release by the main loop, its one writer, which keeps its own copy, so neither side needs a read-modify-write | one | — |
 | Ramp and step state | per member, the code's alone: a ramp's ends, first frame and last unsteady frame, a step's value, its value before its last edge and where that edge was | as the slots | — |
+| A meter's fold | per meter, a float and a written bit, the code's alone: `io.meter` folds into it (the largest, a light as 0 or 1) and the port block takes it at each level window's end (`AudioCode::takeMeters`), both on the one data loop in one `process` callback, so no atomic ([writing-a-node-type.md](writing-a-node-type.md#meters)) | 8 meters per type | none: a fold |
 
 `io.set` stores the word and, when the value differs from the last one the code wrote (its
 initial value before any), counts a transition and puts a status record in the ring. `io.raise` and
@@ -511,6 +512,14 @@ start after a stop), never before a swap, since the block cannot tell a drive fr
 the node was stopped or not yet driven are taken at once under the drive's own fade-in
 ([fades](#fades)), and a code a change swaps in goes on with every ramp and step where the old one
 left it.
+
+**The meters' fold.** A spec with meters has channels, and its code loads the generation word in every block, as a
+spec with live members does (a spec with meters alone loads it and nothing else). When the snap epoch moved, the
+advance clears every meter's fold and written bit before that block's `process`, so each drive starts the fold
+afresh: a stop usually lands partway through a level window, after the code folded part of it, and without the
+clear a gate stopped while open would read `open` in the first window after it starts again closed. The epoch never
+moves before a swap, so a code a change swaps in carries the fold on. The port block hands the fold over through
+the code in it at the window's end ([engine.md](engine.md#levels)), which clears it for the next window.
 
 #### Live values
 

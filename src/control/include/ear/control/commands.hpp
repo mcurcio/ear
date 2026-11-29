@@ -112,9 +112,11 @@ inline constexpr std::string_view liveFeature = "live";
 /// gesture.begin, gesture.change, gesture.end, gesture.cancel, gesture.changed, the graph's per-node gestures and the
 /// code parameter-held (docs/control-port.md#gestures).
 inline constexpr std::string_view gesturesFeature = "gestures";
-inline constexpr std::array<std::string_view, 12> wireFeatures{
-	"lifecycle",   "counters",   companionsFeature, nodeTextFeature, reshapeFeature, nodeSetFeature,
-	dryRunFeature, typesFeature, "status",          actionsFeature,  liveFeature,    gesturesFeature};
+/// The type meters: each type schema's meters and the levels notification's meters (docs/control-port.md#levels).
+inline constexpr std::string_view metersFeature = "meters";
+inline constexpr std::array<std::string_view, 13> wireFeatures{
+	"lifecycle",  "counters", companionsFeature, nodeTextFeature, reshapeFeature,  nodeSetFeature, dryRunFeature,
+	typesFeature, "status",   actionsFeature,    liveFeature,     gesturesFeature, metersFeature};
 /// Control thread. Named params only, decoded with graph_json. Unknown method: methodNotFound;
 /// a missing, extra or mistyped key: invalidParams whose message is the JsonError
 /// ("/from/port: missing") and whose data is {"pointer"} (the JSON pointer it names). graphFile.get and

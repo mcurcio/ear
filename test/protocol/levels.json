@@ -1,5 +1,5 @@
 {
-  "description": "levels.subscribe and levels notifications (docs/control-port.md): each is a complete snapshot of every port block's latest window, [peak, rms] linear to 4 decimals per public port; a node missing from a snapshot has no level. Levels never change the graph.",
+  "description": "levels.subscribe and levels notifications (docs/control-port.md#levels): each is a complete snapshot of every port block's latest window, [peak, rms] linear to 4 decimals per public port, and (feature meters) the type meters' readings of that same window by node and meter name; a node missing from nodes has no level, and a meter missing from meters has no reading. The node probe is of the test type rows (rows.json): its reduction and open meters read in one window, and none in the next, once it stopped (its block still publishes its ports' levels, silent). Levels never change the graph.",
   "requests": [
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"levels.subscribe\"}"
@@ -22,7 +22,8 @@
           "status",
           "actions",
           "live",
-          "gestures"
+          "gestures",
+          "meters"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -134,7 +135,8 @@
               0
             ]
           }
-        }
+        },
+        "meters": {}
       }
     },
     {
@@ -152,7 +154,63 @@
               0
             ]
           }
+        },
+        "meters": {}
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "levels",
+      "params": {
+        "nodes": {
+          "probe": {
+            "out.mono": [
+              0.5,
+              0.3536
+            ]
+          },
+          "rec": {
+            "record.left": [
+              0.9991,
+              0.5779
+            ],
+            "record.right": [
+              0,
+              0
+            ]
+          }
+        },
+        "meters": {
+          "probe": {
+            "reduction": 4.2,
+            "open": true
+          }
         }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "levels",
+      "params": {
+        "nodes": {
+          "probe": {
+            "out.mono": [
+              0,
+              0
+            ]
+          },
+          "rec": {
+            "record.left": [
+              0.9991,
+              0.5779
+            ],
+            "record.right": [
+              0,
+              0
+            ]
+          }
+        },
+        "meters": {}
       }
     }
   ],
@@ -170,7 +228,8 @@
       "status",
       "actions",
       "live",
-      "gestures"
+      "gestures",
+      "meters"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,

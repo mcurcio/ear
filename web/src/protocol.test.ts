@@ -7,10 +7,13 @@ import {
   commandErrorCodes,
   controlErrorCodes,
   fileErrorCodes,
+  metersFeature,
   methodNames,
   notificationNames,
   rpcErrorCodes,
 } from "./protocol";
+import type { MeterSchema, Notifications, TypesResult } from "./protocol";
+import rowsFixture from "../../test/protocol/rows.json";
 import { fixtures, messagesOf } from "./testFixtures";
 
 const all = Object.values(fixtures);
@@ -77,6 +80,26 @@ describe("the protocol fixtures", () => {
   it("receive every notification", () => {
     const received = notificationMethods();
     for (const method of notificationNames) expect(received, method).toContain(method);
+  });
+
+  it("carry the meters feature: rows.json's meters of each kind, and levels.json's readings of each", () => {
+    expect(fixtures.levels.graph.features).toContain(metersFeature);
+    const meters = rowsFixture.typeSchemas[0]!.meters as MeterSchema[];
+    expect(meters.map((meter) => meter.kind)).toEqual(["reduction", "light"]);
+    expect(meters[0]!.max).toBe(40);
+    const readings = messagesOf(fixtures.levels.messages).flatMap((message) =>
+      "method" in message && message.method === "levels" ? [(message.params as Notifications["levels"]).meters] : [],
+    );
+    expect(readings.every((one) => one !== undefined)).toBe(true);
+    expect(readings).toContainEqual({ probe: { reduction: 4.2, open: true } });
+    expect(readings).toContainEqual({});
+    // Every built-in type's schema says its meters, none so far.
+    for (const schema of fixtures.types.messages.flatMap((message) =>
+      "result" in message && message.result !== null && typeof message.result === "object" && "typeSchemas" in message.result
+        ? ((message.result as unknown as TypesResult).typeSchemas ?? [])
+        : [],
+    ))
+      expect(schema.meters, schema.name).toBeDefined();
   });
 
   it("receive every command error code, every file error code and every JSON-RPC error code", () => {

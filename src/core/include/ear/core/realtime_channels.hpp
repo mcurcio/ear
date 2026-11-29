@@ -6,8 +6,9 @@
 // broke, cycleEnded) never allocates, locks or waits, and makes no system call but the bell's. Io<spec> is its only
 // writer (type_spec.hpp); NodeHost its only reader.
 //
-// Pure: nothing but the standard library.
+// Pure: nothing but the standard library and ear_core's meter declarations.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -16,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <vector>
+#include "ear/core/meter_declarations.hpp"
 namespace ear {
 /// Wakes the main loop from the realtime thread (docs/architecture.md#the-realtime-channels): ring() is realtime-safe and never
 /// blocks; several rings before the main loop wakes are one. Implemented outside core (ear_pipewire's, a pw_loop event
@@ -91,9 +93,10 @@ public:
 	};
 	/// Main loop. `fields` is one entry per status field of the spec, in declaration order; `bell` may be null (a host
 	/// with none: the tick drains what is written whenever it runs); `triggers` is how many triggers the spec has, each
-	/// a counter (docs/writing-a-node-type.md#actions).
+	/// a counter (docs/writing-a-node-type.md#actions); `meters` how many meters it has, each a fold
+	/// (docs/writing-a-node-type.md#meters).
 	RealtimeChannels(std::vector<Initial> fields, RealtimeBell* bell, std::size_t triggers = 0,
-	                 std::vector<LiveMember> live = {});
+	                 std::vector<LiveMember> live = {}, std::size_t meters = 0);
 	RealtimeChannels(const RealtimeChannels&) = delete;
 	RealtimeChannels& operator=(const RealtimeChannels&) = delete;
 
@@ -147,6 +150,19 @@ public:
 		if (!pending_.exchange(true, std::memory_order_acq_rel) && bell_ != nullptr) bell_->ring();
 	}
 
+	/// Meter `meter` folds `value` (from 0 to its max, never NaN: Io::meter clamps it): the largest since the last take.
+	/// A light folds 0 or 1, so its largest is whether it was on in any block. No atomic: the fold and its take are on
+	/// the one data loop, in one process callback (docs/architecture.md#the-realtime-channels).
+	void foldMeter(std::size_t meter, float value) noexcept {
+		MeterReading& fold = folds_[meter];
+		fold.value = fold.reading ? std::max(fold.value, value) : value;
+		fold.reading = true;
+	}
+	/// Each meter's fold since the last take (`reading` false for one no code wrote), and every fold cleared. A drive's
+	/// snap clears them too, at the drive's first block (advanceLive).
+	void takeMeters(std::span<MeterReading> readings) noexcept;
+	std::size_t meters() const noexcept { return meterCount_; }
+
 	/// Whether trigger `trigger` was invoked since the code last asked: its counter against the last one a code of this
 	/// configuration saw, so several invokes before a block are one and a code swapped in sees one unseen.
 	bool triggered(std::size_t trigger) noexcept {
@@ -159,7 +175,7 @@ public:
 	/// Before each process (docs/architecture.md#the-realtime-channels): a block of `frames` begins. One acquire load
 	/// of the generation word when nothing moved since the last block; otherwise every slot is loaded, a snap seats
 	/// every member at its slot, and a moved slot starts a ramp from the value its last frame had, or a step's edge.
-	/// Never allocates, locks or waits.
+	/// Never allocates, locks or waits. A snap also clears every meter's fold.
 	void advanceLive(std::uint32_t frames) noexcept { advanceLive(frames, {}, false); }
 	/// As above, for a code whose `idle` members (one flag per member; empty for none) are above their family's count:
 	/// each is seated at its slot, never ramped, and a member idle at the last advance and active now is seated too, so
@@ -251,5 +267,7 @@ private:
 	const std::size_t triggerCount_;
 	const std::unique_ptr<std::atomic<std::uint32_t>[]> triggers_; // the main loop's to move
 	const std::unique_ptr<std::uint32_t[]> seen_;                  // the code's: each counter as it last saw it
+	const std::size_t meterCount_;
+	const std::unique_ptr<MeterReading[]> folds_; // the code's: each meter's fold since the last take
 };
 } // namespace ear

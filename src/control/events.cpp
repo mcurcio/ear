@@ -277,13 +277,22 @@ std::string_view outcomeName(NodeOutcome outcome) noexcept {
 
 std::string encodeLevels(std::span<const NodeLevels> levels) {
 	json nodes = json::object();
+	json meters = json::object();
 	for (const NodeLevels& node : levels) {
 		json ports = json::object();
 		for (const PortLevel& port : node.ports)
 			ports[port.port] = json::array({fourDecimals(port.level.peak), fourDecimals(port.level.rms)});
 		nodes[node.node] = std::move(ports);
+		// Only the meters with a reading in the window: one absent reads "no reading" (docs/control-port.md#levels).
+		if (node.meters.empty()) continue;
+		json readings = json::object();
+		for (const MeterLevel& meter : node.meters) {
+			if (meter.kind == MeterKind::light) readings[std::string(meter.name)] = meter.value != 0.0F;
+			else readings[std::string(meter.name)] = std::round(static_cast<double>(meter.value) * 10.0) / 10.0;
+		}
+		meters[node.node] = std::move(readings);
 	}
-	return encodeNotification("levels", {{"nodes", std::move(nodes)}});
+	return encodeNotification("levels", {{"nodes", std::move(nodes)}, {"meters", std::move(meters)}});
 }
 
 std::string encodeGraphFileChanged(const GraphFileChanged& change) {

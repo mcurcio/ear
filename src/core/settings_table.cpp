@@ -188,12 +188,13 @@ std::expected<CheckedSettings, AnySettingsTable::Refusal> AnySettingsTable::walk
 NodeType::NodeType(const AnySettingsTable& table, std::span<const StoreDeclaration> stores,
                    std::chrono::milliseconds reconfigureDeadline, std::span<const BankDeclaration> banks,
                    std::span<const StatusDeclaration* const> status, std::span<const EventDeclaration> events,
-                   std::span<const ActionDeclaration> actions) noexcept
+                   std::span<const ActionDeclaration> actions, std::span<const MeterDeclaration> meters) noexcept
 	: table_(&table), stores_(stores), reconfigureDeadline_(reconfigureDeadline), banks_(banks), status_(status),
-	  events_(events), actions_(actions) {}
+	  events_(events), actions_(actions), meters_(meters) {}
 
 TypeSchema NodeType::schema() const noexcept {
-	return TypeSchema{table_->name(), table_->rows(), banks_, reconfigureDeadline_, status_, events_, actions_};
+	return TypeSchema{table_->name(), table_->rows(), banks_,   reconfigureDeadline_,
+	                  status_,        events_,        actions_, meters_};
 }
 
 std::expected<void, std::string> NodeConfig::runCall(std::size_t action, void*, CheckedSettings&&) const {

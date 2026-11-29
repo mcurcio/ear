@@ -22,7 +22,8 @@
           "status",
           "actions",
           "live",
-          "gestures"
+          "gestures",
+          "meters"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -212,7 +213,8 @@
       "status",
       "actions",
       "live",
-      "gestures"
+      "gestures",
+      "meters"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
