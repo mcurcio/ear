@@ -303,7 +303,10 @@ Thrown away; its numbers are in `docs/node-types.md#library-facts-and-carried-pa
   followed its correction with a settle step of one block and once of two, neither with a dry or empty-ring cycle
   between them (the test now fails such a step, listing the cycles between), and host-starved runs failed the run's 1%
   blend bound; a timing test that fails on a loaded host is rerun
-  alone before the code is suspected.
+  alone before the code is suspected. On a loaded GitHub runner the stall past the bound once gave the tick that took
+  the timeline back 4 us overdue: as the rule says, it told nothing and the next tick, on time, told. The judge then
+  compared that untold cycle against the pacer's count instead of the tick's own last report, and failed it ("told for
+  nothing"); it now keeps the two apart (`docs/testing.md#the-cycle-judge`).
 - **Measured without the floor patch** (upstream's floor put back in the kept tree, 5 runs of each stall test, same
   load): 20 of 20 passed, the same single corrections, because every burst here was cut into one catch-up told on time,
   so the library's playtime never ran open loop behind now. That says nothing of the uncut shape, the one the patch is
