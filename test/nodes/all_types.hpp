@@ -35,6 +35,7 @@ inline const std::vector<NodeSettings>& validSettings(std::string_view type) {
 	       {"gainDb.1", 3.0},
 	       {"q.2", 2.0}}}},
 		{"crossover", {{{"channels", 2}, {"freqHz", 120.0}, {"slope", "lr8"}}}},
+		{"delay", {{{"channels", 2}, {"ms.1", 5.0}, {"ms.2", 12.5}}}},
 		{"airplay", {{{"name", "Kitchen"}, {"airplay2", true}}}},
 		{"file", {{{"path", "a.wav"}}}},
 		{"card", {{{"card", "Pro24"}, {"playback", 2}, {"capture", 2}}}},

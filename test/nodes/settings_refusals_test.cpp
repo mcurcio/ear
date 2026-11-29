@@ -410,6 +410,32 @@ TEST_CASE("Crossover's refusals, in order", "[nodes][settings]") {
 	CHECK(says("crossover", R"({"slope":"x","zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Delay's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"})
+		CHECK(says("delay", bad) == R"(settings: must be an object with optional "channels" and "ms")");
+	CHECK(says("delay", "{}") == accepted);
+	CHECK(says("delay", with("channels", "0")) == channelsText);
+	CHECK(says("delay", with("channels", "65")) == channelsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("delay", with("channels", bad)) == channelsText);
+	CHECK(says("delay", with("ms.1", "-0.01")) == "ms.1: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", with("ms.2", "1000.5")) == "ms.2: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", with("ms.2", R"("5")")) == "ms.2: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", with("ms.2", "true")) == "ms.2: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", with("ms.1", "0")) == accepted);
+	CHECK(says("delay", with("ms.1", "1000")) == accepted);
+	CHECK(says("delay", with("ms.1", "0.125")) == accepted);
+	CHECK(says("delay", with("ms", "5")) == "unknown key ms");
+	CHECK(says("delay", with("ms.0", "5")) == "unknown key ms.0");
+	CHECK(says("delay", with("ms.65", "5")) == "ms.65: no such member (channels is at most 64)");
+	// A delay above the count is kept, inactive: never refused.
+	CHECK(says("delay", R"({"channels":1,"ms.64":500})") == accepted);
+	// Several problems: the first in order is told.
+	CHECK(says("delay", R"({"ms.1":-1,"channels":0})") == channelsText);
+	CHECK(says("delay", R"({"ms.2":-1,"ms.1":2000})") == "ms.1: must be a number of ms from 0 to 1000");
+	CHECK(says("delay", R"({"ms.1":-1,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
@@ -417,7 +443,7 @@ TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][se
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
 	for (const std::string_view type :
-	     {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover"}) {
+	     {"file", "card", "rtp", "sendspin", "gain", "mix", "select", "eq", "crossover", "delay"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }

@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:def2b4e83b18e424\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:dbf7aaa92fc68d47\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,11 +40,12 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:def2b4e83b18e424",
+        "typeSchemaHash": "fnv1a64:dbf7aaa92fc68d47",
         "types": [
           "airplay",
           "card",
           "crossover",
+          "delay",
           "eq",
           "file",
           "gain",
@@ -60,7 +61,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:def2b4e83b18e424",
+        "hash": "fnv1a64:dbf7aaa92fc68d47",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -217,6 +218,51 @@
                 "name": "clamped"
               }
             ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "delay",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "inPlace",
+                "decimals": 2,
+                "default": 0,
+                "help": "the channel's delay, played to the nearest whole frame; a change crossfades from the old delay over 20 ms",
+                "indexed": {
+                  "by": "channels",
+                  "from": 1,
+                  "max": 64
+                },
+                "key": "ms",
+                "kind": "decimal",
+                "max": 1000,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              }
+            ],
+            "status": []
           },
           {
             "actions": [],
@@ -1120,7 +1166,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:def2b4e83b18e424",
+        "hash": "fnv1a64:dbf7aaa92fc68d47",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -1277,6 +1323,51 @@
                 "name": "clamped"
               }
             ]
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in"
+            ],
+            "meters": [],
+            "name": "delay",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "inPlace",
+                "decimals": 2,
+                "default": 0,
+                "help": "the channel's delay, played to the nearest whole frame; a change crossfades from the old delay over 20 ms",
+                "indexed": {
+                  "by": "channels",
+                  "from": 1,
+                  "max": 64
+                },
+                "key": "ms",
+                "kind": "decimal",
+                "max": 1000,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "ms"
+              }
+            ],
+            "status": []
           },
           {
             "actions": [],
@@ -2181,7 +2272,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:def2b4e83b18e424",
+        "hash": "fnv1a64:dbf7aaa92fc68d47",
         "notModified": true
       }
     },
@@ -2226,11 +2317,12 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:def2b4e83b18e424",
+    "typeSchemaHash": "fnv1a64:dbf7aaa92fc68d47",
     "types": [
       "airplay",
       "card",
       "crossover",
+      "delay",
       "eq",
       "file",
       "gain",

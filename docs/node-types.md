@@ -1,6 +1,6 @@
 # Node types
 
-ear has eleven built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has twelve built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -17,6 +17,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 | `select` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
 | `eq` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `crossover` | `in.1`..`in.N` | `low.1`..`low.N`, `high.1`..`high.N` | none |
+| `delay` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
@@ -337,6 +338,61 @@ route xo:high.2 motu:play.2;
   either output reaches every source upstream (beyond `low` 256 frames and beyond `high` 512, `in` is told
   `{256, 512}`), and its change version declares none, so the paths stay across a reshape. A filter's phase is no
   held audio: an impulse leaves both outputs on the frame it came in.
+- It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
+
+## `delay`
+
+Every channel delayed by its own time, in whole frames: speakers at different distances lined up, or sound with a
+screen. Each channel's delay is a change in place that crossfades from the old delay and declares the new latency;
+its channel count reshapes it in place. Nothing restarts it.
+
+```conf
+node delay align { channels 3; ms.1 2.9; ms.2 2.9; ms.3 0; }   # the satellites 1 m nearer than the sub
+route xo:high.1 align:in.1;
+route xo:high.2 align:in.2;
+route sub:out.1 align:in.3;
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `channels` | whole number | 1 to 64 | 2 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+| `ms.1`..`ms.N` | decimal, a family by `channels` | 0 to 1000 ms | 0 | in place, crossfaded over 20 ms | `ms.2: must be a number of ms from 0 to 1000` |
+
+- **Whole frames.** Channel N plays `in.N` delayed by `round(ms.N × rate / 1000)` frames, half a frame rounding up
+  (`FrameClock::framesNearest`): at 48 kHz 1.5 ms is 72 frames and 1000 ms 48000, at 44.1 kHz 1.5 ms is 66. 0 ms is
+  the input itself. A delay is no filter: the sample comes out unchanged.
+- **Latency.** Its configuration declares `in` to `out` a path of `{least, most}` of the active channels' delays in
+  frames ([writing-a-node-type.md](writing-a-node-type.md#latency)), so a sink behind it stamps its chunks that much
+  later and a source before it is told that much more playback latency (`ms.1 5`, `ms.2 12.5` at 48 kHz: `{240,
+  600}`; with 256 frames beyond `out`, `in` is told `{496, 856}`). A member above `channels` counts nothing.
+- **Why in place, not live.** A delay changes the declared latency, which only a change version declares
+  ([writing-a-node-type.md](writing-a-node-type.md#change-marks), rule 3), so `ms.N` is marked in place: a change
+  of it (or of `channels`) is a [change in place](architecture.md#changes-in-place), `reconfiguring` and back to
+  `running`, never a stop. Each change version answers with a new code reading the same lines from the new taps, and
+  declares the path again from them; the new latency is carried at the commit point, with the swap.
+- **A change crossfades over 20 ms.** Each channel's line, its write position and its tap crossfade are the
+  instance's (`ear_dsp`'s `DelayLine` and `TapCrossfade`,
+  [writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)), so the code swapped in reads
+  the line on from the sample the old one left, and fades linearly from the old tap to the new: frame i of the fade is
+  its (i + 1)th step, so it lands on the new tap alone on frame 959 at 48 kHz. No hold, no gap and no click: no frame
+  steps further than the signal's own step plus 1/960 of the two taps' difference. For those 20 ms the output mixes
+  the signal at two times (a brief comb), and the declared latency is already the new one while the old tap still
+  sounds. A channel whose delay did not change plays on untouched.
+- **A fade in flight finishes first.** A second change that commits while a channel's fade runs (a script or the
+  editor can commit, change and swap within a few milliseconds) waits for that fade to end and then fades from its
+  tap to the newest, so at most two taps ever sound. A change whose code never played, its swap overtaken by a newer
+  change's before a cycle ran, is never faded to: the newest wins.
+- **Channels in place.** A change of `channels` is a [reshape in place](architecture.md#reshapes), never a stop: the
+  kept channels' lines and fades carry on sample for sample across the swap, a fade in flight included. A channel
+  added starts from rest, a silent line on its own delay with no fade, so it plays zeros until its delay has passed.
+  The latency is declared again over the new count.
+- **A start begins from rest.** A stop and a start keep the configuration, and the start silences every line and
+  settles each channel on the delay it reads then, with no fade, so nothing from before the stop ever comes out (a
+  delay changed while stopped is taken at the start this way); the start's 5 ms fade-in is the framework's
+  ([architecture.md](architecture.md#fades)).
+- **Memory.** Each channel's line holds the longest delay, 1000 ms at the graph rate (192 kB at 48 kHz, 768 kB at
+  192 kHz), made on the main loop when the channel is made and kept by the instance; a change never allocates in
+  the code.
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 
 ## `file`
