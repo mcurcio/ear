@@ -1276,5 +1276,7 @@ frequency or block size while ear runs; arm64 images (which wait on a port added
 failing only the node that owns it (today it ends the process); the `sendspin` library's log lines attributed to their node;
 and the converter companion's set and tracked modes ([the timing model](#the-timing-model)); `file`'s `path` and
 `card`'s `card` changed in place, and values a node learns itself (a `sendspin` server's volume, an AirPlay sender's) as
-live rows ([design/live-follow-ons.md](design/live-follow-ons.md)). The design pages for the unbuilt slices
+live rows ([design/live-follow-ons.md](design/live-follow-ons.md)); the editor's drawing of the type meters
+([design/editor-meters.md](design/editor-meters.md)); and processing types no one has needed yet
+([node-types.md](node-types.md#what-needs-no-type)). The design pages for the unbuilt slices
 remain in `docs/design/`.

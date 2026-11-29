@@ -5,7 +5,7 @@ the `gain` type, gestures and the editor's faders) is built and in the library d
 ([writing-a-node-type.md](../writing-a-node-type.md#change-marks), [#live-rows](../writing-a-node-type.md#live-rows),
 [architecture.md](../architecture.md#retunes), [#gestures](../architecture.md#gestures),
 [control-port.md](../control-port.md#gestures), [editor.md](../editor.md#live-numbers-faders-and-knobs)). This page
-keeps the three things it left, each decided by the owner on 2026-11-26 ("ill take the recommendations").
+keeps the two things it left, each decided by the owner on 2026-11-26 ("ill take the recommendations").
 
 ## The owner's words that bind it
 
@@ -39,9 +39,3 @@ node's live values: today the main loop is the one writer ([architecture.md](../
 gesture or a retune settles the slots to the committed config. The design to come must say which writer wins (the
 hand, `ear.conf` or the peer), whether a learned value is written back into `ear.conf`, and how a peer's change is
 told (`param` with a new cause). Nothing in slice 6 blocks it.
-
-## The speaker types
-
-`processing-nodes.md`'s types need nothing more from slice 6: each row is live, in place or a reshape in place from its
-first commit, by the built rule ([writing-a-node-type.md](../writing-a-node-type.md#change-marks)). Their marks are on
-that page ([processing-nodes.md](processing-nodes.md#3-the-catalogue)).

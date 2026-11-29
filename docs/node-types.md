@@ -7,6 +7,22 @@ JSON on the control port; the refusal texts below are exactly what `invalid-sett
 How every node starts, stops, fails and restarts is the framework's, the same for all types
 ([architecture.md](architecture.md#the-node-lifecycle)).
 
+## What needs no type
+
+Routes already do some jobs a type might seem to be for, so ear has no type for them: several routes into one input
+port sum at unity (PipeWire mixes them: [control-port.md](control-port.md#levels)); several routes from one output
+port split or duplicate it; routes naming other members swap or remap channels; an unlinked input reads zeros
+([writing-a-node-type.md](writing-a-node-type.md#the-code)); every public port is metered; and the framework's 5 ms
+fades make every start and stop click-free ([architecture.md](architecture.md#fades)). Mute is a row of `gain` and of
+each `mix` input, not a type, and a boost is `gain`'s and `mix`'s range and `eq`'s shelves and peaks; a preset is a
+`@set` in `ear.conf`.
+
+Not built, as none has a user yet: a `matrix` (a gain at every crosspoint, which needs a family with two count rows;
+a downmix with set coefficients is routes into a `mix` meanwhile); an expander and a de-esser (a `gate` with a ratio,
+a `compressor` with a filtered key); `pink` noise for room measurement; a `limiter` that detects true peaks between
+samples, which matters for lossy re-encoding such as a `sendspin` node's output; and a three-way `crossover`, which is
+two chained ([#crossover](#crossover)).
+
 ## Ports at a glance
 
 | Type | Inputs | Outputs | Inside banks (no route can name them) |

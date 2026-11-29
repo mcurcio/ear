@@ -1050,7 +1050,8 @@ takes its defaults, which `meters.test.ts` pins to what this section says.
 - **Type meters' readings** (feature `meters`, [control-port.md](control-port.md#levels)) are kept by the level store
   beside the levels: `meter(node, name)` is a reduction's dB, a light's state, or `null` for no reading (a snapshot
   that lacks it), and `subscribeMeter` tells a listener only when that meter's reading changed. A closed connection
-  clears them with the levels. Nothing draws them yet.
+  clears them with the levels. Nothing draws them yet: the bar and lamp wait on patchbay's components
+  ([design/editor-meters.md](design/editor-meters.md)).
 
 ## A node's health
 

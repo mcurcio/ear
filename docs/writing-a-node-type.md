@@ -1,7 +1,7 @@
 # Writing a node type
 
-A node type is what a `node <type> <name> { ... }` line in `ear.conf` names: `white`, `file`,
-`card`, `rtp`, `sendspin` and `airplay` are the built-in ones ([node-types.md](node-types.md)). This page is
+A node type is what a `node <type> <name> { ... }` line in `ear.conf` names: the built-in
+ones, from `white` to `airplay`, are in [node-types.md](node-types.md). This page is
 the type API as a library: how a type is laid out and registered, what it declares, the class the
 framework makes once per configuration, the rules the framework holds it to, and how it is tested.
 It ends with a complete worked example, the built-in `tone` type's own files.
