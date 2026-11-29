@@ -845,6 +845,9 @@ it is read ([graph-file.md](graph-file.md#rates)).
 - **`framesCeil(duration)`** rounds up, exactly for any period (a thirtieth of a second is
   `ceil(rate / 30)` frames), and **`framesNearest(ns)`** rounds to the nearest frame, halves away
   from zero, worked out in integers.
+- **`cyclesPerFrame(hertz)`** is a frequency as cycles per frame, hertz over the rate in `double` (half the rate is
+  0.5): a filter's tuning and an oscillator's step, so a type that takes a frequency never reads the rate's number
+  ([writing-a-node-type.md](writing-a-node-type.md#filters)).
 - **`heardRawNs(startRawNs, offset, downstream)`**: frame `offset` of a cycle that started at
   `startRawNs` is heard once its downstream's most has played. `sendspin`'s progress uses it, and so
   does a source's clock that dates what played, from its tick's start and `playback`

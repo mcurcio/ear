@@ -895,6 +895,44 @@ or a least length, and state carries across blocks sample for sample); no guard 
 thread already flushes ([engine.md](engine.md#denormals)); and allocation only in their constructors, run on the main
 loop (in `configure`, a change version or a code's `prepare`), never in `process`.
 
+### Filters
+
+`ear_dsp`'s filters (`ear/dsp/svf.hpp`, `ear/dsp/linkwitz_riley.hpp`) hold only their state, kept in the instance as
+any signal state is ([above](#state-across-a-change-and-a-start)); their coefficients are a value the code works out
+and passes to every call, so a code retunes a filter whenever it likes and its state carries on.
+
+- **Tuning.** A frequency is given as cycles per frame, `FrameClock::cyclesPerFrame(hertz)`
+  ([engine.md](engine.md#dating)). One at or above half the rate is tuned to `maxCycles` (0.499, just below it) and one
+  at or below 0 to `minCycles`; a Q below `minQ` (0.01) is tuned there. The filter never fails: a type that says it
+  clamped compares the cycles with `maxCycles` itself.
+- **`Svf`** is Simper's linear trapezoidal (TPT) state-variable filter. `svfCoefficients(response, cycles, q, gainDb)`
+  tunes it to one of `Response`'s eight: `peak`, `lowShelf` and `highShelf` (which alone read the gain, the cookbook's
+  A = 10^(dB/40)), `lowPass`, `highPass`, `notch`, `bandPass` (the constant 0 dB peak form, (s/Q) / (s² + s/Q + 1))
+  and `allPass`. Each is the bilinear transform of the RBJ Audio EQ Cookbook's analog prototype with its frequency
+  prewarped, so its magnitude and phase at every frequency are the cookbook biquad's. Every response is a mix of one
+  core's input, band and low outputs, so the core's state (`SvfState`, its two integrators) is the same for every
+  response at one frequency and damping: `state()` and `seed()` move it to another core as a warm start, exact where
+  the two share both (two of `lowPass`, `highPass`, `notch`, `bandPass` and `allPass` at one frequency and Q), and
+  `reset()` is rest.
+- **`OnePole`** is a first-order TPT section, 1 / (1 + s) or s / (1 + s) (`onePoleCoefficients`), and
+  **`Cascade<Section, N>`** up to N of one kind in series, running as many as it is given coefficients for.
+- **`LinkwitzRiley`** splits one channel into low and high. `linkwitzRiley(slope, cycles)` tunes `lr2`, `lr4` or
+  `lr8`, a first-, second- or fourth-order Butterworth squared (two first-order sections, two of Q 1/√2, four of Q
+  0.541 and 1.307 per output), one set for every channel and both outputs. Low plus high is an allpass, flat at every
+  frequency, at every slope: at `lr2` the high output is the high-pass negated, since a first-order Butterworth
+  squared's in-phase sum, (1 + s²) / (1 + s)², notches at the frequency and only low − high, (1 − s) / (1 + s), is
+  allpass; `lr4` and `lr8` are in phase. Each output is down 6 dB at the frequency.
+- **Retuned per piece.** A code whose rows ramp cuts its block into pieces of at most 32 frames (`forSegments`,
+  [live rows](#live-rows)) and tunes per piece from the ramped values. The TPT form stays stable however its
+  coefficients move: retuned at random every piece, or every frame, a band never plays above the largest steady gain
+  of its tunings, and it rings out once its input stops. A band that moves is still a time-varying filter, whose
+  output is not its steady response: a sine through a band swept over its whole range of frequency, Q or gain within
+  a second stays within 1 dB of the largest steady response the sweep has passed (6 dB for a notch or an all-pass of
+  Q 24 swept past it, whose phase turns half a cycle or a whole one across a band 1/24 wide). A faster sweep overshoots
+  more (a direct-form biquad's does too, the more for a frequency), and a damping that grows fast most of all: a Q
+  falling from 24 to 0.1 within 20 ms overshoots by several dB, since the band term grows with the damping while the
+  state still holds the narrow band's.
+
 ## Actions
 
 What a client may ask a node to do now, which nothing redoes after a restart: a request that

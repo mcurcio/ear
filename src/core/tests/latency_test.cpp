@@ -171,6 +171,15 @@ TEST_CASE("FrameClock: frames as time at the graph's rate, and the two dating ru
 	}
 }
 
+TEST_CASE("FrameClock::cyclesPerFrame: a frequency over the graph's rate, half the rate 0.5", "[latency]") {
+	const FrameClock at48k(SampleRate::fixed<48000>());
+	CHECK(at48k.cyclesPerFrame(24000.0) == 0.5);
+	CHECK(at48k.cyclesPerFrame(480.0) == 0.01);
+	CHECK(at48k.cyclesPerFrame(0.0) == 0.0);
+	CHECK(FrameClock(SampleRate::fixed<44100>()).cyclesPerFrame(44100.0) == 1.0);
+	CHECK(FrameClock(SampleRate::fixed<96000>()).cyclesPerFrame(1000.0) == 1000.0 / 96000.0);
+}
+
 TEST_CASE("FrameClock: a duration as whole frames at the graph's rate", "[latency]") {
 	using std::chrono::milliseconds;
 	using std::chrono::nanoseconds;
