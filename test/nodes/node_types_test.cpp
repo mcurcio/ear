@@ -18,9 +18,12 @@
 #include "ear/core/settings_table.hpp"
 
 // Each found; the whole list is the next test's to prove against the folders, and sendspin is the last test's.
-TEST_CASE("The built-in node types are white, file, card, rtp and gain", "[builtin]") {
+TEST_CASE("The built-in node types are white, file, card, rtp, gain, mix, select, eq, crossover, delay, limiter, "
+          "compressor, gate and tone",
+          "[builtin]") {
 	const ear::NodeCatalogue catalogue(ear::test::allTypes());
-	for (const std::string_view name : {"white", "file", "card", "rtp", "gain"}) {
+	for (const std::string_view name : {"white", "file", "card", "rtp", "gain", "mix", "select", "eq", "crossover",
+	                                    "delay", "limiter", "compressor", "gate", "tone"}) {
 		INFO(name);
 		CHECK(catalogue.find(name) != nullptr);
 	}
@@ -67,6 +70,49 @@ TEST_CASE("Each built-in type declares every key once, and a value of each decla
 	                                                                                {"mute", boolean},
 	                                                                                {"trimDb", decimal},
 	                                                                                {"invert", boolean}});
+	CHECK(declared["mix"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"inputs", wholeNumber},
+	                                                                               {"channels", wholeNumber},
+	                                                                               {"levelDb", decimal},
+	                                                                               {"mute", boolean},
+	                                                                               {"masterDb", decimal}});
+	CHECK(declared["select"] ==
+	      std::vector<std::pair<std::string, ear::SettingKind>>{
+			  {"inputs", wholeNumber}, {"channels", wholeNumber}, {"input", choice}, {"fadeMs", wholeNumber}});
+	CHECK(declared["eq"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"channels", wholeNumber},
+	                                                                              {"bands", wholeNumber},
+	                                                                              {"type", choice},
+	                                                                              {"freqHz", decimal},
+	                                                                              {"gainDb", decimal},
+	                                                                              {"q", decimal}});
+	CHECK(declared["crossover"] == std::vector<std::pair<std::string, ear::SettingKind>>{
+									   {"channels", wholeNumber}, {"freqHz", decimal}, {"slope", choice}});
+	CHECK(declared["delay"] ==
+	      std::vector<std::pair<std::string, ear::SettingKind>>{{"channels", wholeNumber}, {"ms", decimal}});
+	CHECK(declared["limiter"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"channels", wholeNumber},
+	                                                                                   {"ceilingDb", decimal},
+	                                                                                   {"releaseMs", decimal},
+	                                                                                   {"lookaheadMs", decimal},
+	                                                                                   {"link", boolean}});
+	CHECK(declared["compressor"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"channels", wholeNumber},
+	                                                                                      {"thresholdDb", decimal},
+	                                                                                      {"ratio", decimal},
+	                                                                                      {"kneeDb", decimal},
+	                                                                                      {"attackMs", decimal},
+	                                                                                      {"releaseMs", decimal},
+	                                                                                      {"makeupDb", decimal},
+	                                                                                      {"link", boolean},
+	                                                                                      {"key", boolean}});
+	CHECK(declared["gate"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"channels", wholeNumber},
+	                                                                                {"thresholdDb", decimal},
+	                                                                                {"hysteresisDb", decimal},
+	                                                                                {"rangeDb", decimal},
+	                                                                                {"attackMs", decimal},
+	                                                                                {"holdMs", decimal},
+	                                                                                {"releaseMs", decimal},
+	                                                                                {"link", boolean},
+	                                                                                {"key", boolean}});
+	CHECK(declared["tone"] == std::vector<std::pair<std::string, ear::SettingKind>>{
+								  {"freqHz", decimal}, {"levelDb", decimal}, {"channels", wholeNumber}});
 	CHECK(declared["airplay"] ==
 	      std::vector<std::pair<std::string, ear::SettingKind>>{{"name", text}, {"airplay2", boolean}});
 	CHECK(declared["file"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"path", text}});

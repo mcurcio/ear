@@ -452,7 +452,8 @@ struct NodeHost::Impl {
 		/// configured (T19).
 		void add(const NodeSpec& spec, std::shared_ptr<const NodeConfig> config, bool olderBlock, bool olderNode) {
 			ports_ = config->ports();
-			live_ = config->liveValues(); // the node's live values, seeded from its settings
+			meters_ = config->metersDeclared(); // the type's, the same for every configuration
+			live_ = config->liveValues();       // the node's live values, seeded from its settings
 			queued_ = std::move(config);
 			// A node added on a wedged loop fails before T1, with no block.
 			feed(aggregate_.add(lc::AddFacts{.disabled = spec.disabled,
@@ -648,7 +649,7 @@ struct NodeHost::Impl {
 			}
 			try {
 				blockPorts_ = ports_;
-				block_ = host_.blocks.make(name_, ports_, host_.format, *this);
+				block_ = host_.blocks.make(name_, ports_, host_.format, *this, meters_);
 			} catch (...) {
 				// A factory refuses through lost(), never by a throw, so one that throws has a bug of its own; it made
 				// nothing and NodeHost changed nothing yet, so the adapter's fault is its node's alone: told, and the
@@ -1026,7 +1027,7 @@ struct NodeHost::Impl {
 			for (const auto& [field, count] : transitions) book_->transitions(field, count, now, out);
 		}
 		/// A configuration's realtime channels, when its type's code may write any (an rt field, an event, a log code)
-		/// or read any (a trigger, a live row): each rt field's word starting at the field's initial value, each live
+		/// or read any (a trigger, a live row), or it has a meter to fold: each rt field's word starting at the field's initial value, each live
 		/// member's slot at the node's live value (docs/architecture.md#the-realtime-channels).
 		static std::unique_ptr<RealtimeChannels> realtimeChannels(const NodeConfig& config, RealtimeBell* bell,
 		                                                          SampleRate rate,
@@ -1037,8 +1038,9 @@ struct NodeHost::Impl {
 			const auto triggers = static_cast<std::size_t>(std::ranges::count(
 				config.actionsDeclared(), ActionDeclaration::Target::code, &ActionDeclaration::target));
 			std::vector<LiveMember> members = liveMembers(config.settingRows(), rate, live);
+			const std::size_t meters = config.metersDeclared().size();
 			if (!rt && config.eventsDeclared().empty() && config.logCodesDeclared().empty() && triggers == 0 &&
-			    members.empty())
+			    members.empty() && meters == 0)
 				return nullptr;
 			std::vector<RealtimeChannels::Initial> initial;
 			initial.reserve(fields.size());
@@ -1063,7 +1065,7 @@ struct NodeHost::Impl {
 				}
 				initial.push_back(one);
 			}
-			return std::make_unique<RealtimeChannels>(std::move(initial), bell, triggers, std::move(members));
+			return std::make_unique<RealtimeChannels>(std::move(initial), bell, triggers, std::move(members), meters);
 		}
 		/// Each live member of `rows` (docs/writing-a-node-type.md#live-rows), seeded at `live`: a ramp's length is
 		/// max(1, round(ms x rate / 1000)) frames, fixed per process since the graph rate is.
@@ -5499,6 +5501,7 @@ struct NodeHost::Impl {
 		lc::NodeAggregate aggregate_;
 		Ports ports_;
 		Ports blockPorts_;                          // the ports the block was made or last reshaped with
+		std::span<const MeterDeclaration> meters_;  // the type's meters (static storage), which the block reads
 		std::shared_ptr<const NodeConfig> queued_;  // the newest committed config, the next configure's
 		std::vector<std::uint64_t> live_;           // the node's live values (docs/architecture.md#live-values)
 		std::uint64_t version_ = 0;                 // queued_'s, as the aggregate compares it

@@ -194,6 +194,13 @@ json encodeAction(const ActionDeclaration& action) {
 	        {"args", std::move(args)}};
 }
 
+/// A type meter as types.get says it (docs/control-port.md#type-schemas): a reduction's max in dB too.
+json encodeMeter(const MeterDeclaration& meter) {
+	json out = {{"name", meter.name}, {"kind", meterKindName(meter.kind)}, {"help", meter.help}};
+	if (meter.kind == MeterKind::reduction) out["max"] = meter.max;
+	return out;
+}
+
 json encodeTypeSchema(const TypeSchema& schema) {
 	json settings = json::array();
 	for (const SettingRow* row : schema.settings) settings.push_back(encodeRow(*row));
@@ -209,6 +216,8 @@ json encodeTypeSchema(const TypeSchema& schema) {
 	for (const EventDeclaration& event : schema.events) events.push_back(encodeEventDeclaration(event));
 	json actions = json::array();
 	for (const ActionDeclaration& action : schema.actions) actions.push_back(encodeAction(action));
+	json meters = json::array();
+	for (const MeterDeclaration& meter : schema.meters) meters.push_back(encodeMeter(meter));
 	return {{"name", schema.name},
 	        {"settings", std::move(settings)},
 	        {"inputs", std::move(inputs)},
@@ -216,7 +225,8 @@ json encodeTypeSchema(const TypeSchema& schema) {
 	        {"reconfigureMs", schema.reconfigureDeadline.count()},
 	        {"status", std::move(status)},
 	        {"events", std::move(events)},
-	        {"actions", std::move(actions)}};
+	        {"actions", std::move(actions)},
+	        {"meters", std::move(meters)}};
 }
 
 TypeSchemas encodeTypeSchemas(std::span<const TypeSchema> schemas) {

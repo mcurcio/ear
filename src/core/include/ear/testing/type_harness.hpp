@@ -79,6 +79,15 @@ public:
 	std::uint64_t droppedFrames() const { return node_->droppedFrames(); }
 	std::vector<CompanionView> companionList() const { return node_->companionList(); }
 	std::size_t unwritten() const { return node_->unwritten(); }
+	/// Meter `Meter` of the spec since the last read (docs/writing-a-node-type.md#meters): a reduction's largest dB, a
+	/// light's whether on in any block; nothing when no block wrote it.
+	template <const auto& Meter> auto meter() {
+		static_assert(MetersOf<Spec>::template has<Meter>, "meter takes only its spec's meters");
+		const std::optional<float> fold = node_->meter(Meter.declaration().name);
+		if constexpr (std::remove_cvref_t<decltype(Meter)>::kind == MeterKind::light)
+			return fold ? std::optional<bool>(*fold != 0.0F) : std::nullopt;
+		else return fold ? std::optional<double>(*fold) : std::nullopt;
+	}
 	const std::vector<CompanionFake>& companions() const noexcept { return node_->companions(); }
 	const std::vector<RecordingRequest>& recordingRequests() const noexcept { return node_->recordingRequests(); }
 	/// The recordings on the harness's in-memory disk, by path (NodeHarness's recording calls).

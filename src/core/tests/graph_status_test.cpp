@@ -102,8 +102,8 @@ struct Blocks final : PortBlockFactory {
 	std::map<NodeName, PortBlockEvents*> events; // the latest block of each name
 	std::map<NodeName, Block*> made;             // the latest block of each name
 	Completions completions;
-	std::unique_ptr<PortBlock> make(const NodeName& node, const Ports&, const AudioFormat&,
-	                                PortBlockEvents& e) override {
+	std::unique_ptr<PortBlock> make(const NodeName& node, const Ports&, const AudioFormat&, PortBlockEvents& e,
+	                                std::span<const MeterDeclaration>) override {
 		events[node] = &e;
 		auto block = std::make_unique<Block>(completions);
 		made[node] = block.get();

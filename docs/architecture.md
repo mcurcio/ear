@@ -60,9 +60,10 @@ Each C++ package lives in `src/<package>/` with its own `CMakeLists.txt`, public
 | `ear_core` (`src/core`) | The desired graph (`DesiredGraph`: the one judge of every change, `plan` then `commit`); the node type contract (`NodeType`, settings tables, `TypeSpec`, the type's class and its contexts); the node framework (`NodeHost`, the node lifecycle machines, health, `NodeOperations`, the pass-through, companions, latency plans, the claim registry); the reconciler (route links and route status); levels; the graph read (`GraphStatus`); `FrameRing`. Beside it, for tests only, `ear_type_harness` (`ear/testing/`) | Any PipeWire call, socket, thread or file access. nlohmann/json is its only dependency |
 | `ear_runtime` (`src/runtime`) | The threads the node framework runs work on, behind `ear_core`'s interfaces: the I/O thread (`IoThread`, core's `IoExecutor`), the one thread for blocking work; the nodes' loops (`Loops`, core's `LoopAdapter`: the strand pool and each dedicated loop's thread) ([threads](#threads)); and the nodes' stores on disk (`ConfinedStores`, core's `StoreAdapter`, over the graph file folder) with the boot sweep of every declared store ([writing-a-node-type.md](writing-a-node-type.md#stores)); and the kernel's word on a port a claim names (`KernelPortProbe`, core's `PortProbe`, [writing-a-node-type.md](writing-a-node-type.md#claims)); and the processes under the nodes' programs (`Programs`, core's `ProgramAdapter`, on the `ear-programs` thread, which also reaps every orphan ear inherits: [writing-a-node-type.md](writing-a-node-type.md#programs)) | Policy (what a job means is its caller's; staging, a loop's state and the sources it left, when a store is narrowed, trusted or written, and who holds a claim, are `NodeHost`'s); PipeWire. No node type links it |
 | `ear_folder` (`src/folder`) | `ConfinedFolder`: a folder held open from boot, every path resolved beneath it by the kernel (`openat2` with `RESOLVE_BENEATH`); files replaced only if unchanged (`renameat2(RENAME_EXCHANGE)`); `requireApart`, the boot check that no two folders overlap | Following `..`, absolute paths or (for the graph file) any symlink |
-| `ear_node_white`, `ear_node_gain`, `ear_node_file`, `ear_node_card`, `ear_node_rtp`, `ear_node_sendspin`, `ear_node_airplay` (`src/nodes/<type>`) | One built-in node type each ([node-types.md](node-types.md)) | Another node type; PipeWire or the framework's threads (only `ear_core`'s interfaces: no type links `ear_pipewire`, `ear_runtime`, `ear_control`, `ear_config` or `ear_server`) |
+| `ear_node_white`, `ear_node_gain`, `ear_node_mix`, `ear_node_select`, `ear_node_eq`, `ear_node_crossover`, `ear_node_delay`, `ear_node_limiter`, `ear_node_compressor`, `ear_node_gate`, `ear_node_tone`, `ear_node_file`, `ear_node_card`, `ear_node_rtp`, `ear_node_sendspin`, `ear_node_airplay` (`src/nodes/<type>`) | One built-in node type each ([node-types.md](node-types.md)) | Another node type; PipeWire or the framework's threads (only `ear_core`'s interfaces: no type links `ear_pipewire`, `ear_runtime`, `ear_control`, `ear_config` or `ear_server`) |
 | `ear_all_node_types` (`src/all_node_types`) | `allNodeTypes()`, the one list of node types, generated at configure from the folders in `src/nodes/` | Naming a type by hand |
 | `ear_pipewire` (`src/pipewire`) | The in-process engine and the adapters that implement `ear_core`'s interfaces: port blocks, links, live ports, sinks, sources, engine companions (sound cards, module-run converters: RTP receivers and pipe receivers), the main-loop executor, the engine's log ([engine.md](engine.md)); the callback boundary every C callback ear gives PipeWire goes through ([below](#the-callback-boundary)) | Policy; a C callback registered outside the boundary |
+| `ear_dsp` (`src/dsp`) | The realtime-safe signal blocks the processing node types share, each `noexcept` and allocation-free after construction: dB and factor conversion (`level.hpp`); `DelayLine`, a line of a fixed length, and `TapCrossfade`, the linear fade between two of its taps; `EqualPowerFade`, the equal-power fade between sources and silence; `Svf`, a TPT state-variable filter with the RBJ cookbook's eight responses, `OnePole`, a first-order TPT section, `Cascade` of either, and `LinkwitzRiley`, a split into low and high at 12, 24 or 48 dB an octave (`svf.hpp`, `linkwitz_riley.hpp`: [writing-a-node-type.md](writing-a-node-type.md#filters)); `GainComputer`, a compressor's static curve with a soft knee, `PeakFollower`, a gain reduction smoothed at an attack and a release, and `SlidingMin`, the minimum over any window up to its length (`dynamics.hpp`: [writing-a-node-type.md](writing-a-node-type.md#dynamics)); `ChannelStates<T>`, a type's state per channel kept in its instance and viewed by its codes ([writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)) | A thread, a clock, PipeWire, or anything of ear's but `ear_core`'s `SampleRate` and `FrameClock` |
 | `ear_mdns` (`src/mdns`) | A node's mDNS listing (`Advertiser`, its `Listing` and `listingRefused`): one DNS-SD service instance probed, renamed on a clash, announced, answered and said goodbye to over its own socket on port 5353, run on whichever loop of the node type keeps it ([node-types.md](node-types.md#mdns)); mjansson/mdns, privately. Its waits (RFC 6762's protocol time) are a timerfd of its own behind its descriptor, an epoll its owner's loop watches | A thread; anything of ear's |
 | `ear_output` (`src/output`) | Where standard output goes: the output thread, the capture of descriptors 1 and 2, the main-loop watchdog ([output-records.md](output-records.md)) | A record's text |
 | `ear_control` (`src/control`) | Standard output's one encoder (`StatusLog`); the JSON-RPC protocol (envelope, decoding, commands, events, sessions); the wire types of the graph file and the lifecycle; `MainLoopGateway`, the one crossing between the main loop and the control thread | Sockets; graph rules; knobly |
@@ -72,13 +73,14 @@ Each C++ package lives in `src/<package>/` with its own `CMakeLists.txt`, public
 | `web/` | The graph editor (React, React Flow, Vite; [editor.md](editor.md)) | Graph rules: it draws only what ear announced and never parses knobly |
 
 **Dependency rules.** Dependencies point one way: `ear_core` is below everything; the node types,
-`ear_runtime`, `ear_pipewire`, `ear_control` and `ear_config` depend on it; `ear_control` is below
+`ear_dsp`, `ear_runtime`, `ear_pipewire`, `ear_control` and `ear_config` depend on it; `ear_control` is below
 `ear_server` and `ear_config`; `ear_folder` is below `ear_runtime`, `ear_node_sendspin` and
-`ear_config`; `ear_mdns` is below the node types that keep a listing (`ear_node_sendspin`, `ear_node_airplay`); `ear`
-links all of them, and links the node types only through `ear_all_node_types`. No node type links
-another, nor `ear_runtime`, `ear_pipewire`, `ear_control`, `ear_config` or `ear_server` (configure
-refuses each, `cmake/NodeType.cmake`); a node type may link `ear_mdns`, which is no node type.
-`ear_output`, `ear_folder` and `ear_mdns` depend on nothing of ear's. No Boost,
+`ear_config`; `ear_mdns` is below the node types that keep a listing (`ear_node_sendspin`, `ear_node_airplay`), and
+`ear_dsp` below those that share its blocks (`ear_node_gain`, `ear_node_mix`, `ear_node_select`, `ear_node_eq`, `ear_node_crossover`, `ear_node_delay`, `ear_node_limiter`, `ear_node_compressor`, `ear_node_gate`, `ear_node_tone`); `ear` links all of them, and links the
+node types only through `ear_all_node_types`. No node type links another, nor `ear_runtime`, `ear_pipewire`, `ear_control`,
+`ear_config` or `ear_server` (configure refuses each, `cmake/NodeType.cmake`); a node type may link `ear_mdns` and
+`ear_dsp`, which are no node types: what two types share goes there, below them. `ear_output`, `ear_folder` and
+`ear_mdns` depend on nothing of ear's, and `ear_dsp` on `ear_core` alone. No Boost,
 knobly or sendspin-cpp type appears in a public header.
 
 **An interface lives with the package that consumes it.** `node_host.hpp` declares
@@ -473,6 +475,7 @@ never touches a queue, a lock or a clock of its own.
 | A live slot (in) | one `std::atomic<std::uint64_t>` per live member (a decimal's bits, a whole number, a boolean 0 or 1, a choice's index), written by the main loop ([writing-a-node-type.md](writing-a-node-type.md#live-rows)) | 256 live members per type, each family at its count row's maximum | none: the word holds the latest |
 | The generation word (in) | one `std::atomic<std::uint64_t>`: the write count in its low 32 bits, moved after each batch of slot writes, and the snap epoch in its high 32, moved before each drive; stored with release by the main loop, its one writer, which keeps its own copy, so neither side needs a read-modify-write | one | — |
 | Ramp and step state | per member, the code's alone: a ramp's ends, first frame and last unsteady frame, a step's value, its value before its last edge and where that edge was | as the slots | — |
+| A meter's fold | per meter, a float and a written bit, the code's alone: `io.meter` folds into it (the largest, a light as 0 or 1) and the port block takes it at each level window's end (`AudioCode::takeMeters`), both on the one data loop in one `process` callback, so no atomic ([writing-a-node-type.md](writing-a-node-type.md#meters)) | 8 meters per type | none: a fold |
 
 `io.set` stores the word and, when the value differs from the last one the code wrote (its
 initial value before any), counts a transition and puts a status record in the ring. `io.raise` and
@@ -509,6 +512,14 @@ start after a stop), never before a swap, since the block cannot tell a drive fr
 the node was stopped or not yet driven are taken at once under the drive's own fade-in
 ([fades](#fades)), and a code a change swaps in goes on with every ramp and step where the old one
 left it.
+
+**The meters' fold.** A spec with meters has channels, and its code loads the generation word in every block, as a
+spec with live members does (a spec with meters alone loads it and nothing else). When the snap epoch moved, the
+advance clears every meter's fold and written bit before that block's `process`, so each drive starts the fold
+afresh: a stop usually lands partway through a level window, after the code folded part of it, and without the
+clear a gate stopped while open would read `open` in the first window after it starts again closed. The epoch never
+moves before a swap, so a code a change swaps in carries the fold on. The port block hands the fold over through
+the code in it at the window's end ([engine.md](engine.md#levels)), which clears it for the next window.
 
 #### Live values
 
@@ -1265,5 +1276,7 @@ frequency or block size while ear runs; arm64 images (which wait on a port added
 failing only the node that owns it (today it ends the process); the `sendspin` library's log lines attributed to their node;
 and the converter companion's set and tracked modes ([the timing model](#the-timing-model)); `file`'s `path` and
 `card`'s `card` changed in place, and values a node learns itself (a `sendspin` server's volume, an AirPlay sender's) as
-live rows ([design/live-follow-ons.md](design/live-follow-ons.md)). The design pages for the unbuilt slices
+live rows ([design/live-follow-ons.md](design/live-follow-ons.md)); the editor's drawing of the type meters
+([design/editor-meters.md](design/editor-meters.md)); and processing types no one has needed yet
+([node-types.md](node-types.md#what-needs-no-type)). The design pages for the unbuilt slices
 remain in `docs/design/`.

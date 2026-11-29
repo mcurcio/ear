@@ -15,11 +15,14 @@ import {
   confirmWords,
   edit,
   fieldsOf,
+  groupsOf,
   memberNumber,
   patchOf,
   rowOfKey,
+  tableCaption,
   takeEar,
   type ApplyStep,
+  type FieldGroup,
   type Draft,
   type SetClient,
 } from "./form";
@@ -575,5 +578,128 @@ describe("indexed families", () => {
     expect(rowOfKey(schema, "trimDb.64")?.key).toBe("trimDb.64");
     expect(memberNumber("invert.12", "invert")).toBe(12);
     expect(edit(schema, {}, none, "trimDb.0", "1").size).toBe(0);
+  });
+});
+
+describe("families that share a count row are one table", () => {
+  const schemas = (() => {
+    const answer = messagesOf(fixtures.types.messages).find(
+      (message) => "result" in message && typeof message.result === "object" && message.result !== null && "typeSchemas" in message.result,
+    ) as { result: TypesResult } | undefined;
+    return answer?.result.typeSchemas ?? [];
+  })();
+  const schemaNamed = (name: string) => {
+    const schema = schemas.find((one) => one.name === name);
+    if (schema === undefined) throw new Error(`types.json has no ${name} schema`);
+    return schema;
+  };
+  /** Each group as what it draws: a plain field's key, a list's family, or a table's count row and columns. */
+  const shape = (groups: FieldGroup[]) =>
+    groups.map((group) =>
+      group.table !== undefined
+        ? `table ${group.table.by}: ${group.table.columns.map((column) => column.family).join(", ")}`
+        : group.family !== undefined
+          ? `list ${group.family}`
+          : group.fields[0]!.key,
+    );
+  /** A table's rows as member number, inactive, and each cell's key ("-" for none). */
+  const rowsOf = (group: FieldGroup | undefined) =>
+    (group?.table?.rows ?? []).map((row) => [row.member, row.inactive, row.cells.map((cell) => cell?.key ?? "-").join(" ")]);
+  const tableIn = (groups: FieldGroup[]) => groups.find((group) => group.table !== undefined);
+
+  it("gain's trimDb.N and invert.N by channels, a row per channel, from the schema's count rows alone", () => {
+    const gain = schemaNamed("gain");
+    const groups = groupsOf(fieldsOf(gain, {}, none));
+    expect(shape(groups)).toStrictEqual(["channels", "gainDb", "mute", "table channels: trimDb, invert"]);
+    const table = tableIn(groups)!;
+    expect(rowsOf(table)).toStrictEqual([
+      [1, false, "trimDb.1 invert.1"],
+      [2, false, "trimDb.2 invert.2"],
+    ]);
+    expect(tableCaption(table.table!)).toBe("trimDb and invert by channels");
+    const [trim, invert] = table.table!.columns;
+    expect([trim!.unit, trim!.hints, trim!.live]).toStrictEqual(["dB", ["live, ramped"], true]);
+    expect([invert!.unit, invert!.hints, invert!.live]).toStrictEqual([undefined, ["live, ramped"], true]);
+    // Each cell is the member's own field: its control, its value and its family's rule.
+    const cell = table.table!.rows[1]!.cells[0]!;
+    expect([cell.key, cell.control, cell.min, cell.max, cell.family, cell.member]).toStrictEqual(["trimDb.2", "decimal", -24, 24, "trimDb", 2]);
+  });
+
+  it("eq's four band families by bands, and mix's two input families by inputs with masterDb after the table", () => {
+    const eq = schemaNamed("eq");
+    const eqGroups = groupsOf(fieldsOf(eq, { bands: 3 }, none));
+    expect(shape(eqGroups)).toStrictEqual(["channels", "bands", "table bands: type, freqHz, gainDb, q"]);
+    expect(rowsOf(tableIn(eqGroups))).toStrictEqual([
+      [1, false, "type.1 freqHz.1 gainDb.1 q.1"],
+      [2, false, "type.2 freqHz.2 gainDb.2 q.2"],
+      [3, false, "type.3 freqHz.3 gainDb.3 q.3"],
+    ]);
+    expect(tableIn(eqGroups)!.table!.rows[0]!.cells.map((cell) => cell!.control)).toStrictEqual([
+      "select",
+      "decimal",
+      "decimal",
+      "decimal",
+    ]);
+    const mix = schemaNamed("mix");
+    const mixGroups = groupsOf(fieldsOf(mix, { inputs: 3 }, none));
+    expect(shape(mixGroups)).toStrictEqual(["inputs", "channels", "table inputs: levelDb, mute", "masterDb"]);
+    expect(rowsOf(tableIn(mixGroups)).map(([member]) => member)).toStrictEqual([1, 2, 3]);
+  });
+
+  it("a family alone on its count row stays a list of its members", () => {
+    const delay = schemaNamed("delay");
+    expect(shape(groupsOf(fieldsOf(delay, {}, none)))).toStrictEqual(["channels", "list ms"]);
+  });
+
+  it("takes in a family the schema lists later, at the first one's place, every field drawn once", () => {
+    const rows = (rowsFixture as unknown as { typeSchemas: TypeSchema[] }).typeSchemas[0];
+    const fields = fieldsOf(rows, { cutoffHz: 1000 }, none);
+    const groups = groupsOf(fields);
+    // rows.json's curve.N is by channels too, after shape and mode: its column joins the table.
+    expect(shape(groups).slice(4, 8)).toStrictEqual(["channels", "table channels: trimDb, invert, curve", "shape", "mode"]);
+    expect(rowsOf(tableIn(groups))).toStrictEqual([
+      [1, false, "trimDb.1 invert.1 curve.1"],
+      [2, false, "trimDb.2 invert.2 curve.2"],
+    ]);
+    expect(groups.flatMap((group) => group.fields.map((field) => field.key)).sort()).toStrictEqual(
+      fields.map((field) => field.key).sort(),
+    );
+  });
+
+  it("follows the count's draft, and greys a row above it with its words, a family with no such member an empty cell", () => {
+    const eq = schemaNamed("eq");
+    const settings = { bands: 2, "type.4": "notch" };
+    const groups = groupsOf(fieldsOf(eq, settings, none));
+    expect(rowsOf(tableIn(groups))).toStrictEqual([
+      [1, false, "type.1 freqHz.1 gainDb.1 q.1"],
+      [2, false, "type.2 freqHz.2 gainDb.2 q.2"],
+      [3, true, "type.3 - - -"],
+      [4, true, "type.4 - - -"],
+    ]);
+    const kept = tableIn(groups)!.table!.rows[3]!;
+    expect(kept.kept).toBe("kept; not used while bands is 2");
+    expect(kept.cells[0]!.value).toBe("notch");
+    // The column's hints are the family's, never an inactive member's words.
+    expect(tableIn(groups)!.table!.columns[0]!.hints).toStrictEqual(["live"]);
+    const raised = edit(eq, settings, none, "bands", "4");
+    expect(rowsOf(tableIn(groupsOf(fieldsOf(eq, settings, raised)))).map(([, inactive]) => inactive)).toStrictEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("keeps each cell's draft, its problem and ear's refusal under the member it names", () => {
+    const gain = schemaNamed("gain");
+    const drafts = edit(gain, {}, none, "trimDb.1", "30");
+    const groups = groupsOf(fieldsOf(gain, {}, drafts, { key: "invert.2", detail: "is refused" }));
+    const cells = tableIn(groups)!.table!.rows.flatMap((row) => row.cells);
+    expect(cells.map((cell) => [cell!.key, cell!.drafted, cell!.problem])).toStrictEqual([
+      ["trimDb.1", true, "must be a number of dB from -24 to 24"],
+      ["invert.1", false, undefined],
+      ["trimDb.2", false, undefined],
+      ["invert.2", false, "is refused"],
+    ]);
   });
 });

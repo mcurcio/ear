@@ -555,6 +555,8 @@ public:
 				static_cast<spec_detail::BankBoundCode&>(*erased.own())
 					.bind(context_->ports(), context_->realtime(), settings_->familyCounts());
 			} else {
+				static_assert(MetersOf<Spec>::count == 0,
+				              "a spec with meters answers with a code of its own, never a pass-through");
 				static_assert(!spec_detail::needsCode<Spec>,
 				              "a spec with writer::rt fields, log codes, triggers or live rows answers with "
 				              "a code of its own, never a pass-through");
@@ -768,6 +770,8 @@ public:
 			static_cast<spec_detail::BankBoundCode&>(*erased.own())
 				.bind(context_->ports(), context_->realtime(), settings_->familyCounts());
 		} else {
+			static_assert(MetersOf<Spec>::count == 0,
+			              "a spec with meters answers with a code of its own, never a pass-through");
 			static_assert(!spec_detail::needsCode<Spec>,
 			              "a spec with writer::rt fields, log codes, triggers or live rows answers with "
 			              "a code of its own, never a pass-through");
@@ -1094,6 +1098,7 @@ public:
 	std::span<const EventDeclaration> eventsDeclared() const override { return EventsOf<Spec>::declared; }
 	std::span<const LogCodeDeclaration> logCodesDeclared() const override { return LogCodesOf<Spec>::declared; }
 	std::span<const ActionDeclaration> actionsDeclared() const override { return ActionsOf<Spec>::declared; }
+	std::span<const MeterDeclaration> metersDeclared() const override { return MetersOf<Spec>::declared; }
 	std::span<const SettingRow* const> settingRows() const override { return Spec.settings.rows(); }
 	std::vector<std::uint64_t> liveValues() const override { return settings_.parsedLive(); }
 	std::expected<void, std::string> checkLive(std::span<const std::uint64_t> live) const override {
@@ -1153,7 +1158,8 @@ template <const auto& Spec, class Type> class SpecNodeType final : public NodeTy
 public:
 	SpecNodeType() noexcept
 		: NodeType(Spec.settings, StoresOf<Spec>::declared, Spec.lifecycle.reconfigureDeadline, BanksOf<Spec>::declared,
-	               StatusOf<Spec>::declared, EventsOf<Spec>::declared, ActionsOf<Spec>::declared) {}
+	               StatusOf<Spec>::declared, EventsOf<Spec>::declared, ActionsOf<Spec>::declared,
+	               MetersOf<Spec>::declared) {}
 
 private:
 	/// The table's walk passed: the class's check, a rule across settings, then the config.

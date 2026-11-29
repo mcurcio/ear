@@ -811,7 +811,8 @@ The pairs are the pass-through's, so a card block forwards the card's playback l
 `latencyMs` is its `beyond` entry on `from_rtp` (`moduleRunDelay`; rtp-source's ports report zero,
 not the buffer, resampling or not),
 which the framework adds and `rtp`'s pass-through carries to `stream`. A configuration declares its
-own with `declareLatency` (no shipped type does today); `sendspin`'s source on `from_server` (its
+own with `declareLatency`: `gain` declares `in` to `out` with no delay, so its code carries latency both ways
+([node-types.md](node-types.md#gain)); `sendspin`'s source on `from_server` (its
 inside bank of what the server sends) adds its ring beyond that bank, which its pass-through carries
 to `from`, and its pair from `to` to `to_server` (its sink's bank) adds nothing, so the sink's
 chunks carry what lies upstream of `to`. Frames are at the
@@ -844,6 +845,9 @@ it is read ([graph-file.md](graph-file.md#rates)).
 - **`framesCeil(duration)`** rounds up, exactly for any period (a thirtieth of a second is
   `ceil(rate / 30)` frames), and **`framesNearest(ns)`** rounds to the nearest frame, halves away
   from zero, worked out in integers.
+- **`cyclesPerFrame(hertz)`** is a frequency as cycles per frame, hertz over the rate in `double` (half the rate is
+  0.5): a filter's tuning and an oscillator's step, so a type that takes a frequency never reads the rate's number
+  ([writing-a-node-type.md](writing-a-node-type.md#filters)).
 - **`heardRawNs(startRawNs, offset, downstream)`**: frame `offset` of a cycle that started at
   `startRawNs` is heard once its downstream's most has played. `sendspin`'s progress uses it, and so
   does a source's clock that dates what played, from its tick's start and `playback`
@@ -1330,6 +1334,25 @@ the block's triple-buffer mailbox (no lock, no allocation) and rings the level b
 most once per window; only the realtime side remembers which window it rang for, so a bell answered
 without reading never silences later windows. `latestLevels()` returns one window for every block
 that has one, the oldest latest window, since blocks publish one after another within a cycle.
+
+Every publish also carries the block's window before it, so a reader that meets the realtime thread half way through
+a cycle's blocks (some have published window N, some not yet) takes window N - 1 from every block: one snapshot is
+one window.
+
+**Type meters.** A type's meters ([writing-a-node-type.md](writing-a-node-type.md#meters)) ride in the same mailbox
+slot as its ports' levels: `PortBlockFactory::make` takes the type's meter declarations, every slot's latest and
+previous window holds a reading per meter, sized when the block is made, and each publish copies the readings into
+the previous window as it does the levels. So a node's meters and its ports' levels are always one window, also when a
+snapshot takes a block's previous window. In the cycle that crosses the window's end, after the code's `process`, the
+block takes each meter's fold through the code in it (`AudioCode::takeMeters`, which clears the fold), on the data
+loop in the same callback as the fold, so nothing waits. A window has a reading of a meter only when, at its end, a
+code is in the block and it wrote that meter: so a window whose end finds the block silent has none, both one in
+which no code ran (a stop's silence) and one in which the code ran for part of the window before a stop. A code a
+stop released is not the block's to call, and what it folded is cleared by the next drive's snap
+([architecture.md](architecture.md#the-realtime-channels)). `NodeLevels` carries the readings (`MeterLevel`: name,
+kind, value) for the meters that have one (`ear_pipewire_tests`: the mailbox's previous window carries them; on the
+real data loop a test type's readings arrive in its ports' window, a stop's windows have none, a light on at the stop
+reads off after the start, and a code swapped in during a window carries the fold on).
 
 ## The realtime bell
 

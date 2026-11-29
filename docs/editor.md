@@ -120,7 +120,8 @@ model; nothing of ear's look was kept for its own sake.
   `Select`, `TextInput` or `Checkbox`; the owner deferred a schema form of patchbay's), the live controls' faders and
   knobs (`LiveControls.tsx`: patchbay draws no range control, so the track, dial and hidden range input are ear's, in
   patchbay's tokens, and their number field and steppers patchbay's `TextInput` and `Button`s,
-  [below](#live-numbers-faders-and-knobs)), a family's strip behind a disclosure, the node panel's diagnostics
+  [below](#live-numbers-faders-and-knobs)), a family's strip behind a disclosure and the families' tables (a plain
+  table, each cell's control patchbay's, [below](#the-settings-form)), the node panel's diagnostics
   and activity lists, the inspector's several-selected list, the
   companions' list in the node panel, the minimap's state colours and the wordmark. `editor.css` gives these plain
   controls ear's base rules, which pass by every `pb-` element.
@@ -605,6 +606,23 @@ text over JSON, so the toggle's other side is the node's own statement.
   than 8 members is a compact strip behind a disclosure ("trimDb.1 to trimDb.16, 16 members"),
   closed until opened, so a 64-channel `gain` does not bury the fields after it (`form.ts`'s
   `groupsOf`).
+- **Families that share a count row are one table** (`form.ts`'s `groupsOf`), found from the
+  schema's `indexed.by` alone: `gain`'s `trimDb.N` and `invert.N` by `channels`, `mix`'s `levelDb.N`
+  and `mute.N` by `inputs`, `eq`'s `type.N`, `freqHz.N`, `gainDb.N` and `q.N` by `bands`. It is drawn
+  where the first of them is in the schema's order, a family listed later joining it there; a
+  column per family in that order, its header the family's key, unit and hints (and its help and
+  `onlyWithout`), said once for every member; a row per member number, its header the number. Each
+  cell is the member's own field, drawn and sent as the list draws it (a select, a switch, a
+  fader, a number), named by its key for screen readers (the table's caption, for them alone,
+  says "trimDb and invert by channels"), with its draft's edge, its problem and "changed on ear"
+  under it. A row above the count is greyed, its header saying "kept; not used while bands is 2",
+  and a family with no such member leaves its cell empty: only what the node or a draft gives is
+  drawn above the count, as in a list. A table of more than 8 rows is a strip behind a disclosure
+  ("trimDb and invert by channels, 1 to 16, 16 rows"). A family alone on its count row (`delay`'s
+  `ms.N`) stays a list: a table of one column would be the list. The table scrolls sideways in its
+  own box when the inspector is narrower than it. *Why:* four lists of eight that the eye must line
+  up by number are no way to set a band; the schema already says each family's count row, so
+  nothing names a type.
 - **Hints from the schema alone**, beside each field: "live, ramped" for `change: live` with a ramp
   and "live" for one with a step, "applies in place" for `change: inPlace`,
   "restarts the node" for `restart`, followed by its `restartReason` ("restarts the node: card has no
@@ -656,7 +674,7 @@ while the node plays, with no restart and no Apply: ear [retunes](architecture.m
 | live ramped decimal, with feature `gestures` | a fader mapped by its `taper`, with a number field beside it | a gesture ([below](#gestures-in-the-editor)); the field by `node.set` on Enter |
 | live flag, live choice | a switch, a select | `node.set` at once, with the `alsoChanged` notice ([above](#the-settings-form)) |
 | live whole number, live stepped decimal, and a live ramped decimal without `gestures` | steppers (− and +) and a number field | `node.set` on Enter or a step |
-| family | one control per member, as its kind; above 8 members a compact strip behind a disclosure ([above](#the-settings-form)) | as its kind |
+| family | one control per member, as its kind, in its family's column of a table when it shares its count row; above 8 members or rows a compact strip behind a disclosure ([above](#the-settings-form)) | as its kind |
 | restart row | as before, its hint "restarts the node: <restartReason>" | Apply, which asks first |
 
 *Why only ramped decimals drag:* a stepped row has no value between two to drag through, and a
@@ -689,7 +707,7 @@ the focus. The wheel moves only a focused control, 1% a notch, and then never sc
 |---|---|
 | `linear` | `min + t × (max − min)` |
 | `log` | `min × (max / min)^t`, only when `min` is above 0 |
-| `db` | piecewise linear through (0, min), (0.10, -60), (0.25, -40), (0.45, -20), (0.60, -10), (0.75, 0), (1, max), only when `min` is below -60 and `max` above 0 |
+| `db` | piecewise linear through (0, min), (0.10, -60), (0.25, -40), (0.45, -20), (0.60, -10), (0.75, 0), (1, max), only when `min` is -60 or below and `max` 0 or above, as ear allows ([writing-a-node-type.md](writing-a-node-type.md#decimal-rows)); a point at or below `min` is dropped (from -60 exactly the curve starts at (0, -60)), and on a range that ends at 0 dB the points are stretched over the whole travel, each at its travel ÷ 0.75, so 0 dB is at 1 (a threshold from -90 to 0 has -60 at 0.133 and -10 at 0.8) |
 
 A row whose taper cannot be drawn as asked maps linearly, and a `dB` unit does not imply the `db`
 taper (`trimDb`, from -24 to +24, is `linear`). The value is shown at the row's `decimals` with its
@@ -1029,6 +1047,11 @@ takes its defaults, which `meters.test.ts` pins to what this section says.
   through refs, animating on animation frames only while the tick is above the live peak or the lamp is lit. A
   closed connection resets it: the bar empty, the hold and the lamp forgotten.
 - **Times** are taken on the browser's monotonic clock, as [Recent marks](#recent-marks) does.
+- **Type meters' readings** (feature `meters`, [control-port.md](control-port.md#levels)) are kept by the level store
+  beside the levels: `meter(node, name)` is a reduction's dB, a light's state, or `null` for no reading (a snapshot
+  that lacks it), and `subscribeMeter` tells a listener only when that meter's reading changed. A closed connection
+  clears them with the levels. Nothing draws them yet: the bar and lamp wait on patchbay's components
+  ([design/editor-meters.md](design/editor-meters.md)).
 
 ## A node's health
 

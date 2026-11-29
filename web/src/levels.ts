@@ -2,10 +2,15 @@
 // notification is a complete snapshot, so it replaces the store: a node missing from
 // it has no level and reads silent. Listeners are per port, so at 30 messages a second only the
 // meters and wires whose port changed re-render, never the whole canvas. The wires' scale is here, the same -60 dBFS
-// floor as patchbay's Meter (docs/editor.md#meters).
-import type { Level, Notifications, PortRef } from "./protocol";
+// floor as patchbay's Meter (docs/editor.md#meters). The type meters' readings (feature meters) ride in the same
+// snapshot and are kept beside the levels, their listeners per node and meter: a meter missing from a snapshot reads
+// no reading (null), never its last value.
+import type { Level, MeterReadings, Notifications, PortRef } from "./protocol";
 
 export type LevelSnapshot = Notifications["levels"]["nodes"];
+export type MeterSnapshot = { [node: string]: MeterReadings };
+/** A meter's reading: a reduction's dB, a light's state, or null for no reading. */
+export type MeterValue = number | boolean | null;
 
 /** The quietest level a meter shows; anything quieter (and silence) reads as this. */
 export const floorDb = -60;
@@ -40,17 +45,29 @@ export function wireLevel(store: LevelStore, route: { from: PortRef }): Level {
 
 export class LevelStore {
   private snapshot: LevelSnapshot = {};
+  private meters: MeterSnapshot = {};
   private readonly listeners = new Map<string, Map<string, Set<() => void>>>();
+  private readonly meterListeners = new Map<string, Map<string, Set<() => void>>>();
+
+  /** The meter's reading in the latest snapshot; null when it has none (no reading). */
+  meter(node: string, name: string): MeterValue {
+    return this.meters[node]?.[name] ?? null;
+  }
 
   /** The port's latest level; [0, 0] when the latest snapshot has none for it. */
   get(node: string, port: string): Level {
     return this.snapshot[node]?.[port] ?? silent;
   }
 
-  /** Replaces every level with this snapshot and tells the listeners of each port that changed. */
-  replace(next: LevelSnapshot): void {
+  /**
+   * Replaces every level and meter reading with this snapshot (meters absent: an ear without the feature, so none) and
+   * tells the listeners of each port and each meter that changed.
+   */
+  replace(next: LevelSnapshot, meters: MeterSnapshot = {}): void {
     const previous = this.snapshot;
+    const previousMeters = this.meters;
     this.snapshot = next;
+    this.meters = meters;
     const told: Array<() => void> = [];
     for (const [node, ports] of this.listeners) {
       for (const [port, listeners] of ports) {
@@ -59,25 +76,45 @@ export class LevelStore {
         if (before[0] !== after[0] || before[1] !== after[1]) told.push(...listeners);
       }
     }
+    for (const [node, names] of this.meterListeners) {
+      for (const [name, listeners] of names) {
+        if ((previousMeters[node]?.[name] ?? null) !== (meters[node]?.[name] ?? null)) told.push(...listeners);
+      }
+    }
     for (const listener of told) listener();
   }
 
-  /** Everything reads silent (the connection is gone, so nothing is measured). */
+  /** Everything reads silent and every meter no reading (the connection is gone, so nothing is measured). */
   clear(): void {
-    this.replace({});
+    this.replace({}, {});
+  }
+
+  /** Calls `listener` whenever this meter's reading changes (no reading included); returns the unsubscribe. */
+  subscribeMeter(node: string, name: string, listener: () => void): () => void {
+    return subscribeIn(this.meterListeners, node, name, listener);
   }
 
   /** Calls `listener` whenever this port's level changes; returns the unsubscribe. */
   subscribe(node: string, port: string, listener: () => void): () => void {
-    let ports = this.listeners.get(node);
-    if (ports === undefined) this.listeners.set(node, (ports = new Map()));
-    let set = ports.get(port);
-    if (set === undefined) ports.set(port, (set = new Set()));
-    set.add(listener);
-    return () => {
-      set.delete(listener);
-      if (set.size === 0 && ports.get(port) === set) ports.delete(port);
-      if (ports.size === 0 && this.listeners.get(node) === ports) this.listeners.delete(node);
-    };
+    return subscribeIn(this.listeners, node, port, listener);
   }
+}
+
+/** Adds `listener` under node and key in `listeners`; the unsubscribe removes it and any map it left empty. */
+function subscribeIn(
+  listeners: Map<string, Map<string, Set<() => void>>>,
+  node: string,
+  key: string,
+  listener: () => void,
+): () => void {
+  let keys = listeners.get(node);
+  if (keys === undefined) listeners.set(node, (keys = new Map()));
+  let set = keys.get(key);
+  if (set === undefined) keys.set(key, (set = new Set()));
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0 && keys.get(key) === set) keys.delete(key);
+    if (keys.size === 0 && listeners.get(node) === keys) listeners.delete(node);
+  };
 }

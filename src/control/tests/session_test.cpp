@@ -953,8 +953,18 @@ TEST_CASE("levels.json: levels.subscribe, then complete snapshots", "[session][l
 	w.onControl([&] { w.hub->levelsPublished(); });
 	w.levels.latest = {{"rec", 3200, {{"record.left", {0.9991F, 0.5779F}}, {"record.right", {0.0F, 0.0F}}}}};
 	w.onControl([&] { w.hub->levelsPublished(); });
+	// The test type rows's probe: both meters read in one window, then none once it stopped.
+	const ear::NodeLevels rec{"rec", 4800, {{"record.left", {0.9991F, 0.5779F}}, {"record.right", {0.0F, 0.0F}}}};
+	w.levels.latest = {{"probe",
+	                    4800,
+	                    {{"out.mono", {0.5F, 0.35362F}}},
+	                    {{"reduction", ear::MeterKind::reduction, 4.2F}, {"open", ear::MeterKind::light, 1.0F}}},
+	                   rec};
+	w.onControl([&] { w.hub->levelsPublished(); });
+	w.levels.latest = {{"probe", 6400, {{"out.mono", {0.0F, 0.0F}}}}, rec};
+	w.onControl([&] { w.hub->levelsPublished(); });
 	checkMessages(out, document["messages"]);
-	CHECK(out.levels.size() == 2);
+	CHECK(out.levels.size() == 4);
 }
 
 TEST_CASE("graph-file.json: file changes come before the events they cause, and both before the response",

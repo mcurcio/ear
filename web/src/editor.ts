@@ -123,7 +123,8 @@ export class Editor {
           void this.types.sync(graph, (params) => this.client.call("types.get", params));
         }
         if ("method" in message && message.method === "levels") {
-          this.levels.replace((message.params as Notifications["levels"]).nodes);
+          const levels = message.params as Notifications["levels"];
+          this.levels.replace(levels.nodes, levels.meters);
         }
         // A warn or error event is a toast too (docs/editor.md#status-events-and-diagnostics).
         const raised = this.activity.apply(message);

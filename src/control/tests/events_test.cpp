@@ -131,7 +131,28 @@ TEST_CASE("A levels notification holds every node given, linear to 4 decimals", 
 		{"rec", 3200, {{"record.left", {0.9991F, 0.5779F}}, {"record.right", {0.0F, 0.0F}}}}};
 	CHECK(json::parse(encodeLevels(recOnly)) == m[3]);
 	CHECK(json::parse(encodeLevels({})) ==
-	      json::parse(R"({"jsonrpc": "2.0", "method": "levels", "params": {"nodes": {}}})"));
+	      json::parse(R"({"jsonrpc": "2.0", "method": "levels", "params": {"nodes": {}, "meters": {}}})"));
+}
+
+TEST_CASE("A levels notification carries each node's meter readings of the window, one decimal, a light true or false",
+          "[events][levels][protocol][meters]") {
+	using ear::MeterKind;
+	const json m = fixture("levels")["messages"];
+	const ear::NodeLevels rec{"rec", 4800, {{"record.left", {0.9991F, 0.5779F}}, {"record.right", {0.0F, 0.0F}}}};
+	const std::vector<ear::NodeLevels> reading{
+		{"probe",
+	     4800,
+	     {{"out.mono", {0.5F, 0.35362F}}},
+	     {{"reduction", MeterKind::reduction, 4.2381F}, {"open", MeterKind::light, 1.0F}}},
+		rec};
+	CHECK(json::parse(encodeLevels(reading)) == m[4]);
+	// Stopped: its ports' levels, silent, and no reading of either meter.
+	const std::vector<ear::NodeLevels> stopped{{"probe", 6400, {{"out.mono", {0.0F, 0.0F}}}}, rec};
+	CHECK(json::parse(encodeLevels(stopped)) == m[5]);
+	// A light off is false; a node whose meters all have no reading is absent from meters.
+	const json off = json::parse(encodeLevels(std::vector<ear::NodeLevels>{
+		{"door", 1600, {}, {{"reduction", MeterKind::reduction, 90.0F}, {"open", MeterKind::light, 0.0F}}}}));
+	CHECK(off["params"]["meters"] == json::parse(R"({"door": {"reduction": 90, "open": false}})"));
 }
 
 TEST_CASE("node.companionsChanged and node.added's companions encode as companions.json has them",

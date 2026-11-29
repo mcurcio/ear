@@ -230,8 +230,11 @@ struct NodeHarness::Impl final : NodeHealthListener,
 	struct FakeBlocks final : PortBlockFactory {
 		explicit FakeBlocks(Impl& h) : harness(h) {}
 		std::unique_ptr<PortBlock> make(const NodeName&, const Ports& ports, const AudioFormat&,
-		                                PortBlockEvents& events) override {
+		                                PortBlockEvents& events, std::span<const MeterDeclaration> meters) override {
 			harness.blockEvents = &events;
+			harness.meterDeclared = meters;
+			harness.meterFolds.assign(meters.size(), MeterReading{});
+			harness.meterBlock.assign(meters.size(), MeterReading{});
 			harness.blockPorts = ports;
 			harness.buffers(ports);
 			auto made = std::make_unique<FakeBlock>(harness);
@@ -900,6 +903,7 @@ struct NodeHarness::Impl final : NodeHealthListener,
 		std::span<const EventDeclaration> eventsDeclared() const override { return inner->eventsDeclared(); }
 		std::span<const LogCodeDeclaration> logCodesDeclared() const override { return inner->logCodesDeclared(); }
 		std::span<const ActionDeclaration> actionsDeclared() const override { return inner->actionsDeclared(); }
+		std::span<const MeterDeclaration> metersDeclared() const override { return inner->metersDeclared(); }
 		std::span<const SettingRow* const> settingRows() const override { return inner->settingRows(); }
 		std::vector<std::uint64_t> liveValues() const override { return inner->liveValues(); }
 		std::expected<void, std::string> checkLive(std::span<const std::uint64_t> live) const override {
@@ -1256,6 +1260,11 @@ struct NodeHarness::Impl final : NodeHealthListener,
 	FakeBlock* block = nullptr;
 	PortBlockEvents* blockEvents = nullptr;
 	AudioCode* driven = nullptr;
+	// The type's meters (docs/writing-a-node-type.md#meters): each block's readings taken from the code after it, and
+	// their fold since the test last read each.
+	std::span<const MeterDeclaration> meterDeclared;
+	std::vector<MeterReading> meterBlock;
+	std::vector<MeterReading> meterFolds;
 	std::vector<SinkBinding> bound;          // the taps the last drive bound (none for a silence)
 	std::vector<SourceBinding> boundSources; // the sources the last drive bound (none for a silence)
 	LatencyPlan plan;
@@ -1499,6 +1508,23 @@ void NodeHarness::process(std::uint32_t frames) {
 	if (h.driven != nullptr) h.driven->process(in, out, frames, cycle);
 	else
 		for (auto& span : out) std::ranges::fill(span, 0.0F);
+	// The meters the code wrote in this block, taken at once (the real block takes them once a window: the fold is
+	// a max, so the same), and folded into what meter() reads. Checked at the end of the cycle.
+	std::string unwrittenMeter;
+	if (h.driven != nullptr && !h.meterBlock.empty()) {
+		std::ranges::fill(h.meterBlock, MeterReading{});
+		h.driven->takeMeters(h.meterBlock);
+		for (std::size_t m = 0; m < h.meterBlock.size(); ++m) {
+			const MeterReading& block = h.meterBlock[m];
+			if (!block.reading) {
+				if (unwrittenMeter.empty()) unwrittenMeter = std::string(h.meterDeclared[m].name);
+				continue;
+			}
+			MeterReading& fold = h.meterFolds[m];
+			fold.value = fold.reading ? std::max(fold.value, block.value) : block.value;
+			fold.reading = true;
+		}
+	}
 	for (auto& buffer : h.addedOutputs) std::fill_n(buffer.begin(), frames, 0.0F); // as the real block writes them
 	// The fade, by the real block's own rule.
 	const BlockFade::Applied faded = h.fade.apply(out, h.fadeMask, frames);
@@ -1526,6 +1552,18 @@ void NodeHarness::process(std::uint32_t frames) {
 	const bool rang = h.bell.rings.load(std::memory_order_relaxed) != ringsBefore;
 	if (rang) h.host->realtimeRung();
 	if (faded.acknowledged > 0 || holdsAcknowledged > 0 || rang) h.settle();
+	// A code writes every meter in every block it runs, as it writes every output sample.
+	if (!unwrittenMeter.empty()) throw std::logic_error("the block left meter " + unwrittenMeter + " unwritten");
+}
+
+std::optional<float> NodeHarness::meter(std::string_view name) {
+	Impl& h = *impl_;
+	for (std::size_t m = 0; m < h.meterDeclared.size(); ++m) {
+		if (h.meterDeclared[m].name != name) continue;
+		const MeterReading fold = std::exchange(h.meterFolds[m], MeterReading{});
+		return fold.reading ? std::optional<float>(fold.value) : std::nullopt;
+	}
+	throw std::logic_error("the node has no meter " + std::string(name));
 }
 
 std::uint64_t NodeHarness::realtimeRings() const noexcept { return impl_->bell.rings.load(std::memory_order_relaxed); }

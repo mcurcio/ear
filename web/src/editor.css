@@ -466,6 +466,55 @@
   margin-bottom: 4px;
 }
 
+/* Families that share a count row: one plain table, a column per family and a row per member
+   (docs/editor.md#the-settings-form). It scrolls sideways in its own box when the inspector is narrower than it, so the
+   page never does; a member above the count greys its whole row. */
+.settings-table-wrap {
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
+.settings-table {
+  border-collapse: collapse;
+  font-size: var(--pb-text-sm);
+}
+
+.settings-table th {
+  padding: 2px 8px 2px 0;
+  font-weight: normal;
+  text-align: left;
+  vertical-align: top;
+  color: var(--pb-muted);
+}
+
+.settings-table thead th {
+  border-bottom: 1px solid var(--pb-line);
+}
+
+.settings-table-key {
+  font-family: var(--pb-font-code);
+  color: var(--pb-text);
+}
+
+.settings-table tbody th {
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-table td {
+  padding: 2px 8px 2px 0;
+  vertical-align: top;
+}
+
+.settings-table .settings-cell {
+  min-width: 8em;
+  padding-left: 4px;
+  border-left: 2px solid transparent;
+}
+
+.settings-table .live-fader-row {
+  min-width: 14em;
+}
+
 /* The live controls (docs/editor.md#live-numbers-faders-and-knobs): a fader in the form, horizontal, letting a vertical
    swipe scroll the drawer; a knob on the box, dragged vertically, taking every touch. Each is drawn over a visually
    hidden range input, whose focus rings the whole control. A held control is in the accent, a pending begin dims it.

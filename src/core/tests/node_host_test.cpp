@@ -271,8 +271,8 @@ struct TestBlocks final : PortBlockFactory {
 	bool breakRuleInMake = false;        // make() throws std::logic_error, as ear's own broken rule
 	std::vector<TestBlock*> made;        // every block made, in make order (a destroyed one dangles: unused)
 	TestBlocks(Log& l, Executor& m) : log(l), mainLoop(m) {}
-	std::unique_ptr<PortBlock> make(const NodeName& node, const Ports& ports, const AudioFormat&,
-	                                PortBlockEvents& e) override {
+	std::unique_ptr<PortBlock> make(const NodeName& node, const Ports& ports, const AudioFormat&, PortBlockEvents& e,
+	                                std::span<const MeterDeclaration>) override {
 		if (throwInMake) throw std::runtime_error("no memory for " + node);
 		if (breakRuleInMake) throw std::logic_error("a block made twice for " + node);
 		log.push_back("make " + node + " " + std::to_string(ports.inputs().size()) + " inputs");
@@ -3204,7 +3204,8 @@ struct IdBlocks final : PortBlockFactory {
 	std::uint32_t next = 40;
 	std::vector<PortBlockEvents*> events;
 	explicit IdBlocks(Executor& m) : mainLoop(m) {}
-	std::unique_ptr<PortBlock> make(const NodeName&, const Ports&, const AudioFormat&, PortBlockEvents& e) override {
+	std::unique_ptr<PortBlock> make(const NodeName&, const Ports&, const AudioFormat&, PortBlockEvents& e,
+	                                std::span<const MeterDeclaration>) override {
 		events.push_back(&e);
 		return std::make_unique<Block>(next++, mainLoop);
 	}

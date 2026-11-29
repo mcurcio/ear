@@ -303,9 +303,11 @@ public:
 	/// Main thread. One engine node named `node` with one 32-bit float mono port per name in
 	/// `ports` (public and inside), in EAR's graph group, always processing, silent until a drive.
 	/// Its public ports' levels are published through the factory's LevelReader. Refusal is told
-	/// via events.lost later, never thrown or told inside this call. events outlives the block.
+	/// via events.lost later, never thrown or told inside this call. events outlives the block. `meters` are the
+	/// type's (static storage, docs/writing-a-node-type.md#meters): the block reads them from the code in it in each
+	/// level window and publishes them with its ports' levels.
 	virtual std::unique_ptr<PortBlock> make(const NodeName& node, const Ports& ports, const AudioFormat& format,
-	                                        PortBlockEvents& events) = 0;
+	                                        PortBlockEvents& events, std::span<const MeterDeclaration> meters) = 0;
 
 protected:
 	~PortBlockFactory() = default;

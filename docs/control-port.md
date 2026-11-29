@@ -81,7 +81,7 @@ snapshots include every edit the batch made.
 
 ## Protocol and features
 
-`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures"]`. An absent `protocol` is 0 (the
+`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters"]`. An absent `protocol` is 0 (the
 wire before the lifecycle). The number moves only on a breaking change: removing or renaming a
 method, notification, member or code, changing a member's type, or changing an order guarantee.
 Additive growth is a new **feature** name.
@@ -108,9 +108,11 @@ Additive growth is a new **feature** name.
   `node.set`'s `retuned` and `node.set`'s `alsoChanged` ([below](#retunes)). `gestures` adds
   `gesture.begin`, `gesture.change`, `gesture.end`, `gesture.cancel`, `gesture.changed`, `gestures` on
   each node of a snapshot and `node.added`, the code `parameter-held` on edits, and the codes only
-  gesture requests get ([below](#gestures)).
+  gesture requests get ([below](#gestures)). `meters` adds each type schema's `meters` ([below](#type-schemas)) and
+  the `levels` notification's `meters` ([below](#levels)).
 - **Every enum is open.** `state`, `phase`, `cause.kind`, `waitingFor`'s `kind`, a route's `status`,
-  `reason.code`, `applied`, `severity`, a companion's `kind`, a setting row's `kind`, `change` and `defaultFrom`, and
+  `reason.code`, `applied`, `severity`, a companion's `kind`, a setting row's `kind`, `change` and `defaultFrom`, a
+  meter's `kind`, and
   every code may gain values, and the counters' names are an open set. Draw a value you do not know
   neutrally (a state as `starting`'s style, a code as its text, a counter by its name and number),
   and ignore a notification you do not know; never fail on either (`test/protocol/unknown-values.json`).
@@ -568,6 +570,11 @@ encoding, never through the graph's keeper, so it waits on no edit.
   `maxBytes` (a text's) and `help`. Its writer is not on the wire.
 - **An event** (feature `status`): `code`, `severity`, `sentence` (with `{arg}` places) and `args`,
   each `name` and `kind`, and as they apply `min`, `max`, `decimals`, `values` and `maxBytes`.
+- **A meter** (feature `meters`, [writing-a-node-type.md](writing-a-node-type.md#meters)): each type schema's
+  `meters`, in declaration order, `[]` for a type with none; each `{"name", "kind", "help"}` and a `reduction`'s `max`
+  in dB. `kind` is `reduction` (a gain reduction in dB, from 0 to `max`) or `light` (on or off), and open: a client
+  draws a kind it does not know as its name and its value in text. Its readings come in the `levels` notification
+  ([below](#levels)), never as status.
 
 | Member | What |
 |---|---|
@@ -645,6 +652,18 @@ peak and RMS, linear, to 4 decimals. Each snapshot is complete: a node missing f
 port's level**; an input port's level is what arrives there, the sum when several routes mix into
 it. Windows are 1/30 s of graph time, on the same clock positions for every block. Levels never
 queue: a subscriber always gets the newest snapshot, replacing one not yet written.
+
+With the feature `meters`, each snapshot also carries `meters`: by node, then by meter name, the readings of the type
+meters its schema declares ([above](#type-schemas)), in the same window as that node's ports' levels. A `reduction`
+reads the window's largest gain reduction in dB, to 1 decimal, from 0 to its `max`; a `light` reads `true` when it was
+on in any block of the window, else `false`. A meter with no reading is absent, and so is a node with none: a node
+whose window ended with no code running (stopped, or stopping within the window), one that is gone, and a type with no
+meters. `meters` is `{}` when no node has a reading. A snapshot is complete, so a meter missing from it reads "no
+reading", never its last value; a reading the client's schema does not declare is ignored.
+
+```json
+{"jsonrpc":"2.0","method":"levels","params":{"nodes":{"bus":{"in.1":[0.9991,0.5779],"out.1":[0.8913,0.4102]}},"meters":{"bus":{"reduction":4.2},"door":{"reduction":90,"open":false}}}}
+```
 
 ## Counters
 
@@ -943,16 +962,16 @@ breaking change moves `protocol`; anything else is a new feature name
 | `node-set.json` | `node.set`: a merge answered `reconfigure`, `unchanged` again, `null` removing a key, a required key removed refused, a dry run of each outcome (`reconfigure`, `unchanged`, `restart`, `stored` with its ports, `reshape` naming its routes) changing nothing, a reshape refused `ports-in-use`, then with `dropRoutes` (`routesDropped`); retunes of `gain` nodes: a dry run and the edit of a `gainDb` two nodes share by one `@set` (each `node.updated` `retune` with `retuned`, no `node.state`, the answer naming the other in `alsoChanged`), a reshape in place with a trim retuned beside it (`reconfiguring` naming `channels` alone), a disabled node's `mute` stored with `retuned` |
 | `node-text.json` | `nodeTexts` (a comment owned, a snippet's node shared); `node.setText`: success, `file-changed`, `invalid-text` placed in the text, `ear/node-renamed`, `shared-definition`, `ear/not-one-node`; `node.addText`: success, `file-changed`, knobly's error placed in the text, `ear/not-one-node`, `duplicate-node`; the system tests send its requests to the real ear and expect its replies |
 | `errors.json` | Every refusal code and envelope error, `invalid-settings` with its `key` and `detail` |
-| `rows.json` | Schemas of test types, not the real ear's: the row vocabulary no built-in type has yet (decimal rows of each taper, typed defaults, indexed families, choices), as `src/control/tests/type_schemas_test.cpp` encodes its test specs and the editor's form tests draw them. Not a wire fixture: `{"description", "typeSchemas"}` |
+| `rows.json` | Schemas of test types, not the real ear's: the row vocabulary no built-in type has yet (decimal rows of each taper, typed defaults, indexed families, choices, live rows) and a meter of each kind, as `src/control/tests/type_schemas_test.cpp` encodes its test specs and the editor's form tests draw them. Not a wire fixture: `{"description", "typeSchemas"}` |
 | `types.json` | `types.get` with no hash, a stale hash and the current one, and with an unknown member; every built-in type's schema (each row's `change`, `restartReason`, `shapes`, `defaultFrom` and hints) and its hash; the system tests send its requests to the real ear and expect its replies |
-| `levels.json` | `levels.subscribe` and `levels` |
+| `levels.json` | `levels.subscribe` and `levels`: `meters` `{}` with no reading, then the test type `rows`'s node `probe` with a reading of each meter kind in one window and none in the next, once it stopped |
 | `counters-changed.json` | The counters in a snapshot, `counters.changed`, one naming a node not held, and a change of ports keeping the node and its counters |
 | `companions.json` | The companion lists in a snapshot (every engine and ring kind but a source), a file node's list from `node.added` to running, a counter moving, a stop and a start (no list), a restart, an RTP receiver replaced make-before-break (the old one `retiring`), a failure past a readiness deadline, a removal (no list after `node.removed`) |
 | `status.json` | A snapshot's status (a choice at `null`), merges, an event after the fields before it, a stop and a start keeping the status, a restart's reset between `stopping` and `configuring` and the new configuration's first fields, events and changes naming a node not held |
 | `actions.json` | `node.invoke`: a trigger and a call answered `{}`, a trigger on a stopped node `not-running` with its phase, a batch whose reply holds its action's, then every refusal an action can get |
 | `diagnostics.json` | A snapshot's diagnostics, two fields flapping at once and one settling while the other stays, `count` as sent, an observation code, a code a client does not know, one naming a node not held |
 | `gestures.json` | Gestures from the owner's side ([above](#gestures)): a begin answered with its reach and range and no `begin` back to its owner; ticks (one stale, one sent with an id refused `notification-only`); a second begin on the held key `parameter-held` with `silentMs`; a begin on a key that is not live `not-live` with `change`; a tick refused `tick-refused` to the owner; an end in order (`node.updated` `retune`, `gesture.changed` `end`, the reply with the rounded value); an end of an ended gesture `unknown-gesture`; a begin in a batch `not-in-batch`; a cancel with an id (`aborted`, `{}`) and one sent as a notification (`aborted` alone); every node's `gestures` folded |
-| `unknown-values.json` | Values, members and notifications a client does not know, taken or ignored |
+| `unknown-values.json` | Values, members and notifications a client does not know, taken or ignored; a meter reading no schema declares |
 | `output-records.json` | Standard output's records ([output-records.md](output-records.md)) |
 
 Each wire fixture is `{"description", "requests"?, "messages", "graph", "file"?}`: the server's

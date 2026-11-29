@@ -46,6 +46,7 @@
 #include <vector>
 #include "ear/core/action_spec.hpp"
 #include "ear/core/loop.hpp"
+#include "ear/core/meter_spec.hpp"
 #include "ear/core/node_type.hpp"
 #include "ear/core/realtime_channels.hpp"
 #include "ear/core/settings_table.hpp"
@@ -147,9 +148,10 @@ template <auto... Handles> inline constexpr bool isBanks<Banks<Handles...>> = tr
 
 /// A type's one declaration: its settings table, its banks, its stores (docs/writing-a-node-type.md#stores), its loops
 /// (docs/writing-a-node-type.md#loops), its lifecycle settings, its status fields, its events
-/// (docs/writing-a-node-type.md#status-and-events), its actions (docs/writing-a-node-type.md#actions) and its realtime
-/// log codes, all but the first two none (or the defaults) when not given. Designated initialisers follow this order
-/// (settings, banks, stores, loops, lifecycle, status, events, actions, logCodes), and a spec gives only what it uses:
+/// (docs/writing-a-node-type.md#status-and-events), its actions (docs/writing-a-node-type.md#actions), its realtime
+/// log codes and its meters (docs/writing-a-node-type.md#meters), all but the first two none (or the defaults) when not
+/// given. Designated initialisers follow this order (settings, banks, stores, loops, lifecycle, status, events,
+/// actions, logCodes, meters), and a spec gives only what it uses:
 /// any of them after .banks deduce the rest. Each writer::loop field and each call names one of the spec's loops.
 ///
 /// A spec and its rows are declared in a named namespace, the type's own (ear::nodes::<type>, in its private header
@@ -192,10 +194,10 @@ template <class Actions, class LoopList> consteval bool callLoopsKnown() {
 
 template <class Settings, class BankList, class StoreList = Stores<>, class LoopList = Loops<>,
           class StatusList = StatusTable<>, class EventList = EventTable<>, class ActionList = ActionTable<>,
-          class LogList = LogCodes<>>
+          class LogList = LogCodes<>, class MeterList = MeterTable<>>
 	requires(std::derived_from<Settings, AnySettingsTable> && isBanks<BankList> && isStores<StoreList> &&
              isLoops<LoopList> && isStatusTable<StatusList> && isEventTable<EventList> && isActionTable<ActionList> &&
-             isLogCodes<LogList>)
+             isLogCodes<LogList> && isMeterTable<MeterList>)
 struct TypeSpec {
 	static_assert(Settings::everyRowMarked,
 	              "every settings row of a spec has one change mark, .inPlace() or .restarts(why) "
@@ -212,6 +214,7 @@ struct TypeSpec {
 	EventList events{};
 	ActionList actions{};
 	LogList logCodes{};
+	MeterList meters{};
 };
 
 template <const auto& Spec> using SettingsOf = std::remove_cvref_t<decltype(Spec.settings)>;
@@ -234,6 +237,7 @@ template <const auto& Spec> using StatusOf = std::remove_cvref_t<decltype(Spec.s
 template <const auto& Spec> using EventsOf = std::remove_cvref_t<decltype(Spec.events)>;
 template <const auto& Spec> using ActionsOf = std::remove_cvref_t<decltype(Spec.actions)>;
 template <const auto& Spec> using LogCodesOf = std::remove_cvref_t<decltype(Spec.logCodes)>;
+template <const auto& Spec> using MetersOf = std::remove_cvref_t<decltype(Spec.meters)>;
 
 namespace spec_detail {
 /// How many of a spec's status fields its code writes (writer::rt).
@@ -251,10 +255,13 @@ template <const auto& Spec> inline constexpr bool writesRealtime =
 /// How many live members a spec has (docs/writing-a-node-type.md#live-rows): each a slot in its channels.
 template <const auto& Spec> inline constexpr std::uint32_t liveMembersOf =
 	std::remove_cvref_t<decltype(Spec.settings)>::liveMemberCount;
+/// How many meters a spec has (docs/writing-a-node-type.md#meters): each a fold in its channels.
+template <const auto& Spec> inline constexpr std::size_t metersOf = std::remove_cvref_t<decltype(Spec.meters)>::count;
 /// Whether a spec's configurations have realtime channels: its code writes there, or it has a trigger, whose counter
-/// lives there, or a live row, whose slots do (docs/architecture.md#the-realtime-channels).
+/// lives there, or a live row, whose slots do, or a meter, whose fold does (docs/architecture.md#the-realtime-channels).
 template <const auto& Spec> inline constexpr bool hasChannels =
-	writesRealtime<Spec> || std::remove_cvref_t<decltype(Spec.actions)>::triggers > 0 || liveMembersOf<Spec> > 0;
+	writesRealtime<Spec> || std::remove_cvref_t<decltype(Spec.actions)>::triggers > 0 || liveMembersOf<Spec> > 0 ||
+	metersOf<Spec> > 0;
 /// Whether only the code could serve what a spec declares: an rt field, a log code, a trigger or a live row, which a
 /// pass-through never writes or reads.
 template <const auto& Spec> inline constexpr bool needsCode =
@@ -524,6 +531,27 @@ public:
 		return channels_->triggered(ActionsOf<Spec>::template triggerIndexOf<Trigger>);
 	}
 
+	/// Meter `Meter` of the spec this block (docs/writing-a-node-type.md#meters): a reduction's dB, a light's state.
+	/// Folded into the configuration's channels, the window's largest reduction or any block's light; a code writes
+	/// every meter in every block. A meter is a display, so a value outside its range is clamped, never a failure: a
+	/// reduction that is not finite folds as its max, a negative one as 0 and one above its max as its max.
+	template <const auto& Meter, class Given> void meter(Given value) const noexcept {
+		using Declared = std::remove_cvref_t<decltype(Meter)>;
+		static_assert(MetersOf<Spec>::template has<Meter>, "io.meter takes only its spec's meters");
+		constexpr std::size_t index = MetersOf<Spec>::template indexOf<Meter>;
+		if constexpr (Declared::kind == MeterKind::light) {
+			static_assert(std::same_as<Given, bool>, "a light meter takes a bool");
+			channels_->foldMeter(index, value ? 1.0F : 0.0F);
+		} else {
+			static_assert(std::is_arithmetic_v<Given> && !std::same_as<Given, bool>,
+			              "a reduction meter takes its reduction in dB, a number");
+			constexpr double most = Meter.declaration().max;
+			const auto db = static_cast<double>(value);
+			const double clamped = !std::isfinite(db) ? most : std::clamp(db, 0.0, most);
+			channels_->foldMeter(index, static_cast<float>(clamped));
+		}
+	}
+
 	/// Live row `Row` of the spec over this block (docs/writing-a-node-type.md#live-rows): a Smoothed for a ramped row,
 	/// a Stepped of its value for a stepped one. A row that is not live, one the spec lacks, or a family without a
 	/// member does not compile.
@@ -669,7 +697,8 @@ public:
 			throw std::logic_error("a code written against a spec runs only in a type made by makeNodeType");
 		if constexpr (hasChannels<Spec>) {
 			if (channels_ == nullptr || channels_->fields() != StatusOf<Spec>::count ||
-			    channels_->triggers() != ActionsOf<Spec>::triggers || channels_->liveCount() != liveMembersOf<Spec>)
+			    channels_->triggers() != ActionsOf<Spec>::triggers || channels_->liveCount() != liveMembersOf<Spec> ||
+			    channels_->meters() != metersOf<Spec>)
 				throw std::logic_error("a code that writes on the realtime thread runs only in a type made by "
 				                       "makeNodeType");
 		}
@@ -678,13 +707,19 @@ public:
 	}
 	void process(std::span<const std::span<const float>> inputs, std::span<const std::span<float>> outputs,
 	             std::uint32_t frames, const GraphCycle& cycle) noexcept override {
-		// The live views first (docs/architecture.md#the-realtime-channels): one load when nothing moved.
+		// The live views first (docs/architecture.md#the-realtime-channels): one load when nothing moved. A spec with
+		// meters loads it too, so a drive's snap clears the fold before the drive's first block.
 		if constexpr (liveMembersOf<Spec> > 0) channels_->advanceLive(frames, idle_, std::exchange(fresh_, false));
+		else if constexpr (metersOf<Spec> > 0) channels_->advanceLive(frames);
 		code_.process(Io<Spec>(layout_, inputs, outputs, frames, channels_, cycle.startNs, counts_.data()), cycle);
 		if constexpr (writesRealtime<Spec>) channels_->cycleEnded();
 	}
 	void release() noexcept override {
 		if constexpr (hasRelease) code_.release();
+	}
+	void takeMeters(std::span<MeterReading> readings) noexcept override {
+		if constexpr (metersOf<Spec> > 0) channels_->takeMeters(readings);
+		else static_cast<void>(readings);
 	}
 
 private:

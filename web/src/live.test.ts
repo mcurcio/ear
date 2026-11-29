@@ -1,6 +1,6 @@
 // The live controls' rules (docs/editor.md#live-numbers-faders-and-knobs), from types.json's gain schema: which rows
 // are faders, knobs or numbers sent on Enter, by the features; when they are disabled; whose value they show; a family
-// above 8 members as a strip; and a live number's patch and steps.
+// table above 8 rows, or a lone family above 8 members, as a strip; and a live number's patch and steps.
 import { describe, expect, it } from "vitest";
 import { fieldsOf, groupsOf, isFaderRow, liveNumberPatch, steppedValue, stripSummary, type Draft } from "./form";
 import { boxKnobRows, heldByOther, liveDisabledReason, shownNumber } from "./live";
@@ -113,16 +113,24 @@ describe("the live controls", () => {
     expect(shownNumber(amp({}), row, { state: "idle" })).toBe(0);
   });
 
-  it("a family above 8 members is a compact strip behind a disclosure", () => {
+  it("a family table above 8 rows is a compact strip behind a disclosure", () => {
     const eight = groupsOf(fieldsOf(gain, { channels: 8 }, none, undefined, { gestures: true }));
     expect(eight.filter((group) => group.strip)).toEqual([]);
     const nine = groupsOf(fieldsOf(gain, { channels: 9 }, none, undefined, { gestures: true }));
     const strips = nine.filter((group) => group.strip);
-    expect(strips.map((group) => group.family)).toEqual(["trimDb", "invert"]);
-    expect(stripSummary(strips[0]!)).toBe("trimDb.1 to trimDb.9, 9 members");
+    expect(strips.map((group) => group.table?.columns.map((column) => column.family))).toEqual([["trimDb", "invert"]]);
+    expect(stripSummary(strips[0]!)).toBe("trimDb and invert by channels, 1 to 9, 9 rows");
     // Every field is still drawn once, in the table's order.
     expect(nine.flatMap((group) => group.fields.map((field) => field.key))).toEqual(
       fieldsOf(gain, { channels: 9 }, none).map((field) => field.key),
     );
+  });
+
+  it("a family alone on its count row above 8 members is a strip of its fields", () => {
+    const alone: TypeSchema = { ...gain, settings: gain.settings.filter((row) => row.key !== "invert") };
+    const nine = groupsOf(fieldsOf(alone, { channels: 9 }, none));
+    const strips = nine.filter((group) => group.strip);
+    expect(strips.map((group) => [group.family, group.table])).toEqual([["trimDb", undefined]]);
+    expect(stripSummary(strips[0]!)).toBe("trimDb.1 to trimDb.9, 9 members");
   });
 });
