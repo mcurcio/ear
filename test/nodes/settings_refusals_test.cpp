@@ -319,13 +319,43 @@ TEST_CASE("Mix's refusals, in order", "[nodes][settings]") {
 	CHECK(says("mix", R"({"masterDb":99,"zeta":1})") == "unknown key zeta");
 }
 
+TEST_CASE("Select's refusals, in order", "[nodes][settings]") {
+	constexpr std::string_view inputsText = "inputs: must be a whole number of inputs, 2-8";
+	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-64";
+	constexpr std::string_view inputText =
+		R"(input: must be one of "none", "in1", "in2", "in3", "in4", "in5", "in6", "in7" and "in8")";
+	constexpr std::string_view fadeText = "fadeMs: must be a whole number of ms, 0-2000";
+	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
+		CHECK(says("select", bad) ==
+		      R"(settings: must be an object with optional "inputs", "channels", "input" and "fadeMs")");
+	}
+	CHECK(says("select", "{}") == accepted);
+	CHECK(says("select", with("inputs", "1")) == inputsText);
+	CHECK(says("select", with("inputs", "9")) == inputsText);
+	for (const std::string_view bad : notAWholeNumber) CHECK(says("select", with("inputs", bad)) == inputsText);
+	CHECK(says("select", with("channels", "0")) == channelsText);
+	for (const std::string_view bad : {R"("in9")", R"("In1")", R"("")", "1", "true", "null"})
+		CHECK(says("select", with("input", bad)) == inputText);
+	CHECK(says("select", with("input", R"("none")")) == accepted);
+	// An input beyond inputs plays as none: never refused.
+	CHECK(says("select", R"({"inputs":2,"input":"in8"})") == accepted);
+	CHECK(says("select", with("fadeMs", "2001")) == fadeText);
+	CHECK(says("select", with("fadeMs", "-1")) == fadeText);
+	CHECK(says("select", with("fadeMs", "0.5")) == fadeText);
+	CHECK(says("select", with("fadeMs", "0")) == accepted);
+	CHECK(says("select", with("fadeMs", "2000")) == accepted);
+	// Several problems: the first in order is told.
+	CHECK(says("select", R"({"input":"x","fadeMs":-1})") == inputText);
+	CHECK(says("select", R"({"fadeMs":-1,"zeta":1})") == "unknown key zeta");
+}
+
 // Removing a type leaves its refusals here: a failure naming it, never a crash that hides the other tests' results.
 TEST_CASE("A refusal asked of a type that is gone fails, naming it", "[nodes][settings][!shouldfail]") {
 	CHECK(answer("gone", NodeSettings::object()) == accepted);
 }
 
 TEST_CASE("Unknown keys are told in the object's sorted order, not as written", "[nodes][settings]") {
-	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix"}) {
+	for (const std::string_view type : {"file", "card", "rtp", "sendspin", "gain", "mix", "select"}) {
 		CHECK(says(type, R"({"zeta":1,"alpha":2})") == "unknown key alpha");
 	}
 }

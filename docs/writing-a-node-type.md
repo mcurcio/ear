@@ -886,7 +886,7 @@ place or a reshape is no discontinuity. `gain`'s clip latch is kept the same way
 - **A fade in flight finishes first.** A crossfade whose progress is the instance's (a delay's taps) is never cut
   short: a newer target that arrives while one runs, by a step or by a code a commit swaps in, waits until the fade
   ends and fades from there, the latest winning, so at most two taps sound at once (`TapCrossfade`). A fade whose
-  weights are themselves the state (a selector's sources, `EqualPowerFade`) instead turns around from where it is.
+  weights are themselves the state (`select`'s inputs, `EqualPowerFade`: [node-types.md](node-types.md#select)) instead turns around from where it is.
   Either way the fade's progress is the instance's, never `Stepped`'s `before` and `framesSince`, which restart on a
   second edge ([live rows](#live-rows)).
 

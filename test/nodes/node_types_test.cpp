@@ -18,9 +18,9 @@
 #include "ear/core/settings_table.hpp"
 
 // Each found; the whole list is the next test's to prove against the folders, and sendspin is the last test's.
-TEST_CASE("The built-in node types are white, file, card, rtp, gain and mix", "[builtin]") {
+TEST_CASE("The built-in node types are white, file, card, rtp, gain, mix and select", "[builtin]") {
 	const ear::NodeCatalogue catalogue(ear::test::allTypes());
-	for (const std::string_view name : {"white", "file", "card", "rtp", "gain", "mix"}) {
+	for (const std::string_view name : {"white", "file", "card", "rtp", "gain", "mix", "select"}) {
 		INFO(name);
 		CHECK(catalogue.find(name) != nullptr);
 	}
@@ -72,6 +72,9 @@ TEST_CASE("Each built-in type declares every key once, and a value of each decla
 	                                                                               {"levelDb", decimal},
 	                                                                               {"mute", boolean},
 	                                                                               {"masterDb", decimal}});
+	CHECK(declared["select"] ==
+	      std::vector<std::pair<std::string, ear::SettingKind>>{
+			  {"inputs", wholeNumber}, {"channels", wholeNumber}, {"input", choice}, {"fadeMs", wholeNumber}});
 	CHECK(declared["airplay"] ==
 	      std::vector<std::pair<std::string, ear::SettingKind>>{{"name", text}, {"airplay2", boolean}});
 	CHECK(declared["file"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"path", text}});

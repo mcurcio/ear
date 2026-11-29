@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:d5c09cb6cc2be0c7\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:a373e53e24311e7e\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -40,7 +40,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:d5c09cb6cc2be0c7",
+        "typeSchemaHash": "fnv1a64:a373e53e24311e7e",
         "types": [
           "airplay",
           "card",
@@ -48,6 +48,7 @@
           "gain",
           "mix",
           "rtp",
+          "select",
           "sendspin",
           "white"
         ]
@@ -57,7 +58,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:d5c09cb6cc2be0c7",
+        "hash": "fnv1a64:a373e53e24311e7e",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -466,6 +467,110 @@
               }
             ],
             "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in1",
+              "in2",
+              "in3",
+              "in4",
+              "in5",
+              "in6",
+              "in7",
+              "in8"
+            ],
+            "meters": [],
+            "name": "select",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "inputs",
+                "kind": "wholeNumber",
+                "max": 8,
+                "min": 2,
+                "required": false,
+                "shapes": true,
+                "unit": "inputs"
+              },
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "default": "in1",
+                "help": "the input to play; one above inputs plays as none",
+                "key": "input",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "none",
+                  "in1",
+                  "in2",
+                  "in3",
+                  "in4",
+                  "in5",
+                  "in6",
+                  "in7",
+                  "in8"
+                ]
+              },
+              {
+                "change": "live",
+                "default": 50,
+                "help": "the next crossfade's length; 0 cuts",
+                "key": "fadeMs",
+                "kind": "wholeNumber",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 0,
+                "required": false,
+                "unit": "ms"
+              }
+            ],
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the input the latest step fades to",
+                "initial": null,
+                "kind": "choice",
+                "name": "playing",
+                "values": [
+                  "none",
+                  "in1",
+                  "in2",
+                  "in3",
+                  "in4",
+                  "in5",
+                  "in6",
+                  "in7",
+                  "in8"
+                ]
+              }
+            ]
           },
           {
             "actions": [],
@@ -796,7 +901,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:d5c09cb6cc2be0c7",
+        "hash": "fnv1a64:a373e53e24311e7e",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -1205,6 +1310,110 @@
               }
             ],
             "status": []
+          },
+          {
+            "actions": [],
+            "events": [],
+            "inputs": [
+              "in1",
+              "in2",
+              "in3",
+              "in4",
+              "in5",
+              "in6",
+              "in7",
+              "in8"
+            ],
+            "meters": [],
+            "name": "select",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "inputs",
+                "kind": "wholeNumber",
+                "max": 8,
+                "min": 2,
+                "required": false,
+                "shapes": true,
+                "unit": "inputs"
+              },
+              {
+                "change": "inPlace",
+                "default": 2,
+                "key": "channels",
+                "kind": "wholeNumber",
+                "max": 64,
+                "min": 1,
+                "required": false,
+                "shapes": true,
+                "unit": "channels"
+              },
+              {
+                "change": "live",
+                "default": "in1",
+                "help": "the input to play; one above inputs plays as none",
+                "key": "input",
+                "kind": "choice",
+                "live": {
+                  "transition": "step"
+                },
+                "required": false,
+                "values": [
+                  "none",
+                  "in1",
+                  "in2",
+                  "in3",
+                  "in4",
+                  "in5",
+                  "in6",
+                  "in7",
+                  "in8"
+                ]
+              },
+              {
+                "change": "live",
+                "default": 50,
+                "help": "the next crossfade's length; 0 cuts",
+                "key": "fadeMs",
+                "kind": "wholeNumber",
+                "live": {
+                  "transition": "step"
+                },
+                "max": 2000,
+                "min": 0,
+                "required": false,
+                "unit": "ms"
+              }
+            ],
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the input the latest step fades to",
+                "initial": null,
+                "kind": "choice",
+                "name": "playing",
+                "values": [
+                  "none",
+                  "in1",
+                  "in2",
+                  "in3",
+                  "in4",
+                  "in5",
+                  "in6",
+                  "in7",
+                  "in8"
+                ]
+              }
+            ]
           },
           {
             "actions": [],
@@ -1536,7 +1745,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:d5c09cb6cc2be0c7",
+        "hash": "fnv1a64:a373e53e24311e7e",
         "notModified": true
       }
     },
@@ -1581,7 +1790,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:d5c09cb6cc2be0c7",
+    "typeSchemaHash": "fnv1a64:a373e53e24311e7e",
     "types": [
       "airplay",
       "card",
@@ -1589,6 +1798,7 @@
       "gain",
       "mix",
       "rtp",
+      "select",
       "sendspin",
       "white"
     ]

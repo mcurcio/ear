@@ -1,6 +1,6 @@
 # Node types
 
-ear has eight built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has nine built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -14,6 +14,7 @@ How every node starts, stops, fails and restarts is the framework's, the same fo
 | `white` | none | `noise.mono` | none |
 | `gain` | `in.1`..`in.N` | `out.1`..`out.N` | none |
 | `mix` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
+| `select` | `in1.1`..`in1.C` to `in8.1`..`in8.C` (the banks beyond `inputs` have none) | `out.1`..`out.C` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
@@ -129,6 +130,67 @@ route radio:out.2 desk:in1.2;
 - **Why a type when fan-in sums.** Several routes into one input port already sum at unity; `mix` is for a level, a
   mute and a fader per source. Fan-in stays the answer for a fixed unity sum. At its most, 8 inputs of 64 channels,
   the block has 576 ports.
+- It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
+
+## `select`
+
+A source selector: up to 8 inputs of `channels` channels each, of which one plays into `out`, a change of input
+crossfading at equal power from what plays to the input chosen; every adjustment live but the two counts.
+
+```conf
+node airplay radio;
+node sendspin music;
+node select zone { input in2; fadeMs 200; }
+route radio:out.1 zone:in1.1;
+route radio:out.2 zone:in1.2;
+route music:from.left zone:in2.1;
+route music:from.right zone:in2.2;
+```
+
+| Key | Kind | Rule | Default | Change | Refused with |
+|---|---|---|---|---|---|
+| `inputs` | whole number | 2 to 8 | 2 | in place, changes the ports | `inputs: must be a whole number of inputs, 2-8` |
+| `channels` | whole number | 1 to 64 | 2 | in place, changes the ports | `channels: must be a whole number of channels, 1-64` |
+| `input` | choice | `none`, `in1` … `in8` | `in1` | live, stepped | `input: must be one of "none", "in1", "in2", "in3", "in4", "in5", "in6", "in7" and "in8"` |
+| `fadeMs` | whole number | 0 to 2000 ms | 50 | live, stepped | `fadeMs: must be a whole number of ms, 0-2000` |
+
+| Status field | Writer | Values | Shown |
+|---|---|---|---|
+| `playing` | the code | `none`, `in1` … `in8`: the input the latest step fades to | on the box |
+
+- **The banks** are `mix`'s ([above](#mix)): all of `in1` to `in8`, bank `inK` with `channels` members when K is at
+  most `inputs`, none otherwise.
+- **The input.** `input` names a bank, so `ear.conf` reads `input in2;` and a client draws a select; `none` plays
+  silence. An input beyond `inputs` plays as `none` rather than being refused, as a family member above its count is
+  kept inactive, so lowering `inputs` past the input chosen never refuses a file.
+- **The crossfade.** On a step of `input` the code fades over `fadeMs` from what plays now to the new input: each other
+  input's weight falls as `cos θ` from where it was and the new one's rises to keep the sum of the weights' squares at
+  1, θ going from 0 to π/2 over the fade (`ear_dsp`'s `EqualPowerFade`, [architecture.md](architecture.md#packages)).
+  So a fade from one input to another keeps the power steady, 3 dB down on each in the middle where two linear ramps
+  dip 3 dB in all, and a fade to or from `none` falls to or rises from silence. The fade's frame i, from the step's
+  block's first frame, is its (i + 1)th step of `round(fadeMs × rate / 1000)`, so it lands on the new input on its last
+  frame, as a [ramp](writing-a-node-type.md#live-rows) does. `out.c` is the sum over the inputs of `inK.c` times
+  input K's weight on that frame. It never limits.
+- **A step mid-fade turns around.** The weights are the state: a step while a fade runs fades from the weights as they
+  are to the newer input, at equal power throughout, so no input is cut
+  ([writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)).
+- **`fadeMs`** is taken by the next crossfade; a step of it while one runs leaves that one at its own length. `0` is a
+  cut: the weights are set at the step's first frame, and no fade rate is computed, so nothing divides by it.
+- **`playing`** names the input the latest step fades to (`none` for `none` or an input beyond `inputs`), from the
+  step's block on: it changes once per step, never while a fade runs. A reshape that takes away the input chosen sets
+  it to `none` (its ports are gone, so it is silent at once), and one that makes the input chosen active again fades it
+  in from silence over `fadeMs` and names it.
+- **Live.** A change of `input` or `fadeMs` is a [retune](architecture.md#retunes): no hook, no restart, no `node`
+  record.
+- **Counts in place.** A change of `inputs` or `channels` is a [reshape in place](architecture.md#reshapes), never a
+  stop. The weights are the instance's, not the code's, so a fade in flight carries on across the swap sample for
+  sample.
+- **A start begins settled.** A start after a stop plays the input chosen at its first block, with no fade left over
+  from before the stop; the start's own 5 ms fade-in is the framework's ([architecture.md](architecture.md#fades)).
+- **Latency** is `mix`'s ([above](#mix)): a path with no delay from each active input bank to `out`, declared again by
+  a change of `inputs`. It holds no audio: a sample leaves on the frame it came in.
+- **Why not `mix` with mutes.** One control means exactly one source at a time, and the crossfade keeps the power
+  steady, where a mute fading out under one fading in dips 3 dB in the middle.
 - It acquires nothing, so it runs as soon as its block is ready. It has no restart row.
 
 ## `file`
