@@ -910,6 +910,32 @@ TEST_CASE("Back from the pacer, a tick that ends before the pacer's reach leaves
 	CHECK(rig.clock.clamped() == 0);
 }
 
+// docs/node-types.md#clock: the tick that takes the timeline back follows the on-time rule like any other. Begun overdue
+// (a loaded host's catch-up after a stall past the bound), it takes the timeline and tells nothing of its own; the
+// report read is still the pacer's last, and the next tick, on time, tells from the pacer's count.
+TEST_CASE("Back from the pacer, an overdue tick tells nothing, and the next on time tells on from the pacer's count",
+          "[sendspin][code]") {
+	Rig rig(260'000 * msNs);
+	rig.fill();
+	rig.tick();
+	rig.away(2500); // a stall past the bound, the ring left holding
+	const PlayProgress paced = *rig.clock.progress();
+	ear::CycleFacts caughtUp;
+	caughtUp.causes = ear::CycleCause::catchUp;
+	caughtUp.jumpFrames = frameClock.frames(2500ms);
+	rig.cycle(fakeRaw, 4000, caughtUp); // the next due 4 us before it began
+	CHECK(rig.clock.lastTookBack());
+	CHECK_FALSE(rig.clock.lastTold().has_value());
+	CHECK_FALSE(rig.clock.lastTellDeferred());
+	CHECK(rig.clock.progress() == paced);
+	fakeRaw += frameClock.ns(block);
+	rig.fill();
+	rig.tick(ear::CycleFacts{});
+	REQUIRE(rig.clock.lastTold().has_value());
+	CHECK(rig.clock.lastTold()->played >= paced.played);
+	CHECK(rig.clock.lastTold()->finishRawNs >= paced.finishRawNs);
+}
+
 // docs/node-types.md#clock: the deferral compares finishes, what lies downstream included, so a graph edited while the
 // node was stopped (the card that followed it gone) cannot make the first report back step behind the pacer's last.
 TEST_CASE("Back from the pacer with less downstream than it dated by, the reports wait until their finish is past "
