@@ -5,6 +5,8 @@
 // full ring drops the entry and counts it. The drain, on a thread of the caller's (the descriptor capture's), turns
 // slots into entries.
 #pragma once
+#include <string_view>
+
 #include "ear/core/log.hpp"
 namespace ear::pipewire {
 class EngineLog {
@@ -12,8 +14,9 @@ public:
 	/// Makes ear's log PipeWire's process-wide log and alsa-lib's error handler (reached by name in libasound.so.2,
 	/// which the image carries without its headers), both through the callback boundary: before Engine::create, whose pw_init keeps a log
 	/// already set; again before each engine, since PipeWire's teardown may put its own back. Main thread. The log
-	/// lives as long as the process.
-	static EngineLog& install();
+	/// lives as long as the process. `pipewireDebug` is `PIPEWIRE_DEBUG`'s text (docs/output-records.md#pipewires-log-level):
+	/// its level and its `<topic glob>:<level>` patterns, which plugins made after this call take; empty is warn.
+	static EngineLog& install(std::string_view pipewireDebug);
 	/// Readable while entries wait.
 	int bell() const noexcept;
 	/// One thread at a time: every waiting entry to `sink` as an unattributed entry, from "pipewire" with its topic or

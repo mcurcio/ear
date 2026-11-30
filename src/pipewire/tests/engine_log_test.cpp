@@ -1,6 +1,6 @@
 // ear's own pw_log (docs/output-records.md): PipeWire's messages from the main thread and from the
 // data loop become unattributed log entries with their level and topic; the context hands ear's log to every plugin;
-// a full ring drops and the drain counts what it dropped. Every wait is for the bell; its deadline only fails a test.
+// a full ring drops and the drain counts what it dropped; PIPEWIRE_DEBUG sets its level and its topics' levels. Every wait is for the bell; its deadline only fails a test.
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -64,7 +64,7 @@ int logFromDataLoop(spa_loop* /*loop*/, bool /*async*/, std::uint32_t /*seq*/, c
 } // namespace
 
 TEST_CASE("PipeWire's messages from the main thread and the data loop become log entries", "[engine_log]") {
-	EngineLog& log = EngineLog::install();
+	EngineLog& log = EngineLog::install("");
 	const auto engine = makeEngine();
 	pw_log_warn("from the main thread %d", 1);
 	Entries entries;
@@ -83,7 +83,7 @@ TEST_CASE("PipeWire's messages from the main thread and the data loop become log
 }
 
 TEST_CASE("The context gives ear's log to the plugins it loads", "[engine_log]") {
-	EngineLog::install();
+	EngineLog::install("");
 	const auto engine = makeEngine();
 	std::uint32_t count = 0;
 	const spa_support* support = pw_context_get_support(engine->context(), &count);
@@ -93,7 +93,7 @@ TEST_CASE("The context gives ear's log to the plugins it loads", "[engine_log]")
 }
 
 TEST_CASE("A full ring drops entries and the drain counts them", "[engine_log]") {
-	EngineLog& log = EngineLog::install();
+	EngineLog& log = EngineLog::install("");
 	Entries before;
 	log.drain(before); // whatever earlier tests left
 	for (int i = 0; i < 300; ++i) pw_log_warn("flood %d", i);
@@ -112,7 +112,7 @@ TEST_CASE("A full ring drops entries and the drain counts them", "[engine_log]")
 }
 
 TEST_CASE("alsa-lib's errors become log entries from alsa-lib", "[engine_log]") {
-	EngineLog& log = EngineLog::install();
+	EngineLog& log = EngineLog::install("");
 	// alsa-lib calls the handler through its variable snd_lib_error, as its SNDERR does.
 	using Handler = void (*)(const char*, int, const char*, int, const char*, ...);
 	void* library = ::dlopen("libasound.so.2", RTLD_NOW | RTLD_NOLOAD);
@@ -130,4 +130,66 @@ TEST_CASE("alsa-lib's errors become log entries from alsa-lib", "[engine_log]") 
 	CHECK(card->topic.empty());
 	CHECK(entries.has("pcm.c:7:(snd_pcm_open) open failed: No such file or directory"));
 	::dlclose(library);
+}
+
+TEST_CASE("PIPEWIRE_DEBUG sets the log's level and each topic's: a topic matching a pattern takes its level, any other "
+          "the log's, and empty puts back warn",
+          "[engine_log][levels]") {
+	EngineLog& log = EngineLog::install("3,spa.alsa:4,spa.audio*:E");
+	CHECK(pw_log_get()->level == SPA_LOG_LEVEL_INFO);
+	// What a plugin does as it is made (SPA_LOG_TOPIC_INIT through the log the context hands it).
+	spa_log_topic alsa{
+		.version = SPA_VERSION_LOG_TOPIC, .topic = "spa.alsa", .level = SPA_LOG_LEVEL_NONE, .has_custom_level = false};
+	spa_log_topic convert{.version = SPA_VERSION_LOG_TOPIC,
+	                      .topic = "spa.audioconvert",
+	                      .level = SPA_LOG_LEVEL_NONE,
+	                      .has_custom_level = false};
+	spa_log_topic other{
+		.version = SPA_VERSION_LOG_TOPIC, .topic = "spa.v4l2", .level = SPA_LOG_LEVEL_NONE, .has_custom_level = false};
+	spa_log_topic_init(pw_log_get(), &alsa);
+	spa_log_topic_init(pw_log_get(), &convert);
+	spa_log_topic_init(pw_log_get(), &other);
+	CHECK(alsa.has_custom_level);
+	CHECK(alsa.level == SPA_LOG_LEVEL_DEBUG);
+	CHECK(convert.has_custom_level);
+	CHECK(convert.level == SPA_LOG_LEVEL_ERROR);
+	CHECK_FALSE(other.has_custom_level);
+	CHECK_FALSE(spa_log_level_topic_enabled(pw_log_get(), &other, SPA_LOG_LEVEL_DEBUG));
+	CHECK(spa_log_level_topic_enabled(pw_log_get(), &other, SPA_LOG_LEVEL_INFO));
+
+	spa_logt_debug(pw_log_get(), &alsa, "follower delay:%d", 384);
+	Entries entries;
+	drainUntil(log, entries, "follower delay:384");
+	const LogEntry* debug = entries.find("follower delay:384");
+	REQUIRE(debug != nullptr);
+	CHECK(debug->level == LogLevel::debug);
+	CHECK(debug->topic == "spa.alsa");
+
+	// PipeWire's own topics (pw.*) take the patterns too.
+	EngineLog::install("2,pw.probe:4");
+	spa_log_topic probe{
+		.version = SPA_VERSION_LOG_TOPIC, .topic = "pw.probe", .level = SPA_LOG_LEVEL_NONE, .has_custom_level = false};
+	pw_log_topic_register(&probe);
+	CHECK(probe.has_custom_level);
+	CHECK(probe.level == SPA_LOG_LEVEL_DEBUG);
+	pw_log_topic_unregister(&probe);
+
+	EngineLog::install("");
+	CHECK(pw_log_get()->level == SPA_LOG_LEVEL_WARN);
+	spa_log_topic_init(pw_log_get(), &alsa);
+	CHECK_FALSE(alsa.has_custom_level);
+	CHECK_FALSE(spa_log_level_topic_enabled(pw_log_get(), &alsa, SPA_LOG_LEVEL_INFO));
+}
+
+TEST_CASE("An invalid PIPEWIRE_DEBUG token is ignored and PipeWire's warning of it is a log entry",
+          "[engine_log][levels]") {
+	EngineLog& log = EngineLog::install("2,bogus,spa.alsa:Q");
+	Entries entries;
+	drainUntil(log, entries, "Ignoring invalid format in log level: 'bogus'");
+	CHECK(entries.has("Ignoring invalid format in log level: 'bogus'"));
+	spa_log_topic alsa{
+		.version = SPA_VERSION_LOG_TOPIC, .topic = "spa.alsa", .level = SPA_LOG_LEVEL_NONE, .has_custom_level = false};
+	spa_log_topic_init(pw_log_get(), &alsa);
+	CHECK_FALSE(alsa.has_custom_level);
+	EngineLog::install("");
 }

@@ -273,8 +273,8 @@ halves a batch card's period (a USB card such as the MOTU: block / 2, as before)
 buffer is again `min(hardware maximum, 4 x max(block, 8192))` frames, its period and headroom (and
 so its latency) unchanged; a card that is not batch gets periods of one block and twice that buffer,
 capped by the hardware (the test card: 65536 frames, 256 periods of 256, where it had 32768). ALSA's
-info log shows it (`PIPEWIRE_DEBUG="2,spa.alsa:4"`: `buffer frames ..., period frames ...,
-periods ...`); `sound_card_test.cpp` pins the properties.
+info log shows it (`PIPEWIRE_DEBUG="2,spa.alsa:4"`, [PipeWire's log level](output-records.md#pipewires-log-level):
+`buffer frames ..., period frames ..., periods ...`); `sound_card_test.cpp` pins the properties.
 
 Cards (the test card) and RTP receivers run at that limit, a receiver whose sender is at 44.1 kHz
 or 96 kHz into a 48 kHz graph included (`sound_card_test.cpp`, `rtp_receiver_test.cpp`). A real

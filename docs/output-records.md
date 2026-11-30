@@ -292,7 +292,8 @@ this record, and the end of the process only for its status.
   protocol library and IXWebSocket write there, since the library has no log hook to name the node.
 - **PipeWire and alsa-lib** log through ear's own `pw_log` (source `pipewire`, with its topic) and
   alsa-lib's error handler (source `alsa-lib`), both safe on the data loop: messages go into a ring
-  (256 slots, texts cut at 1024 bytes, a full ring counted) drained on the capture thread.
+  (256 slots, texts cut at 1024 bytes, a full ring counted) drained on the capture thread. Their level is
+  `PIPEWIRE_DEBUG`'s ([below](#pipewires-log-level)), warn without it.
 - **Nodes never touch standard output.** A CTest test refuses any file under `src/nodes/` that names
   standard output or error or writes to descriptor 1 or 2; the capture is what makes the rule true
   for libraries.
@@ -306,3 +307,17 @@ this record, and the end of the process only for its status.
   ([architecture.md](architecture.md#the-callback-boundary)). It is no record; the
   `ear.internal-error` record written just before it, among what is queued, says the same.
 - **At stop**, every record still queued is written before ear exits.
+
+### PipeWire's log level
+
+ear reads PipeWire's own variable, `PIPEWIRE_DEBUG`, once at boot (`main.cpp`, into
+`EngineLog::install`), in PipeWire's form: a level and `<topic glob>:<level>` patterns, comma-separated, each level
+a digit 0 to 5 or one of `X F E W N I D T` (`PIPEWIRE_DEBUG="2,spa.alsa:4"`: warn, and debug for the ALSA plugin).
+Unset or empty, the level is warn and there are no patterns. A topic takes the level of the first pattern it matches,
+any other the bare level, so `log` records carry `debug` and `info` entries only when it asks for them.
+
+*Why ear handles it:* `pw_init` reads `PIPEWIRE_DEBUG` only when it makes its own log, and ear's is already set, so
+`install` does both halves itself: `pw_log_set_level_string` sets the level and PipeWire's own topics (`pw.*`) and warns
+of an invalid token (a `log` record from `pipewire`), and ear's `topic_init` gives each plugin's topic (`spa.*`) its
+pattern's level as the plugin is made. A plugin made before a change keeps its level until it is made again. Records
+at debug are paced like any others ([above](#log)), so a flood is held back, not lost unseen.
