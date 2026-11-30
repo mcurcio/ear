@@ -116,9 +116,12 @@ inline constexpr auto portRow = setting::optional("port", setting::number(1, 655
   and `airplay`'s `name` the node's name). It is documentation for controls: the type's code still
   reads the row as absent and applies the default itself. On a required or defaulted row it does not
   compile.
-- `setting::text<Parse>(mustBe, {.values, .pattern, .maxLength})` gives a text row hints for
+- `setting::text<Parse>(mustBe, {.values, .pattern, .maxLength, .valuesFrom})` gives a text row hints for
   controls: every value it takes (a select: `rtp`'s `format`), an ECMAScript pattern every good value
-  matches, its most bytes. They are hints: `Parse` stays the judge. The all-type tests check that
+  matches, its most bytes, and where a control may read picks at run time
+  (`setting::ValuesFrom::soundCards`: the cards `soundCards.get` lists, `card`'s `card`,
+  [control-port.md](control-port.md#sound-cards)), which is not every value the row takes, so a control keeps free
+  text beside it. They are hints: `Parse` stays the judge. The all-type tests check that
   each offered value parses and that every valid setting they hold matches the pattern and fits. An
   empty value among `values` does not compile.
 - `.help("<one line>")` is what a control shows beside the row: what an absent optional row means

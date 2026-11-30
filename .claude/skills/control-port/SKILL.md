@@ -96,6 +96,11 @@ use`).
   and, when the settings walk refused one key, `data.key`. `test/protocol/types.json` is the real ear's answer: a
   change to any type's rows regenerates it (the system test `types.get answers types.json's replies` says what
   differs).
+- **Sound cards** (feature `sound-cards`, `docs/control-port.md#sound-cards`): `soundCards.get` (no params) answers
+  `{alsa, cards}` read afresh from `/proc/asound` and `/dev/snd` on the `ear-cards` thread, never cached and never
+  through the keeper; a read not answered in 2 s is `sound-cards-timeout` (a held USB driver lock), and requests
+  made meanwhile share the read in flight. `node scripts/rpc-call.mjs ws://127.0.0.1:7777/rpc soundCards.get` lists
+  the ids a `card` node takes. The system tests point it at a fake tree with the hidden `--sound-card-root <dir>`.
 - **Counters** (feature `counters`): the Graph carries the graph's `counters` (`cycles`, `cutCycles`,
   `stalls`, `lostMs`) and each node of a snapshot and `node.added` its own (`missedCycles`,
   `overruns`, `repositions`, `driverChanges`); `counters.changed` to `graph.subscribe` clients, at

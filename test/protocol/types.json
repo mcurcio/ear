@@ -1,10 +1,10 @@
 {
-  "description": "The node types' schemas (feature types, docs/control-port.md#type-schemas): types.get with no hash, a stale hash and the current one (notModified), and with an unknown member (-32602); the Graph names the same hash. The schemas and the hash are the real ear's: every built-in type's rows with their change, a restart row's restartReason, shapes, defaultFrom and text hints. The system tests send its types.get requests to the real ear and expect these replies, so a change to any type's settings rows regenerates this file in the same commit (run out/ear and take graph.get's and types.get's results).",
+  "description": "The node types' schemas (feature types, docs/control-port.md#type-schemas): types.get with no hash, a stale hash and the current one (notModified), and with an unknown member (-32602); the Graph names the same hash. The schemas and the hash are the real ear's: every built-in type's rows with their change, a restart row's restartReason, shapes, defaultFrom and text hints (the card row's valuesFrom, feature sound-cards, among them). The system tests send its types.get requests to the real ear and expect these replies, so a change to any type's settings rows regenerates this file in the same commit (run out/ear and take graph.get's and types.get's results).",
   "requests": [
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:9f3713f6f0f65f66\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:7f7b646c68de1aa4\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -32,7 +32,8 @@
           "actions",
           "live",
           "gestures",
-          "meters"
+          "meters",
+          "sound-cards"
         ],
         "graphFrequency": 48000,
         "nodes": [],
@@ -40,7 +41,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:9f3713f6f0f65f66",
+        "typeSchemaHash": "fnv1a64:7f7b646c68de1aa4",
         "types": [
           "airplay",
           "card",
@@ -65,7 +66,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:9f3713f6f0f65f66",
+        "hash": "fnv1a64:7f7b646c68de1aa4",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -212,7 +213,8 @@
                 "mustBe": "an ALSA card id, 1-15 characters of [A-Za-z0-9_-] (as in /proc/asound/cards)",
                 "pattern": "^[A-Za-z0-9_-]{1,15}$",
                 "required": true,
-                "restartReason": "card has no change in place yet"
+                "restartReason": "card has no change in place yet",
+                "valuesFrom": "soundCards"
               },
               {
                 "change": "restart",
@@ -1735,7 +1737,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:9f3713f6f0f65f66",
+        "hash": "fnv1a64:7f7b646c68de1aa4",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -1882,7 +1884,8 @@
                 "mustBe": "an ALSA card id, 1-15 characters of [A-Za-z0-9_-] (as in /proc/asound/cards)",
                 "pattern": "^[A-Za-z0-9_-]{1,15}$",
                 "required": true,
-                "restartReason": "card has no change in place yet"
+                "restartReason": "card has no change in place yet",
+                "valuesFrom": "soundCards"
               },
               {
                 "change": "restart",
@@ -3406,7 +3409,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:9f3713f6f0f65f66",
+        "hash": "fnv1a64:7f7b646c68de1aa4",
         "notModified": true
       }
     },
@@ -3443,7 +3446,8 @@
       "actions",
       "live",
       "gestures",
-      "meters"
+      "meters",
+      "sound-cards"
     ],
     "graphFrequency": 48000,
     "nodes": [],
@@ -3451,7 +3455,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:9f3713f6f0f65f66",
+    "typeSchemaHash": "fnv1a64:7f7b646c68de1aa4",
     "types": [
       "airplay",
       "card",

@@ -750,6 +750,11 @@ node card mic  { card USB2; capture 1; }
   audio code.
 - The card opens at the graph frequency, as `hw:CARD=<id>,DEV=0`. *Why only a card id:* no user
   text reaches ALSA unparsed, and ALSA's `file` plugin can run commands.
+- **Finding the id.** The `card` row's schema says `valuesFrom: "soundCards"`: a client offers the
+  ids `soundCards.get` lists ([control-port.md](control-port.md#sound-cards)), each with its name,
+  whether its device 0 is open, which other node uses it, and whether ear's `/dev/snd` can reach it,
+  and the editor draws the row as a pick that still takes a typed id ([editor.md](editor.md#the-card-pick)).
+  The list is a hint: a card not plugged in yet is still a good value.
 - **The card never drives the graph's clock.** ear's internal clock always does; a linked card
   follows it, resampled to it, so no output is bit-perfect, and its rate takes a few seconds to
   settle after it starts ([engine.md](engine.md#sound-cards)).

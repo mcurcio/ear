@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include "ear/control/gateway.hpp"
+#include "ear/control/sound_cards.hpp"
 #include "ear/control/type_schemas.hpp"
 #include "ear/core/levels.hpp"
 // The protocol per connection (control thread only; docs/control-port.md).
@@ -43,10 +44,14 @@ private:
 /// included. graph.subscribe: the session gets graph events after its snapshot, never before;
 /// graphFile.subscribe: graphFile.changed after its snapshot, never before. A batch's subscribe
 /// snapshots run after its other commands, in request order. levels.subscribe and types.get are answered here,
-/// without the main loop; every Graph a session sends carries `types`' hash as typeSchemaHash.
+/// without the main loop; every Graph a session sends carries `types`' hash as typeSchemaHash. soundCards.get is
+/// answered here too, from `cards`' lister (docs/control-port.md#sound-cards): one read at a time, every request made
+/// while it is in flight answered by it, each refused sound-cards-timeout soundCardsBound after it was taken; a
+/// message holding one is answered once its list (or its refusal) and its other commands' results are all in.
 class ControlHub final : public EventSink {
 public:
-	ControlHub(GraphGateway& graph, LevelReader& levels, TypeSchemas types = {}); // calls graph.watch(*this)
+	ControlHub(GraphGateway& graph, LevelReader& levels, TypeSchemas types = {},
+	           SoundCardReads cards = {}); // calls graph.watch(*this)
 	~ControlHub();
 	void graphChanged(GraphEvent event) override; // encoded once, to graph-subscribed sessions
 	/// Encoded once (encodeGraphFileChanged), to graphFile-subscribed sessions.

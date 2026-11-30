@@ -2,7 +2,8 @@
 // with its draft, its hints from the schema alone and ear's refusal placed under the key it names; Apply sends the
 // drafts as one node.set, asking first when the dry run says the node restarts, reshapes or loses routes. A live flag or
 // select is sent at once by its own node.set, with no draft, and says which other nodes the same edit changed; a live
-// number is a fader or a field sent on Enter (LiveControls.tsx). The logic is form.ts; ear judges every value. Each row
+// number is a fader or a field sent on Enter (LiveControls.tsx); a row marked valuesFrom "soundCards" is the card pick
+// (SoundCardPick.tsx), whose choice is a draft as a typed value is. The logic is form.ts; ear judges every value. Each row
 // is patchbay's Field around its control (Select, TextInput, Checkbox, or a live control); families that share a count
 // row are one plain table, a cell per member holding the same control; the question Apply asks is a warning Banner, and
 // Apply and Discard patchbay's Buttons.
@@ -31,6 +32,7 @@ import type { GraphNode, JsonObject, TypeSchema } from "../protocol";
 import { RpcError } from "../rpc";
 import { useEditor } from "./hooks";
 import { Fader, LiveNumber, useLiveDisabled } from "./LiveControls";
+import { SoundCardPick } from "./SoundCardPick";
 
 function SettingField({
   field,
@@ -93,6 +95,8 @@ function SettingField({
       return <Fader id={id} {...cellAria} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
     if (field.live === "enter")
       return <LiveNumber id={id} {...cellAria} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
+    if (field.soundCards === true)
+      return <SoundCardPick id={id} field={field} node={node} disabled={disabled} onChange={onChange} />;
     switch (field.control) {
       case "flag":
         return (
@@ -274,12 +278,15 @@ export function SettingsForm({
   schema,
   dryRun,
   gestures = false,
+  soundCards = false,
 }: {
   node: GraphNode;
   schema: TypeSchema;
   dryRun: boolean;
   /** Feature gestures: live ramped decimals are faders. */
   gestures?: boolean;
+  /** Feature sound-cards: a row marked valuesFrom "soundCards" is the card pick. */
+  soundCards?: boolean;
 }) {
   const editor = useEditor();
   const liveDisabled = useLiveDisabled();
@@ -325,7 +332,7 @@ export function SettingsForm({
 
   const refusal =
     step.kind === "refused" && step.key !== undefined ? { key: step.key, detail: step.detail } : liveRefusal;
-  const fields = fieldsOf(schema, node.settings, drafts, refusal, { gestures });
+  const fields = fieldsOf(schema, node.settings, drafts, refusal, { gestures, soundCards });
   const busy = step.kind === "checking" || step.kind === "sending";
   const made = patchOf(schema, node.settings, drafts);
   const canApply = drafts.size > 0 && "patch" in made && !busy && step.kind !== "confirm";

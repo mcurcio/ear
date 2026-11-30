@@ -21,6 +21,7 @@
 #include "ear/control/gestures_wire.hpp"
 #include "ear/control/rpc.hpp"
 #include "ear/control/session.hpp"
+#include "ear/control/sound_cards.hpp"
 #include "ear/core/lifecycle.hpp"
 #include "graph_file_fixture.hpp"
 
@@ -191,7 +192,7 @@ struct World {
 	FakeLevels levels;
 	std::unique_ptr<ControlHub> hub;
 
-	World() {
+	explicit World(SoundCardReads cards = {}) {
 		graph.running = &running;
 		graph.mainLoop = &main;
 		graph.stamp = &gateway;
@@ -199,7 +200,8 @@ struct World {
 		onControl([&] {
 			hub = std::make_unique<ControlHub>(gateway, levels,
 			                                   ear::control::TypeSchemas{std::string(testing::fixtureTypeSchemaHash),
-			                                                             json::array({{{"name", "white"}}})});
+			                                                             json::array({{{"name", "white"}}})},
+			                                   cards);
 		});
 		pump();
 	}
@@ -2003,4 +2005,226 @@ TEST_CASE("Ticks wait in the gateway's mailbox, one main-loop task for many, and
 	CHECK(w.live.slots.at({"amp", 0}) == -6.0); // closed: the slot on the committed value
 	CHECK(json::parse(out.all.back()).at("result").at("value") == -10);
 	w.onControl([&] { session.reset(); });
+}
+
+namespace {
+
+/// The sound-card lister, scripted: each list() waits until the test answers it, as a read off the control thread
+/// does; its answer runs where the test says (on the control executor, as the glue posts it).
+struct ScriptedCards final : SoundCardLister {
+	std::deque<std::move_only_function<void(SoundCardList)>> pending;
+	int reads = 0;
+	void list(std::move_only_function<void(SoundCardList)> done) override {
+		++reads;
+		pending.push_back(std::move(done));
+	}
+};
+
+/// The control thread's timers, held: they fire only when the test fires them.
+struct HeldTimers final : ear::Timers {
+	struct Entry {
+		std::move_only_function<void()> due;
+		bool live = true;
+	};
+	struct Handle final : ear::Timer {
+		std::shared_ptr<Entry> entry;
+		explicit Handle(std::shared_ptr<Entry> e) : entry(std::move(e)) {}
+		~Handle() override { entry->live = false; }
+	};
+	std::vector<std::shared_ptr<Entry>> armed;
+	std::vector<std::chrono::milliseconds> delays;
+	std::unique_ptr<ear::Timer> after(std::chrono::milliseconds delay, std::move_only_function<void()> due) override {
+		delays.push_back(delay);
+		armed.push_back(std::make_shared<Entry>(Entry{std::move(due)}));
+		return std::make_unique<Handle>(armed.back());
+	}
+	std::chrono::steady_clock::time_point now() const override { return {}; }
+	/// Every timer still armed, as if its bound passed.
+	void fire() {
+		for (const auto& entry : std::vector(armed))
+			if (entry->live && entry->due) std::exchange(entry->due, nullptr)();
+	}
+	std::size_t live() const {
+		return static_cast<std::size_t>(std::ranges::count_if(armed, [](const auto& entry) { return entry->live; }));
+	}
+};
+
+struct CardParts {
+	ScriptedCards cards;
+	HeldTimers timers;
+};
+
+struct CardWorld : CardParts, World {
+	CardWorld() : World(SoundCardReads{&cards, &timers}) {}
+	/// The oldest read answered with `list`, on the control executor.
+	void answer(SoundCardList list) {
+		REQUIRE_FALSE(cards.pending.empty());
+		auto done = std::move(cards.pending.front());
+		cards.pending.pop_front();
+		control.post([done = std::move(done), list = std::move(list)]() mutable { done(std::move(list)); });
+		pump();
+	}
+	void fire() {
+		onControl([&] { timers.fire(); });
+		pump();
+	}
+};
+
+/// A result as the wire says it, back into the list it encodes (so the fixture also proves the encoder).
+SoundCardList decodeCards(const json& result) {
+	SoundCardList list{.alsa = result.at("alsa").get<bool>(), .cards = {}};
+	const auto direction = [](const json& card, const char* key) -> std::optional<SoundCardDirection> {
+		if (!card.contains(key)) return std::nullopt;
+		const json& d = card.at(key);
+		SoundCardDirection out{.open = d.at("open").get<bool>(), .channels = std::nullopt, .rates = {}};
+		if (d.contains("channels")) out.channels = d.at("channels").get<std::uint32_t>();
+		if (d.contains("rates")) out.rates = d.at("rates").get<std::vector<std::uint32_t>>();
+		return out;
+	};
+	for (const json& card : result.at("cards"))
+		list.cards.push_back({.index = card.at("index").get<std::uint32_t>(),
+		                      .id = card.at("id").get<std::string>(),
+		                      .driver = card.at("driver").get<std::string>(),
+		                      .name = card.at("name").get<std::string>(),
+		                      .longName = card.at("longName").get<std::string>(),
+		                      .settable = card.value("settable", true),
+		                      .reachable = card.at("reachable").get<bool>(),
+		                      .playback = direction(card, "playback"),
+		                      .capture = direction(card, "capture")});
+	return list;
+}
+
+/// The answer the fixture expects for `id`, in a message or a batch's array.
+json expectedFor(const json& messages, const json& id) {
+	for (const json& message : messages) {
+		if (message.is_array()) {
+			for (const json& entry : message)
+				if (entry.contains("id") && entry.at("id") == id) return entry;
+		} else if (message.contains("id") && message.at("id") == id) {
+			return message;
+		}
+	}
+	FAIL("no answer for id " << id.dump());
+	return {};
+}
+
+} // namespace
+
+TEST_CASE("sound-cards.json: soundCards.get read afresh each time, in its place in a batch, its params refused, and "
+          "refused sound-cards-timeout once its bound passed, the late list dropped",
+          "[session][protocol][sound-cards]") {
+	const json document = fixture("sound-cards");
+	CardWorld w;
+	w.graph.view = ear::GraphView{{{ear::SampleRate::fixed<48000>(), 256}, false, "SCHED_OTHER"}, {"card"}, {}, {}};
+	w.graph.view.nodes.push_back({{"desk", "card", {{"card", "D24Ao"}, {"playback", 2}}},
+	                              ear::Ports{{{ear::Direction::input, "play", ear::numbered(2)}}},
+	                              health("desk", NodeState::running)});
+	w.onMain([&] { w.state("desk", NodeState::running); });
+	RecordingOutbox out;
+	ControlSession session(*w.hub, out);
+	for (const std::string& text : requestsOf(document)) {
+		w.receive(session, text);
+		const json request = json::parse(text);
+		for (const json& one : request.is_array() ? request : json::array({request})) {
+			if (one.at("method") != "soundCards.get" || !one.contains("id")) continue;
+			const json expected = expectedFor(document.at("messages"), one.at("id"));
+			if (expected.contains("result")) {
+				w.answer(decodeCards(expected.at("result")));
+			} else if (expected.at("error").at("data").value("code", "") == soundCardsTimeoutCode) {
+				CHECK(w.timers.delays.back() == soundCardsBound);
+				w.fire();
+				w.answer({.alsa = true, .cards = {}}); // late: nobody waits for it, so nothing is sent
+			}
+		}
+	}
+	checkMessages(out, document.at("messages"));
+	CHECK(w.cards.pending.empty());
+	CHECK(w.timers.live() == 0);
+	CHECK(w.graph.offLoop == 0);
+}
+
+TEST_CASE("Requests made while a read is in flight share it, and the next request after it starts a new read",
+          "[session][sound-cards]") {
+	CardWorld w;
+	RecordingOutbox outA, outB;
+	ControlSession a(*w.hub, outA), b(*w.hub, outB);
+	w.receive(a, R"({"jsonrpc":"2.0","id":1,"method":"soundCards.get"})");
+	w.receive(b, R"({"jsonrpc":"2.0","id":2,"method":"soundCards.get","params":{}})");
+	CHECK(w.cards.reads == 1);
+	CHECK(outA.all.empty());
+	w.answer({.alsa = true, .cards = {{.index = 3, .id = "Mini", .driver = "USB-Audio", .name = "Mini"}}});
+	REQUIRE(outA.all.size() == 1);
+	REQUIRE(outB.all.size() == 1);
+	CHECK(json::parse(outA.all[0]).at("result").at("cards").at(0).at("id") == "Mini");
+	CHECK(json::parse(outB.all[0]).at("id") == 2);
+	CHECK(w.timers.live() == 0); // each answered request's bound is gone with it
+
+	w.receive(a, R"({"jsonrpc":"2.0","id":3,"method":"soundCards.get"})");
+	CHECK(w.cards.reads == 2); // never cached
+	w.answer({.alsa = false, .cards = {}});
+	CHECK(json::parse(outA.all.at(1)).at("result") == json::parse(R"({"alsa": false, "cards": []})"));
+}
+
+TEST_CASE("A request taken while a slow read is in flight waits on it with its own bound, and a session's next message "
+          "waits for its answer",
+          "[session][sound-cards]") {
+	CardWorld w;
+	RecordingOutbox out;
+	ControlSession session(*w.hub, out);
+	RecordingOutbox otherOut;
+	ControlSession other(*w.hub, otherOut);
+	w.receive(session, R"({"jsonrpc":"2.0","id":1,"method":"soundCards.get"})");
+	w.receive(session, R"({"jsonrpc":"2.0","id":2,"method":"graph.get"})"); // in the FIFO behind it
+	CHECK(out.all.empty());
+	w.fire(); // the first one's bound
+	REQUIRE(out.all.size() == 2);
+	CHECK(json::parse(out.all[0]).at("error").at("data").at("code") == "sound-cards-timeout");
+	CHECK(json::parse(out.all[1]).at("id") == 2);
+
+	// The read is still in flight: a request now joins it rather than piling another read behind a held one.
+	w.receive(other, R"({"jsonrpc":"2.0","id":7,"method":"soundCards.get"})");
+	CHECK(w.cards.reads == 1);
+	w.answer({.alsa = true, .cards = {}}); // late for the first, in time for this one
+	REQUIRE(otherOut.all.size() == 1);
+	CHECK(json::parse(otherOut.all[0]).at("result").at("alsa") == true);
+	CHECK(out.all.size() == 2);
+}
+
+TEST_CASE("A hub with no lister answers soundCards.get -32601, and a notification of it reads nothing",
+          "[session][sound-cards]") {
+	World plain;
+	RecordingOutbox out;
+	ControlSession session(*plain.hub, out);
+	plain.receive(session, R"({"jsonrpc":"2.0","id":1,"method":"soundCards.get"})");
+	REQUIRE(out.all.size() == 1);
+	CHECK(json::parse(out.all[0]).at("error").at("code") == -32601);
+
+	CardWorld w;
+	RecordingOutbox cardsOut;
+	ControlSession cards(*w.hub, cardsOut);
+	int done = 0;
+	w.receive(cards, R"({"jsonrpc":"2.0","method":"soundCards.get"})", &done);
+	CHECK(done == 1);
+	CHECK(w.cards.reads == 0);
+	CHECK(cardsOut.all.empty());
+}
+
+TEST_CASE("A session closed while its soundCards.get waits drops the answer and still lets the hub go",
+          "[session][sound-cards]") {
+	CardWorld w;
+	RecordingOutbox out;
+	auto session = std::make_unique<ControlSession>(*w.hub, out);
+	w.receive(*session, R"({"jsonrpc":"2.0","id":1,"method":"soundCards.get"})");
+	w.onControl([&] { session.reset(); });
+	w.answer({.alsa = true, .cards = {}});
+	CHECK(out.all.empty());
+	// A read still in flight when the hub goes: its late answer finds the hub gone.
+	RecordingOutbox laterOut;
+	ControlSession later(*w.hub, laterOut);
+	w.receive(later, R"({"jsonrpc":"2.0","id":2,"method":"soundCards.get"})");
+	auto late = std::move(w.cards.pending.front());
+	w.cards.pending.clear();
+	w.onControl([&] { w.hub.reset(); });
+	w.onControl([&] { late({.alsa = true, .cards = {}}); });
+	CHECK(laterOut.all.empty());
 }

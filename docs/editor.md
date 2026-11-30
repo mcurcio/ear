@@ -102,7 +102,7 @@ model; nothing of ear's look was kept for its own sake.
 | patchbay's (drawn from props) | ear's |
 |---|---|
 | Colours, radii, shadows, durations, faces and type sizes ([below](#tokens-and-themes)) | The words: `shell.ts`, `drawer.ts`, `pane.ts`, `notices.ts`'s refusal wording, `health.ts`'s, `meters.ts`'s tooltip |
-| The shell's layout, sheets, splitters and bounds; buttons, pills, badges, facts, fields, banners, status words, the palette, the shortcut sheet, the toasts, the code editor and its diagnostics' list | The rules: `health.ts`, `companions.ts`, `counters.ts`, `marks.ts`, `selection.ts`, `requests.ts`, `wires.ts` (as the adapter onto Wire's props), `connect.ts`'s `connectRule`, `activity.ts`, `form.ts`, `actions.ts`, `live.ts`, `taper.ts`, `gesture.ts` |
+| The shell's layout, sheets, splitters and bounds; buttons, pills, badges, facts, fields, banners, status words, the palette, the shortcut sheet, the toasts, the code editor and its diagnostics' list | The rules: `health.ts`, `companions.ts`, `counters.ts`, `marks.ts`, `selection.ts`, `requests.ts`, `wires.ts` (as the adapter onto Wire's props), `connect.ts`'s `connectRule`, `activity.ts`, `form.ts`, `soundCards.ts`, `actions.ts`, `live.ts`, `taper.ts`, `gesture.ts` |
 | The node box, port rows, wires, ghost wires, connect hints and the connect status line, meters, the canvas tools, the empty canvas's hint, `useAddAt`, `useFollowFit` | The protocol, the session and its stores: `protocol.ts`, `rpc.ts`, `editor.ts`, `graph.ts`, `graphFile.ts`, `levels.ts`, `types.ts` |
 | Kept values and the theme (`usePersistentState`, `useTheme`), key labels and matching (`useShortcuts`), palette ranking, the toast queue's mechanics, knobly highlighting | Storage keys and checks (`prefs.ts`), the command catalogue (`palette.ts`), the key bindings (`keys.ts`), first placement (`layout.ts`, dagre), the subject the inspector shows, Escape's order among ear's own surfaces |
 
@@ -117,7 +117,8 @@ model; nothing of ear's look was kept for its own sake.
 - **What ear still draws itself,** each because patchbay has no matching concept: the counters' tables
   (`Counters.tsx`, a plain table), the lifecycle bar's segmented row (patchbay's Buttons in ear's row), the route panel's `node:port` buttons, the JSON settings textareas for an ear without `node-text`, the
   settings form's and an action's argument form's layout from the type schema (each row patchbay's `Field` around its
-  `Select`, `TextInput` or `Checkbox`; the owner deferred a schema form of patchbay's), the live controls' faders and
+  `Select`, `TextInput` or `Checkbox`; the owner deferred a schema form of patchbay's), the card pick's row (patchbay's
+  `Select` or `TextInput` beside its `Button`, [below](#the-card-pick)), the live controls' faders and
   knobs (`LiveControls.tsx`: patchbay draws no range control, so the track, dial and hidden range input are ear's, in
   patchbay's tokens, and their number field and steppers patchbay's `TextInput` and `Button`s,
   [below](#live-numbers-faders-and-knobs)), a family's strip behind a disclosure and the families' tables (a plain
@@ -658,6 +659,32 @@ text over JSON, so the toggle's other side is the node's own statement.
 - **Refusals in place.** A value outside the hints is refused before sending, under its field. ear's
   refusal is shown under the field its `data.key` names, in `data.detail`'s words, or at the form's
   top when it names none; it raises no toast (a lost answer still does).
+
+## The card pick
+
+With the `sound-cards` feature, a settings row whose schema says `valuesFrom: "soundCards"` (the `card` type's
+`card`, [control-port.md](control-port.md#sound-cards)) is drawn as a pick of the sound cards ear can see instead of a
+text field: `web/src/soundCards.ts` is its logic (`soundCards.test.ts`, on `sound-cards.json`'s lists and Graph and
+`types.json`'s real card schema), `components/SoundCardPick.tsx` draws it inside the row's `Field`. Without the
+feature, or for a `valuesFrom` the editor does not know, the row stays a text field.
+
+- **Asked when it opens and on Refresh.** The list is `soundCards.get`'s, asked when the select takes focus or is
+  pressed, and by its Refresh (patchbay's `Button`, busy "Reading…" while a read is out); never cached between, one
+  read at a time. The last list stays drawn while the next is read. A line under it says "reading the sound cards…",
+  "no sound cards: the kernel has no ALSA loaded", "no sound cards listed", or why the read failed ("ear could not
+  read the sound cards within 2 s" for `sound-cards-timeout`); a failure raises no toast and is no request in flight.
+- **Each option** is patchbay's `Select` option `<id> — <name>`, then its notes: "open" (device 0 open, by ear's own
+  card node or another program), "used by desk" (from the Graph: every other node whose type's schema has a
+  `valuesFrom: "soundCards"` row whose key its settings give as that id; no type is named), and for a card that cannot
+  be picked the reason, the option disabled: "not reachable: restart ear's container to open it", or "an id the card
+  setting cannot take" (`settable: false`). A card in use by another node is marked, never disabled: two nodes may name
+  one card, and ear judges it.
+- **Free text stays possible.** The node's value is kept as the first option when the list lacks it ("Later — not
+  listed", or "not read yet" before the first read), and the last option is "Type a card id…", which swaps the select
+  for patchbay's `TextInput` (its `maxLength` the row's), with "Pick from list" to swap back. *Why a swap:*
+  patchbay 0.14.0's `Select` is a native select, which takes no typed value, and it has no combobox; a card not plugged
+  in yet is still a good value, so the pick cannot be a closed set.
+- **A choice is a draft**, as a typed value is ([above](#the-settings-form)): Apply sends it, and ear judges it.
 
 ## Live numbers, faders and knobs
 

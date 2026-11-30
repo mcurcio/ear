@@ -1,5 +1,6 @@
 // The I/O thread (docs/architecture.md#threads): core's IoExecutor on one ordinary thread, "ear-io", made by main.cpp
-// at boot and stopped last, after every node and the keeper (docs/architecture.md#stop-sigint-or-sigterm).
+// at boot and stopped last, after every node and the keeper (docs/architecture.md#stop-sigint-or-sigterm). The same
+// class runs the sound-card reads on a thread of their own, "ear-cards", so a read the kernel holds never holds a store.
 #pragma once
 #include <chrono>
 #include <functional>
@@ -15,8 +16,10 @@ inline constexpr std::chrono::milliseconds ioStopGrace{2'000};
 class IoThread final : public IoExecutor {
 public:
 	/// Starts the thread; std::system_error when it cannot. `faults` (outlives it) hears a job's throw that no adapter
-	/// caught (docs/architecture.md#faults-by-owner), on this thread, just before the process ends.
-	explicit IoThread(InternalErrorListener& faults);
+	/// caught (docs/architecture.md#faults-by-owner), on this thread, just before the process ends. `name` is the
+	/// thread's, as ps shows it (at most 15 bytes): "ear-io" for the framework's, "ear-cards" for the sound-card reads
+	/// (docs/architecture.md#threads).
+	explicit IoThread(InternalErrorListener& faults, const char* name = "ear-io");
 	/// stop(), waiting as long as the job in flight takes, then the join. A stop that reported a job still busy leaves
 	/// a thread no destructor should wait on: the process ends instead (std::_Exit, as main.cpp does).
 	~IoThread();

@@ -41,6 +41,7 @@
 #include "ear/all_node_types/all_node_types.hpp"
 #include "ear/config/graph_file_keeper.hpp"
 #include "ear/control/gateway.hpp"
+#include "ear/control/sound_cards.hpp"
 #include "ear/core/gestures.hpp"
 #include "ear/control/status_log.hpp"
 #include "ear/control/type_schemas.hpp"
@@ -68,6 +69,7 @@
 #include "ear/pipewire/realtime_bell.hpp"
 #include "ear/pipewire/rtp_receivers.hpp"
 #include "ear/pipewire/sinks.hpp"
+#include "ear/pipewire/sound_card_list.hpp"
 #include "ear/pipewire/sound_cards.hpp"
 #include "ear/pipewire/sources.hpp"
 #include "ear/runtime/io_thread.hpp"
@@ -155,6 +157,46 @@ private:
 	std::unique_ptr<ear::Timer> timer_;
 };
 
+/// soundCards.get's reads (docs/control-port.md#sound-cards): each read is a job on the sound-card thread, whose list,
+/// ear_pipewire's entries mapped to ear_control's, is posted back to the control thread. A thread of their own, not
+/// the I/O thread: a read of a USB card's procfs files waits on the driver's locks, which a card mid-open or mid-close
+/// holds across USB control transfers (docs/architecture.md#threads), and must never hold a store write behind it.
+class KernelSoundCards final : public ear::control::SoundCardLister {
+public:
+	KernelSoundCards(ear::runtime::IoThread& reads, ear::Executor& control, ear::pipewire::SoundCardRoots roots)
+		: reads_(reads), control_(control), roots_(std::move(roots)) {}
+	void list(std::move_only_function<void(ear::control::SoundCardList)> done) override {
+		reads_.post("the sound-card list", [&control = control_, roots = roots_, done = std::move(done)]() mutable {
+			ear::control::SoundCardList list = wire(ear::pipewire::soundCardsSeen(roots));
+			control.post([done = std::move(done), list = std::move(list)]() mutable { done(std::move(list)); });
+		});
+	}
+
+private:
+	static std::optional<ear::control::SoundCardDirection>
+	wire(const std::optional<ear::pipewire::SeenDirection>& seen) {
+		if (!seen) return std::nullopt;
+		return ear::control::SoundCardDirection{.open = seen->open, .channels = seen->channels, .rates = seen->rates};
+	}
+	static ear::control::SoundCardList wire(ear::pipewire::SeenCards seen) {
+		ear::control::SoundCardList list{.alsa = seen.alsa, .cards = {}};
+		for (ear::pipewire::SeenCard& card : seen.cards)
+			list.cards.push_back({.index = card.index,
+			                      .id = std::move(card.id),
+			                      .driver = std::move(card.driver),
+			                      .name = std::move(card.name),
+			                      .longName = std::move(card.longName),
+			                      .settable = card.settable,
+			                      .reachable = card.reachable,
+			                      .playback = wire(card.playback),
+			                      .capture = wire(card.capture)});
+		return list;
+	}
+	ear::runtime::IoThread& reads_;
+	ear::Executor& control_;
+	ear::pipewire::SoundCardRoots roots_;
+};
+
 /// The folder for programs' and pipe receivers' runtime files (docs/architecture.md#boot-and-stop): always a fresh
 /// ear-XXXXXX that ear makes (mkdtemp: mode 0700, ear's own) inside the folder given, else $TMPDIR or /tmp, and removes
 /// at stop. Making it every boot is what keeps the pipe receiver's FIFO (open to every writer) behind a mode only ear
@@ -218,7 +260,10 @@ int main(int argc, char** argv) {
 	// (docs/architecture.md#gestures).
 	po::options_description hidden;
 	hidden.add_options()("gesture-stale-ms", po::value<std::uint32_t>()->default_value(
-												 static_cast<std::uint32_t>(ear::gestureStaleAfter.count())));
+												 static_cast<std::uint32_t>(ear::gestureStaleAfter.count())))(
+		// For the system tests only (docs/testing.md#a-fake-sound-card-tree): soundCards.get reads <dir>/proc/asound and
+		// <dir>/dev/snd instead of the host's.
+		"sound-card-root", po::value<std::string>());
 	po::options_description all;
 	all.add(options).add(hidden);
 
@@ -388,6 +433,8 @@ int main(int argc, char** argv) {
 	// The framework's one thread for blocking work (docs/architecture.md#threads), before anything that posts to it and
 	// stopped after all of them; after Engine::create, so it inherits the blocked stop signals.
 	ear::runtime::IoThread io(log); // a job's throw no adapter caught: ear.internal-error, then the end
+	// soundCards.get's reads, on a thread of their own (KernelSoundCards says why), stopped after the I/O thread.
+	ear::runtime::IoThread cardReads(log, "ear-cards");
 	// The nodes' stores (docs/writing-a-node-type.md#stores): files in the graph file folder, opened and written on the
 	// I/O thread.
 	ear::runtime::ConfinedStores stores(config, io);
@@ -403,6 +450,12 @@ int main(int argc, char** argv) {
 	// After Engine::create, so its thread inherits the blocked stop signals.
 	ear::server::ControlThread control;
 	ear::server::LevelBell bell;
+	const std::filesystem::path cardRoot =
+		arguments.count("sound-card-root") ? arguments["sound-card-root"].as<std::string>() : std::string();
+	KernelSoundCards soundCards(
+		cardReads, control,
+		cardRoot.empty() ? ear::pipewire::SoundCardRoots{}
+						 : ear::pipewire::SoundCardRoots{cardRoot / "proc" / "asound", cardRoot / "dev" / "snd"});
 
 	ear::pipewire::FilterPortBlocks blocks(*engine, bell);
 	ear::pipewire::ThreadSinks sinks(mainLoop); // a sink's begun and closed post where the nodes' events do
@@ -513,7 +566,7 @@ int main(int argc, char** argv) {
 	// The node types' schemas, encoded once: types.get answers from this, and every Graph names its hash
 	// (docs/control-port.md#type-schemas).
 	auto started = ear::server::ControlPort::start(portSettings, control, gateway, blocks, bell,
-	                                               ear::control::encodeTypeSchemas(catalogue));
+	                                               ear::control::encodeTypeSchemas(catalogue), &soundCards);
 	if (!started) {
 		// The keeper's thread closes its inotify descriptor, which waits on the kernel, before ear's last record.
 		keeper.stop();
@@ -560,6 +613,14 @@ int main(int argc, char** argv) {
 		         .source = "ear",
 		         .text = "the I/O thread was still busy at exit: " + *ioBusy,
 		         .cut = false});
+	// The control thread has stopped, so no read is asked for any more; one the kernel still holds is said, and its
+	// thread cannot be waited for, as the I/O thread's.
+	const std::optional<std::string> cardsBusy = cardReads.stop();
+	if (cardsBusy)
+		log.log({.level = ear::LogLevel::warn,
+		         .source = "ear",
+		         .text = "the sound-card thread was still busy at exit: " + *cardsBusy,
+		         .cut = false});
 	// Every configuration's runtime files went with it (a program's when it was reaped, a pipe receiver's FIFO with its
 	// module); one left is a leaked configuration's, said and kept.
 	removeRuntime();
@@ -570,9 +631,9 @@ int main(int argc, char** argv) {
 	// it (docs/architecture.md#bounds-the-wedged-data-loop-and-the-watchdog); destroying the executor and the engine
 	// under them would be a use after free or a hang. ear.conf is written by now, so end here without running
 	// destructors, once the output thread's queue (the diagnostics among it) is written out: standard output is a
-	// captured pipe now, so flushing std::cout would write nothing. An I/O thread still busy is the same: its destructor
-	// would wait on the job for good.
-	if (nodes.leaked() > 0 || ioBusy) {
+	// captured pipe now, so flushing std::cout would write nothing. An I/O or sound-card thread still busy is the same:
+	// its destructor would wait on the job for good.
+	if (nodes.leaked() > 0 || ioBusy || cardsBusy) {
 		writer.spill();
 		std::_Exit(0);
 	}

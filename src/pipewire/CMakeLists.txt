@@ -1,5 +1,6 @@
 # ear_pipewire: PipeWire's engine inside EAR, and the adapters that implement ear_core's
-# interfaces with it: port blocks (with their levels), links, live ports, sound cards,
+# interfaces with it: port blocks (with their levels), links, live ports, sound cards (and the list of those the kernel
+# lists, read from procfs for the control port),
 # module-run converters (RTP receivers, pipe receivers), the main-loop executor and the realtime bell (docs/architecture.md#packages,
 # docs/node-types.md#rtp).
 # engine_names.hpp, link_proxy.hpp, engine_companions.hpp, converter_modules.hpp, module_converter_body.hpp,
@@ -24,6 +25,7 @@ add_library(ear_pipewire STATIC
 	realtime_bell.cpp
 	rtp_receivers.cpp
 	sinks.cpp
+	sound_card_list.cpp
 	sound_cards.cpp
 	sources.cpp)
 # Header set and its standalone compile check: see src/core/CMakeLists.txt. The headers
@@ -42,6 +44,7 @@ target_sources(ear_pipewire PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
 	include/ear/pipewire/realtime_bell.hpp
 	include/ear/pipewire/rtp_receivers.hpp
 	include/ear/pipewire/sinks.hpp
+	include/ear/pipewire/sound_card_list.hpp
 	include/ear/pipewire/sound_cards.hpp
 	include/ear/pipewire/sources.hpp)
 set_target_properties(ear_pipewire PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
@@ -73,6 +76,7 @@ if(BUILD_TESTS)
 		tests/port_block_test.cpp
 		tests/rtp_receiver_test.cpp
 		tests/sink_test.cpp
+		tests/sound_card_list_test.cpp
 		tests/sound_card_test.cpp
 		tests/source_test.cpp
 		tests/spikes_test.cpp)

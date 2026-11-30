@@ -15,7 +15,7 @@ import { Activity } from "./activity";
 import { memberNumber } from "./form";
 import { GestureControls, type GestureTimers } from "./gesture";
 import { noticeOfRefusal, noticeOfState, Notices } from "./notices";
-import type { Methods, Notifications } from "./protocol";
+import type { Methods, Notifications, SoundCards } from "./protocol";
 import { askedOf, Requests, type Asked, type AskedMethod } from "./requests";
 import { RpcClient, RpcError, type ConnectionStatus, type ParamsOf, type RpcClientOptions } from "./rpc";
 import { TypeStore, type TypeSchemaKeeper } from "./types";
@@ -175,6 +175,14 @@ export class Editor {
       if (options?.placed?.(error) !== true) this.report(asked, error);
       throw error;
     }
+  }
+
+  /**
+   * Feature sound-cards: the cards the kernel lists, read afresh (docs/editor.md#the-card-pick). Not a request in
+   * flight nor a toast: the card pick shows its own reading and failure.
+   */
+  soundCards(): Promise<SoundCards> {
+    return this.client.call("soundCards.get");
   }
 
   /** ask(), where nothing waits on the answer: a refusal is a toast and nothing more. */

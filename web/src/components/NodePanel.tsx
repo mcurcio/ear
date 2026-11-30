@@ -16,6 +16,7 @@ import {
   actionsFeature,
   dryRunFeature,
   gesturesFeature,
+  soundCardsFeature,
   lifecycleFeature,
   nodeSetFeature,
   nodeTextFeature,
@@ -161,6 +162,7 @@ export function NodePanel({
           schema={schema}
           dryRun={features.includes(dryRunFeature)}
           gestures={features.includes(gesturesFeature)}
+          soundCards={features.includes(soundCardsFeature)}
         />
       ) : knobly ? (
         <NodeTextBox key={node.name} node={node.name} file={file.file} />

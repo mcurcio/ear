@@ -347,6 +347,8 @@ export interface LiveTransition {
 }
 /** Where an optional row's value comes from when absent. */
 export type DefaultFrom = "graphFrequency" | "nodeName" | (string & {});
+/** Where a text row's picks come from at run time (feature sound-cards): soundCards.get's ids. */
+export type ValuesFrom = "soundCards" | (string & {});
 
 /** One setting row of a type, as types.get says it; members that do not apply are absent. */
 export interface SettingSchema {
@@ -379,6 +381,11 @@ export interface SettingSchema {
   values?: string[];
   pattern?: string;
   maxLength?: number;
+  /**
+   * Feature sound-cards: a text row whose picks a client may read at run time (soundCards: soundCards.get's ids). A
+   * hint, never the set of every value it takes: a pick keeps free text beside it (docs/control-port.md#sound-cards).
+   */
+  valuesFrom?: ValuesFrom;
   /** Refused when the key named is given too. */
   onlyWithout?: string;
   help?: string;
@@ -530,6 +537,38 @@ export interface GraphFile {
 /** edit: an editor or pane edit; disk: ear.conf changed on disk; write: writeFailed set or cleared. */
 export type FileChangeCause = "edit" | "disk" | "write";
 
+// ----- The sound cards (feature sound-cards) -----
+
+/** One direction of a card's device 0: open by any process; channels and rates only where the kernel says them. */
+export interface SoundCardDirection {
+  open: boolean;
+  channels?: number;
+  rates?: number[];
+}
+
+/** One card the kernel lists (docs/control-port.md#sound-cards). */
+export interface SoundCard {
+  /** Shown only: it moves between boots. */
+  index: number;
+  /** What the card setting takes. */
+  id: string;
+  driver: string;
+  name: string;
+  longName: string;
+  /** Present only when false: an id ear's card setting refuses. */
+  settable?: false;
+  /** ear's own /dev/snd holds the card's device nodes; false: ear cannot open it until its container restarts. */
+  reachable: boolean;
+  playback?: SoundCardDirection;
+  capture?: SoundCardDirection;
+}
+
+/** soundCards.get's result: alsa false (no ALSA in the kernel) with no cards. */
+export interface SoundCards {
+  alsa: boolean;
+  cards: SoundCard[];
+}
+
 // ----- Methods (client to server) -----
 
 /** Each method's params and result. `undefined` params: the request carries none. */
@@ -539,6 +578,8 @@ export interface Methods {
   "levels.subscribe": { params: undefined; result: { windowsPerSecond: number } };
   /** Feature types: every node type's schema, or notModified when ifNoneMatch is the hash. */
   "types.get": { params: { ifNoneMatch?: string }; result: TypesResult };
+  /** Feature sound-cards: the cards the kernel lists, read afresh; refused sound-cards-timeout after 2 s. */
+  "soundCards.get": { params: undefined; result: SoundCards };
   /** disabled (feature lifecycle): written as `disabled true;` in the node's braces. */
   "node.add": { params: NodeSpec & { disabled?: boolean }; result: Record<string, never> };
   /** dropRoutes (feature reshape): the routes its new ports strand are removed in the same edit. */
@@ -742,6 +783,8 @@ export type ControlErrorCode =
   | "not-in-batch"
   /** gesture.change sent with an id (-32600). */
   | "notification-only"
+  /** soundCards.get (feature sound-cards): the cards were not read within 2 s; a late list is dropped. */
+  | "sound-cards-timeout"
   | (string & {});
 
 export const rpcErrorCodes = {
@@ -829,6 +872,7 @@ const methodSet: { [M in MethodName]: true } = {
   "graph.subscribe": true,
   "levels.subscribe": true,
   "types.get": true,
+  "soundCards.get": true,
   "node.add": true,
   "node.update": true,
   "node.remove": true,
@@ -912,7 +956,8 @@ const controlErrorCodeSet: {
     | "file-refused"
     | "unknown-gesture"
     | "not-in-batch"
-    | "notification-only"]: true;
+    | "notification-only"
+    | "sound-cards-timeout"]: true;
 } = {
   "node-disabled": true,
   "not-restartable": true,
@@ -929,6 +974,7 @@ const controlErrorCodeSet: {
   "unknown-gesture": true,
   "not-in-batch": true,
   "notification-only": true,
+  "sound-cards-timeout": true,
 };
 export const controlErrorCodes = Object.keys(controlErrorCodeSet) as ControlErrorCode[];
 
@@ -945,6 +991,7 @@ export const actionsFeature = "actions";
 export const liveFeature = "live";
 export const gesturesFeature = "gestures";
 export const metersFeature = "meters";
+export const soundCardsFeature = "sound-cards";
 
 // ----- The conformance fixtures (test/protocol/*.json) -----
 

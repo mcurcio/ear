@@ -34,6 +34,9 @@ namespace setting {
 /// (an rtp node's sender rate), or the node's own name (a speaker's name). Documentation for controls and the type
 /// schema (docs/writing-a-node-type.md#the-type-schema); the type's code still reads the row as absent and applies it.
 enum class DefaultFrom { graphFrequency, nodeName };
+/// Where a control may find a text row's picks at run time (TextHints::valuesFrom): the sound cards ear can see, as the
+/// control port's soundCards.get lists them (docs/control-port.md#sound-cards). A hint for controls, never a rule.
+enum class ValuesFrom { soundCards };
 /// How a change to a row is taken (docs/writing-a-node-type.md#change-marks): the node restarts, for the reason the row
 /// gives (Row::restarts), the type's change version applies it while the node runs (Row::inPlace), or it moves a slot
 /// the code reads on the realtime thread (Row::live, docs/writing-a-node-type.md#live-rows).
@@ -53,12 +56,15 @@ struct Step {};
 inline constexpr Step step{};
 /// What a control may offer for a text row (docs/writing-a-node-type.md#the-type-schema): the whole set of values it takes
 /// (`values`, a select), an ECMAScript pattern every good value matches (`pattern`), and the most bytes a good value
-/// has (`maxLength`, 0 for none). Hints only: the row's parse function stays the judge, and the all-type tests hold
-/// each hint to it (every value parses; every valid setting matches the pattern and fits).
+/// has (`maxLength`, 0 for none), and where a control may read picks at run time (`valuesFrom`: a list that is not
+/// every value the row takes, so a control keeps free text beside it). Hints only: the row's parse function stays the
+/// judge, and the all-type tests hold each hint to it (every value parses; every valid setting matches the pattern and
+/// fits).
 struct TextHints {
 	std::span<const std::string_view> values = {};
 	std::string_view pattern = {};
 	std::uint32_t maxLength = 0;
+	std::optional<ValuesFrom> valuesFrom = {};
 };
 /// How a control maps its travel to a decimal row's value (docs/writing-a-node-type.md#decimal-rows): evenly, on the
 /// value's logarithm (a frequency), or as a level in dB.

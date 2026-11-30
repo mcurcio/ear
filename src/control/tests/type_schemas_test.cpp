@@ -25,7 +25,9 @@ inline constexpr std::array<std::string_view, 2> shapes{"round", "square"};
 std::optional<std::string> anyText(std::string_view text) { return std::string(text); }
 
 inline constexpr auto deviceRow =
-	setting::required("device", setting::text<anyText>("a device", {.pattern = "^[a-z]+$", .maxLength = 8}))
+	setting::required("device", setting::text<anyText>("a device", {.pattern = "^[a-z]+$",
+                                                                    .maxLength = 8,
+                                                                    .valuesFrom = setting::ValuesFrom::soundCards}))
 		.restarts("the device opens once");
 inline constexpr auto shapeRow =
 	setting::optional("shape", setting::text<anyText>("round or square", {.values = shapes})).inPlace();
@@ -179,7 +181,7 @@ TEST_CASE("Each row kind and mark is on the wire as the control port takes the k
 	CHECK(schema == json::parse(R"({"name": "every", "inputs": ["in"], "outputs": ["out"], "reconfigureMs": 5000,
 	  "settings": [
 	    {"key": "device", "kind": "text", "required": true, "change": "restart", "restartReason": "the device opens once", "mustBe": "a device",
-	     "pattern": "^[a-z]+$", "maxLength": 8},
+	     "pattern": "^[a-z]+$", "maxLength": 8, "valuesFrom": "soundCards"},
 	    {"key": "shape", "kind": "text", "required": false, "change": "inPlace", "mustBe": "round or square",
 	     "values": ["round", "square"]},
 	    {"key": "count", "kind": "wholeNumber", "required": false, "change": "restart", "restartReason": "the count is read at start", "min": 1, "max": 8,

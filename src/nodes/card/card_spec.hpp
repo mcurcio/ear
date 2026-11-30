@@ -17,9 +17,11 @@ namespace ear::nodes::card {
 
 inline constexpr std::uint32_t maxChannels = 64;
 inline constexpr auto cardRow =
-	setting::required("card", setting::text<CardId::parse>(
-								  "an ALSA card id, 1-15 characters of [A-Za-z0-9_-] (as in /proc/asound/cards)",
-								  {.pattern = "^[A-Za-z0-9_-]{1,15}$", .maxLength = 15}))
+	setting::required(
+		"card",
+		setting::text<CardId::parse>(
+			"an ALSA card id, 1-15 characters of [A-Za-z0-9_-] (as in /proc/asound/cards)",
+			{.pattern = "^[A-Za-z0-9_-]{1,15}$", .maxLength = 15, .valuesFrom = setting::ValuesFrom::soundCards}))
 		.restarts("card has no change in place yet");
 // Each makes a bank's members (ports() below), so each changes the ports; a bank with the sound card's companion
 // behind it cannot be resized in place yet (docs/architecture.md#not-built-yet).

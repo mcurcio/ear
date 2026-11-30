@@ -81,7 +81,7 @@ snapshots include every edit the batch made.
 
 ## Protocol and features
 
-`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters"]`. An absent `protocol` is 0 (the
+`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters", "sound-cards"]`. An absent `protocol` is 0 (the
 wire before the lifecycle). The number moves only on a breaking change: removing or renaming a
 method, notification, member or code, changing a member's type, or changing an order guarantee.
 Additive growth is a new **feature** name.
@@ -109,9 +109,10 @@ Additive growth is a new **feature** name.
   `gesture.begin`, `gesture.change`, `gesture.end`, `gesture.cancel`, `gesture.changed`, `gestures` on
   each node of a snapshot and `node.added`, the code `parameter-held` on edits, and the codes only
   gesture requests get ([below](#gestures)). `meters` adds each type schema's `meters` ([below](#type-schemas)) and
-  the `levels` notification's `meters` ([below](#levels)).
+  the `levels` notification's `meters` ([below](#levels)). `sound-cards` adds `soundCards.get`, the code
+  `sound-cards-timeout` and a text row's `valuesFrom` ([below](#sound-cards)).
 - **Every enum is open.** `state`, `phase`, `cause.kind`, `waitingFor`'s `kind`, a route's `status`,
-  `reason.code`, `applied`, `severity`, a companion's `kind`, a setting row's `kind`, `change` and `defaultFrom`, a
+  `reason.code`, `applied`, `severity`, a companion's `kind`, a setting row's `kind`, `change`, `defaultFrom` and `valuesFrom`, a
   meter's `kind`, and
   every code may gain values, and the counters' names are an open set. Draw a value you do not know
   neutrally (a state as `starting`'s style, a code as its text, a counter by its name and number),
@@ -192,6 +193,7 @@ three or four `node.state`s within milliseconds.
 | `graph.subscribe` | none | Graph; then every graph notification on this connection | none |
 | `levels.subscribe` | none | `{"windowsPerSecond": 30}`; then `levels` notifications | none |
 | `types.get` | `{"ifNoneMatch"?}` (feature `types`) | `{"protocol", "hash", "typeSchemas"}`, or `{"protocol", "hash", "notModified": true}` when `ifNoneMatch` is the hash ([below](#type-schemas)) | none |
+| `soundCards.get` | none (feature `sound-cards`) | `{"alsa", "cards"}`: the sound cards the kernel lists, read afresh ([below](#sound-cards)) | `sound-cards-timeout` |
 | `node.add` | `{"name", "type", "settings"?, "disabled"?}` | `{}` | `invalid-name`, `unknown-node-type`, `invalid-settings`, `duplicate-node`, `file-invalid`, `invalid-text`, `stopping` |
 | `node.update` | `{"name", "settings", "dropRoutes"?}`: the node's whole new settings; `dropRoutes` (feature `reshape`) removes the routes its new ports strand ([below](#changes-of-ports)) | `{}` | `unknown-node`, `invalid-settings`, `shared-definition`, `file-invalid`, `invalid-text`, `ports-in-use`, `stopping` |
 | `node.set` | `{"name", "settings", "dryRun"?, "dropRoutes"?}` (feature `node.set`; `dryRun`, feature `dryRun`): `settings` merged into the node's ([below](#nodeset-and-dry-runs)) | `{"applied"}`, `retuned` and `alsoChanged` (feature `live`: [below](#retunes)), and when its ports change `inPlace` (a reshape's), `ports` and `routesDropped` (a dry run: `routes`) | `unknown-node`, `invalid-settings`, `shared-definition`, `file-invalid`, `invalid-text`, `ports-in-use`, the graph's codes, `stopping` |
@@ -442,6 +444,7 @@ Every refusal is -32000 with `data.code`. Its message is the code and what it na
 | `unknown-gesture` | `gesture.end` or `gesture.cancel` with no open gesture by that id, or a `gesture.end` whose gesture was aborted before its end committed | |
 | `not-in-batch` | Any `gesture.*` in a batch: a batch runs whole as keeper steps, and a begin and a tick are not | |
 | `notification-only` | `gesture.change` sent with an id: -32600, not -32000 | |
+| `sound-cards-timeout` | `soundCards.get`: the list was not read within 2 s; its late list is dropped (feature `sound-cards`) | |
 
 Examples are in `test/protocol/errors.json`:
 
@@ -590,6 +593,7 @@ encoding, never through the graph's keeper, so it waits on no edit.
 | `mustBe` | A text's rule in its own words, as its refusal says it |
 | `values` | A choice's names, in declaration order: a closed set, the only strings it takes ([writing-a-node-type.md](writing-a-node-type.md#choice-rows)), drawn as a select. On a text row, a hint, as below |
 | `values`, `pattern`, `maxLength` | A text's hints for a control: every value it takes (a select), an ECMAScript pattern every good value matches, its most bytes. Hints only: ear judges every value |
+| `valuesFrom` | A text's picks read at run time (feature `sound-cards`): `soundCards`, the ids `soundCards.get` lists ([below](#sound-cards)). Open: a client ignores a value it does not know and draws the row as text |
 | `onlyWithout` | The key it is refused beside |
 | `help` | One line a control shows beside the field |
 | `indexed` | `{"by", "from", "max"}`: the row is an [indexed family](writing-a-node-type.md#indexed-families). Its members' keys are `<key>.<n>`, `n` in decimal from `from` (1) to `max` (its count row's maximum) with no sign and no leading zero; the one rule by which a client maps any key ear sends (a node's `settings`, an `invalid-settings` `data.key`) to the family's field. The row's other members are each member's; the count row `by` names how many are active, and a member above it is kept, inactive. Needs no feature, as a kind does |
@@ -906,6 +910,68 @@ gesture is for hands.
 A `gesture.begin` while the newest text ear knows has errors is `file-invalid`, and while the graph
 refused it `file-refused`.
 
+## Sound cards
+
+With the feature `sound-cards` (`test/protocol/sound-cards.json`), `soundCards.get` answers the sound cards the kernel
+lists, so a client can offer the `card` node's `card` setting as a pick ([node-types.md](node-types.md#card)). It is
+read afresh on each request, from `/proc/asound` and `/dev/snd`, never by opening a device; nothing is read at boot,
+nothing is cached, and no notification says a card came or went: a client asks when its pick opens and on its own
+Refresh. *Why no hotplug:* ear moves by events, not polling ([architecture.md](architecture.md#threads)), the kernel
+offers a container no event for a card it can see, and a card that appears in a pod cannot be opened before the pod
+restarts anyway, which `reachable` says.
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"soundCards.get"}
+{"jsonrpc":"2.0","id":7,"result":{"alsa":true,"cards":[
+  {"index":0,"id":"PCH","driver":"HDA-Intel","name":"HDA Intel PCH","longName":"HDA Intel PCH at 0xf7f10000 irq 32",
+   "reachable":true,"playback":{"open":false},"capture":{"open":false}},
+  {"index":1,"id":"D24Ao","driver":"USB-Audio","name":"MOTU 24Ao","longName":"MOTU 24Ao at usb-0000:00:14.0-7, high speed",
+   "reachable":false,"playback":{"open":false,"channels":24,"rates":[44100,48000,88200,96000]},
+   "capture":{"open":false,"channels":24,"rates":[44100,48000,88200,96000]}}]}}
+```
+
+| Member | Always | What |
+|---|---|---|
+| `alsa` | yes | `/proc/asound` exists: the kernel has ALSA loaded. `false` with `cards: []` on a host with no sound module (a Talos node before `snd_usb_audio` loads, CI's runners) |
+| `cards` | yes | In the order `/proc/asound/cards` lists them |
+| `index` | yes | The ALSA card index. Shown only, never a setting: it moves between boots |
+| `id` | yes | The card id, what the `card` setting takes (`/proc/asound/cards`' name in brackets) |
+| `driver`, `name`, `longName` | yes | `/proc/asound/cards`' driver, short name and second line, made safe as a status text is (`""` for a missing second line) |
+| `settable` | when `false` | The id is one the `card` setting refuses. The kernel makes only letters and digits (with `_`, `-` and a `_<n>` suffix for a clash), but a driver's `id` module option is copied as given |
+| `reachable` | yes | ear's own `/dev/snd` holds the card's `controlC<n>` and each listed direction's `pcmC<n>D0p` or `pcmC<n>D0c`. `false` in a pod whose card came on after the container started: the kernel lists it, but ear cannot open it until the pod restarts ([the `ear-on-talos` skill](../.claude/skills/ear-on-talos/SKILL.md)) |
+| `playback`, `capture` | when the card has PCM device 0 in that direction (`pcm0p`, `pcm0c`) | ear opens device 0 only (`hw:CARD=<id>,DEV=0`). `open`: a substream of it is open, by any process, ear's own card node among them (its `sub*/status` is not `closed`; one that cannot be read counts as closed). `channels` (the most across its altsets) and `rates` (every listed rate across them, ascending) only where the kernel says them without opening the device: a USB card's `stream0`. A continuous range (`Rates: 8000 - 192000 (continuous)`) adds no rate. The MOTU 24Ao's own rates have not been read off a `stream0` yet: the example's are an example |
+
+**The schema hint.** The `card` type's `card` row says `"valuesFrom": "soundCards"`: a client may offer the ids
+`soundCards.get` lists as that text's picks. It is a hint, as a text row's `values` and `pattern` are
+([above](#type-schemas)), never a rule: a card not plugged in yet is still a good value, so a pick takes free text too,
+and ear judges every value as before. *Why not `values`:* the schemas are compiled in, encoded once at boot and fetched
+once per hash; a list read from the kernel would change the hash with every plug, and `values` on a text row means
+every value the row takes, which a card list is not.
+
+**In use by which node** is the client's to say, from the Graph it holds: a node uses card `x` when its type's schema
+has a row with `valuesFrom: "soundCards"` whose key its `settings` give as `x`. No type's name is written in the client,
+and the fact keeps its one home, the graph. `open` says what the graph cannot: the device is open, by ear's running card
+node or by another program.
+
+**Its bound.** The list is read off the control thread and the main loop, on a thread of its own
+([architecture.md](architecture.md#threads)), because a read of a USB card's `stream0` or of a substream's `status`
+waits on the card driver's locks: the `stream0` read takes the card's `chip->mutex` and the `status` read the PCM's
+`open_mutex`, which a card's open, close and `hw_params` hold across USB control transfers (each up to 5 s on a device
+that stops answering; read in Linux 6.12's `sound/usb/proc.c`, `sound/usb/endpoint.c` and `sound/core/pcm.c`, not
+measured on the MOTU). `/proc/asound/cards` and the `stat`s take no such lock. So the control thread times each request:
+one not answered within **2 s** is refused `sound-cards-timeout`, and a list that comes later is dropped. One read runs
+at a time: a request taken while one is in flight waits for it with its own 2 s, never starting a second read behind a
+held one, and the next request after it answers starts a new read. Every other request is answered meanwhile; a
+message holding a `soundCards.get` (a batch, or one behind it in the connection's FIFO) waits for its answer, as one
+waits for any reply. The answer is at most a few KiB.
+
+**Batches.** `soundCards.get` is answered on the control thread, never through the keeper (as `types.get`); in a batch
+it answers in its place with the rest, once its list (or its refusal) and the batch's other results are in. It takes no
+params: `{}` or none; any member is -32602.
+
+**A client without the feature** never calls `soundCards.get` and ignores `valuesFrom` (an unknown member ear sends):
+it shows a plain text field, as before. `protocol` stays 1.
+
 ## Per-client limits and stopping
 
 - **Read ahead, run in order.** A connection reads each message as it arrives into its FIFO,
@@ -924,7 +990,8 @@ refused it `file-refused`.
   nodes at that rate closed no client reading a sixth as fast over 10 s, and one that falls behind
   for longer is still closed with 1008 once those buffers are full
   ([testing.md](testing.md#the-client-queue-under-status)).
-- There are no timers: a connection stays until its peer or ear ends it.
+- No connection has a timer: a connection stays until its peer or ear ends it. The control thread's one timer is
+  `soundCards.get`'s bound ([below](#sound-cards)), which ends a wait for a read, never a connection.
 - **Stopping** (SIGINT or SIGTERM): every edit and lifecycle verb, including one already queued,
   gets `stopping`, while `graph.get` and `graphFile.get` still answer and node events (`stopping`,
   then gone) still arrive. Once every node has stopped, ear closes every client with 1001 and waits
@@ -963,7 +1030,8 @@ breaking change moves `protocol`; anything else is a new feature name
 | `node-text.json` | `nodeTexts` (a comment owned, a snippet's node shared); `node.setText`: success, `file-changed`, `invalid-text` placed in the text, `ear/node-renamed`, `shared-definition`, `ear/not-one-node`; `node.addText`: success, `file-changed`, knobly's error placed in the text, `ear/not-one-node`, `duplicate-node`; the system tests send its requests to the real ear and expect its replies |
 | `errors.json` | Every refusal code and envelope error, `invalid-settings` with its `key` and `detail` |
 | `rows.json` | Schemas of test types, not the real ear's: the row vocabulary no built-in type has yet (decimal rows of each taper, typed defaults, indexed families, choices, live rows) and a meter of each kind, as `src/control/tests/type_schemas_test.cpp` encodes its test specs and the editor's form tests draw them. Not a wire fixture: `{"description", "typeSchemas"}` |
-| `types.json` | `types.get` with no hash, a stale hash and the current one, and with an unknown member; every built-in type's schema (each row's `change`, `restartReason`, `shapes`, `defaultFrom` and hints) and its hash; the system tests send its requests to the real ear and expect its replies |
+| `types.json` | `types.get` with no hash, a stale hash and the current one, and with an unknown member; every built-in type's schema (each row's `change`, `restartReason`, `shapes`, `defaultFrom` and hints, the `card` row's `valuesFrom` among them) and its hash; the system tests send its requests to the real ear and expect its replies |
+| `sound-cards.json` | `soundCards.get`: a list of four cards (an HDA card with playback open, a USB card with `channels` and `rates`, unreachable and used by the graph's card node, a USB card with playback only, an id `CardId` refuses with `settable: false`), a second read afresh on a host with no ALSA, one in its place in a batch, params refused -32602, and `sound-cards-timeout` with its late list dropped |
 | `levels.json` | `levels.subscribe` and `levels`: `meters` `{}` with no reading, then the test type `rows`'s node `probe` with a reading of each meter kind in one window and none in the next, once it stopped |
 | `counters-changed.json` | The counters in a snapshot, `counters.changed`, one naming a node not held, and a change of ports keeping the node and its counters |
 | `companions.json` | The companion lists in a snapshot (every engine and ring kind but a source), a file node's list from `node.added` to running, a counter moving, a stop and a start (no list), a restart, an RTP receiver replaced make-before-break (the old one `retiring`), a failure past a readiness deadline, a removal (no list after `node.removed`) |
