@@ -236,7 +236,7 @@ std::vector<std::function<void(StatusLog&, Lines&)>> fixtureCalls() {
 		[](StatusLog& log, Lines&) {
 			log.engineDiagnostic({"ear.data-loop-wedged",
 		                          "node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, "
-		                          "so no further engine change is applied",
+		                          "so no further engine change is applied; restart ear to recover",
 		                          {ear::DiagnosticField{"ms", 5000}}});
 		},
 		[](StatusLog& log, Lines&) { log.mainLoopStalled(612, "pw_filter_destroy desk"); },
@@ -670,4 +670,194 @@ TEST_CASE("A superseded node's records are kept apart from the newer node of its
 	for (const std::string& line : lines.kept) msgs.push_back(Json::parse(line)["msg"]);
 	CHECK(msgs == std::vector<std::string>{"node x running", "node x stopping: removing", "node x starting",
 	                                       "node x removed dropped=3", "node x running"});
+}
+
+namespace {
+
+/// What the encoder told its wire listeners (docs/control-port.md#logs, docs/control-port.md#graph-diagnostics).
+struct Told final : LogLineListener, GraphDiagnosticListener {
+	std::vector<LogLine> lines;
+	std::vector<GraphDiagnosticNote> notes;
+	void logged(const LogLine& line) override { lines.push_back(line); }
+	void diagnosed(const GraphDiagnosticNote& note) override { notes.push_back(note); }
+};
+
+/// A record's members a wire line carries: every one but the envelope, msg and unattributed.
+Json lineMembers(const Json& record) {
+	Json members = record;
+	for (const char* key : {"v", "seq", "kind", "msg", "unattributed", "dropped"}) members.erase(key);
+	return members;
+}
+
+Json lineJson(const LogLine& line) {
+	Json out = {{"t", line.t}, {"level", ear::logLevelName(line.level)}, {"source", line.source}, {"text", line.text}};
+	if (!line.topic.empty()) out["topic"] = line.topic;
+	if (line.node) out["node"] = *line.node;
+	if (line.cut) out["cut"] = true;
+	if (line.heldBack > 0) out["heldBack"] = line.heldBack;
+	return out;
+}
+
+using Kind = GraphDiagnosticNote::Kind;
+
+} // namespace
+
+TEST_CASE("Every log record is told as a line, member for member, a flood's heldBack on the same line in both, and "
+          "a record the queue refused too",
+          "[status_log][logs]") {
+	Lines lines;
+	StatusLog log(lines, &fixedTime, &pacedTime);
+	Told told;
+	log.subscribeLines(told);
+	log.log({.level = ear::LogLevel::error,
+	         .source = "pipewire",
+	         .text = "'hw:CARD=D24Ao,DEV=0': playback open failed: No such device",
+	         .topic = "spa.alsa"});
+	log.log({.level = ear::LogLevel::warn,
+	         .source = "shairport-sync",
+	         .text = "warning: could not set realtime priority",
+	         .topic = "stderr",
+	         .node = "kitchen",
+	         .cut = true});
+	lines.refuseNext = 1; // the wire is not standard output's queue
+	log.log({.level = ear::LogLevel::info, .source = "stderr", .text = "dropped from standard output only"});
+	for (int i = 0; i < StatusLog::logBurst + 9; ++i)
+		log.log({.level = ear::LogLevel::warn, .source = "flood", .text = "again"});
+	paceNow += std::chrono::seconds(1);
+	log.log({.level = ear::LogLevel::warn, .source = "flood", .text = "after the flood"});
+	log.nodeSays("kitchen", "not a log record");
+
+	REQUIRE(told.lines.size() == 3 + StatusLog::logBurst + 1);
+	CHECK(told.lines[2].text == "dropped from standard output only");
+	CHECK(told.lines.back().heldBack == 9);
+	// Every line standard output wrote is the line told, member for member, in order.
+	std::vector<Json> records;
+	for (const std::string& line : lines.kept)
+		if (Json record = Json::parse(line); record["kind"] == "log") records.push_back(std::move(record));
+	REQUIRE(records.size() == told.lines.size() - 1);
+	std::size_t at = 0;
+	for (std::size_t each = 0; each < told.lines.size(); ++each) {
+		if (each == 2) continue; // the record the queue refused
+		INFO("line " << each);
+		CHECK(lineJson(told.lines[each]) == lineMembers(records[at++]));
+	}
+	CHECK(records.back()["heldBack"] == 9);
+}
+
+TEST_CASE("Ear-wide diagnostics are told as notes: the stall and its resume one condition, the wedge, lost cycles, an "
+          "internal error with no node",
+          "[status_log][graph-diagnostics]") {
+	Lines lines;
+	StatusLog log(lines, &fixedTime, &pacedTime);
+	Told told;
+	log.subscribeGraphDiagnostics(told);
+	log.mainLoopStalled(612, "pw_filter_destroy desk");
+	log.mainLoopResumed(1840);
+	log.engineDiagnostic({"ear.data-loop-wedged", "node desk's barrier did not complete", {{"ms", 5000}}});
+	log.graphLostCycles({.cutCycles = 40, .stalls = 2}, {.cutCycles = 9, .stalls = 1}, 1000);
+	log.internalError({.callback = "on_process", .node = "", .where = "", .what = "boom"});
+	log.internalError({.callback = "on_process", .node = "desk", .where = "", .what = "a node's own"});
+	log.nodeDiagnostic("desk", said("ear.hook-slow", "configure ran 31 ms", {}, "configure"));
+
+	REQUIRE(told.notes.size() == 5);
+	CHECK(told.notes[0].kind == Kind::opens);
+	CHECK(told.notes[0].code == "ear.main-loop-stalled");
+	CHECK(told.notes[0].fields ==
+	      std::vector<std::pair<std::string, std::string>>{{"ms", "612"}, {"in", "\"pw_filter_destroy desk\""}});
+	CHECK(told.notes[1].kind == Kind::ends);
+	CHECK(told.notes[1].code == "ear.main-loop-stalled");
+	CHECK(told.notes[1].msg == "ear.main-loop-resumed: the main-loop heartbeat came back after a gap of 1840 ms");
+	CHECK(told.notes[2].kind == Kind::opens);
+	CHECK(told.notes[2].code == "ear.data-loop-wedged");
+	CHECK(told.notes[3].kind == Kind::observation);
+	CHECK(told.notes[3].fields.back() == std::pair<std::string, std::string>{"totalCycles", "40"});
+	CHECK(told.notes[4].code == "ear.internal-error");
+	CHECK(told.notes[4].subject == "on_process");
+	// Each code's severity: only the wedge, which only a restart of ear recovers, is an error.
+	for (std::size_t each = 0; each < told.notes.size(); ++each)
+		CHECK(told.notes[each].severity == (each == 2 ? Severity::error : Severity::warning));
+	// Each note's t and msg are its record's.
+	std::vector<Json> diagnostics;
+	for (const std::string& line : lines.kept)
+		if (Json record = Json::parse(line); record["kind"] == "diagnostic" && !record.contains("node"))
+			diagnostics.push_back(std::move(record));
+	REQUIRE(diagnostics.size() == told.notes.size());
+	for (std::size_t each = 0; each < told.notes.size(); ++each) {
+		CHECK(told.notes[each].t == diagnostics[each]["t"]);
+		CHECK(told.notes[each].msg == diagnostics[each]["msg"]);
+		CHECK(told.notes[each].detail == diagnostics[each]["detail"]);
+	}
+}
+
+TEST_CASE("A node-less internal error is an error when it is fatal, else a warning",
+          "[status_log][graph-diagnostics]") {
+	Lines lines;
+	StatusLog log(lines, &fixedTime, &pacedTime);
+	Told told;
+	log.subscribeGraphDiagnostics(told);
+	log.internalError({.callback = "LinkProxy::onInfo", .node = "", .where = "", .what = "bad info"});
+	log.internalError({.callback = "MainLoopExecutor's posted work",
+	                   .node = "",
+	                   .where = "make block hall",
+	                   .what = "a block made twice",
+	                   .fatal = true});
+
+	REQUIRE(told.notes.size() == 2);
+	CHECK(told.notes[0].code == "ear.internal-error");
+	CHECK(told.notes[0].severity == Severity::warning);
+	CHECK(told.notes[1].code == "ear.internal-error");
+	CHECK(told.notes[1].severity == Severity::error);
+	CHECK(told.notes[1].fields.back() == std::pair<std::string, std::string>{"fatal", "true"});
+}
+
+TEST_CASE("A leaked configuration of a node the wire no longer holds is an ear-wide condition under its name",
+          "[status_log][graph-diagnostics]") {
+	Lines lines;
+	StatusLog log(lines, &fixedTime, &pacedTime);
+	Told told;
+	log.subscribeGraphDiagnostics(told);
+	const std::array late{ear::DiagnosticField{"ms", 2400}};
+	const auto overdue = said("ear.close-overdue", "the configuration did not close within 2000 ms");
+	const auto closedLate = said("ear.close-late", "closed 2400 ms after its close began", late);
+	log.nodeAdded({"porch", "white", Json::object()}, nullptr);
+	log.nodeAdded({"desk", "white", Json::object()}, nullptr);
+
+	SECTION("a held node's leak is its own, and becomes ear-wide once its name is no longer wanted") {
+		log.nodeDiagnostic("porch", overdue);
+		CHECK(told.notes.empty());
+		log.nodeRemoved("porch");
+		REQUIRE(told.notes.size() == 1);
+		CHECK(told.notes[0].kind == Kind::opens);
+		CHECK(told.notes[0].code == "ear.close-overdue");
+		CHECK(told.notes[0].subject == "porch");
+		CHECK(told.notes[0].node == "porch");
+		CHECK(told.notes[0].severity == Severity::warning);
+		CHECK(told.notes[0].msg == "node porch ear.close-overdue: the configuration did not close within 2000 ms");
+		log.supersededDiagnostic("porch", closedLate); // a gone node's late close
+		REQUIRE(told.notes.size() == 2);
+		CHECK(told.notes[1].kind == Kind::ends);
+		CHECK(told.notes[1].fields == std::vector<std::pair<std::string, std::string>>{{"ms", "2400"}});
+	}
+	SECTION("a held node's leak that closes while it is held stays its own") {
+		log.nodeDiagnostic("porch", overdue);
+		log.nodeDiagnostic("porch", closedLate);
+		log.nodeRemoved("porch");
+		CHECK(told.notes.empty());
+	}
+	SECTION("a removed node's teardown, and a superseded node's, leak as ear-wide entries") {
+		log.nodeRemoved("porch");
+		log.nodeDiagnostic("porch", overdue);
+		log.supersededDiagnostic("desk", overdue); // a replaced node's older one: the wire holds the newer
+		REQUIRE(told.notes.size() == 2);
+		CHECK(told.notes[0].subject == "porch");
+		CHECK(told.notes[1].subject == "desk");
+		CHECK(told.notes[1].kind == Kind::opens);
+	}
+	SECTION("a held node's other diagnostics are never ear-wide") {
+		log.nodeRemoved("porch");
+		log.nodeDiagnostic("porch", said("ear.hook-slow", "stop ran 31 ms", {}, "stop"));
+		CHECK(told.notes.empty());
+	}
+	// Standard output writes each record as it always did.
+	for (const std::string& line : lines.kept) CHECK(Json::parse(line)["kind"] == "diagnostic");
 }

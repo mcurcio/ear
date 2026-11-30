@@ -204,3 +204,52 @@ describe("the type schemas", () => {
     expect(editor.types.schemaOf(editor.graph.get(), "white")).toStrictEqual(white);
   });
 });
+
+describe("ear's log", () => {
+  const graph = (features: string[]) => ({
+    protocol: 1,
+    features,
+    graphFrequency: 48000,
+    blockSize: 256,
+    realtime: false,
+    scheduling: "SCHED_OTHER",
+    types: [],
+    nodes: [],
+    routes: [],
+  });
+  const answer = (socket: FakeSocket, method: string, result: unknown) => {
+    const asked = socket.sent.filter((request) => request.method === method);
+    socket.receive({ jsonrpc: "2.0", id: asked[asked.length - 1]!.id, result });
+  };
+
+  it("is asked once per connection once a Graph says ear has the feature, and keeps the run's lines", async () => {
+    const { editor, sockets, waits } = session();
+    const first = sockets[0]!;
+    answer(first, "graph.subscribe", graph(["logs"]));
+    answer(first, "graph.subscribe", graph(["logs"])); // a second Graph: no second ask
+    expect(first.sent.filter((request) => request.method === "logs.subscribe")).toHaveLength(1);
+    const line = { seq: 1, t: "2026-11-29T10:00:00.000000Z", level: "warn", source: "stderr", text: "skew" };
+    answer(first, "logs.subscribe", { epoch: "3f9c0a71d2e4b856", lines: [line] });
+    await new Promise<void>((resolve) => {
+      if (editor.logs.get().entries.length > 0) resolve();
+      else editor.logs.subscribe(resolve);
+    });
+    expect(editor.logs.get().entries.map((entry) => entry.message)).toEqual(["skew"]);
+    // The next connection asks again, and the same run's lines are not repeated.
+    first.drop();
+    waits.shift()!();
+    const second = sockets[1]!;
+    second.accept();
+    answer(second, "graph.subscribe", graph(["logs"]));
+    expect(second.sent.filter((request) => request.method === "logs.subscribe")).toHaveLength(1);
+    answer(second, "logs.subscribe", { epoch: "3f9c0a71d2e4b856", lines: [line] });
+    await Promise.resolve();
+    expect(editor.logs.get().entries).toHaveLength(1);
+  });
+
+  it("is never asked of an ear without the feature", () => {
+    const { sockets } = session();
+    answer(sockets[0]!, "graph.subscribe", graph(["types"]));
+    expect(sockets[0]!.sent.some((request) => request.method === "logs.subscribe")).toBe(false);
+  });
+});

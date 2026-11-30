@@ -40,6 +40,11 @@ struct SessionState {
 	bool graph = false;     // graph.subscribe answered
 	bool graphFile = false; // graphFile.subscribe answered
 	bool levels = false;
+	bool logs = false;                    // logs.subscribe answered
+	LogLevel minLevel = LogLevel::info;   // its minLevel
+	ControlFeed::Cursor cursor;           // the next line it takes from the feed's ring
+	bool logsWaiting = false;             // a logs notification not yet written: the next waits for it
+	std::uint64_t diagnosticsVersion = 0; // the feed's version its Graph or last graph.diagnostic carried
 	/// The messages read and not yet answered, the one running first (docs/control-port.md#per-client-limits-and-stopping).
 	std::deque<std::string> fifo;
 	bool running = false;
@@ -60,8 +65,11 @@ struct CardsWaiter {
 struct Hub {
 	GraphGateway& graph;
 	LevelReader& levels;
-	TypeSchemas types;                                   // made at boot (docs/control-port.md#type-schemas)
-	SoundCardReads cards;                                // docs/control-port.md#sound-cards
+	TypeSchemas types;               // made at boot (docs/control-port.md#type-schemas)
+	SoundCardReads cards;            // docs/control-port.md#sound-cards
+	FeedReads feed;                  // docs/control-port.md#logs
+	std::unique_ptr<Timer> drainDue; // a logs drain held back by logsPace
+	std::optional<std::chrono::steady_clock::time_point> lastDrain;
 	std::vector<std::shared_ptr<SessionState>> sessions; // attach order
 	SessionToken nextToken = 1;
 	bool readingCards = false;             // a list() not yet answered
@@ -110,19 +118,42 @@ void readCards(Hub& hub, CardsAnswer answer) {
 
 /// One entry of a received message, in order: what its response will be.
 struct Slot {
-	enum class Kind { fixed, command, subscribe, fileSubscribe, levels, soundCards } kind;
-	std::optional<RpcId> id; // none: a notification, no response
-	std::string text;        // Kind::fixed: the encoded error
-	std::size_t command = 0; // Kind::command and the subscribes: index into the results
+	enum class Kind { fixed, command, subscribe, fileSubscribe, levels, soundCards, logs } kind;
+	std::optional<RpcId> id;            // none: a notification, no response
+	std::string text;                   // Kind::fixed: the encoded error
+	std::size_t command = 0;            // Kind::command and the subscribes: index into the results
+	LogLevel minLevel = LogLevel::info; // Kind::logs
 };
 
-std::optional<std::string> respond(const Slot& slot, const std::vector<CommandResult>& results) {
+/// The ear-wide entries as every Graph carries them (docs/control-port.md#graph-diagnostics).
+json diagnosticsJson(const ControlFeed::Entries& entries) {
+	json out = json::array();
+	for (const ControlFeed::Entry& entry : entries.entries) out.push_back(json::parse(*entry.json));
+	return out;
+}
+
+std::optional<std::string> respond(const Slot& slot, const std::vector<CommandResult>& results,
+                                   const json& diagnostics) {
 	if (slot.kind == Slot::Kind::fixed) return slot.text;
 	if (!slot.id) return std::nullopt;
 	if (slot.kind == Slot::Kind::levels) return encodeResult(*slot.id, {{"windowsPerSecond", levelWindowsPerSecond}});
 	auto encoded = encodeCommandResult(results[slot.command]);
 	if (!encoded) return encodeError(*slot.id, encoded.error());
+	// Every Graph carries the ear-wide entries as they are when it is sent, as it carries typeSchemaHash.
+	if (std::holds_alternative<GraphView>(results[slot.command])) (*encoded)["diagnostics"] = diagnostics;
 	return encodeResult(*slot.id, *encoded);
+}
+
+/// logs.subscribe's answer (docs/control-port.md#logs): the ring at minLevel as it is now; the session's cursor after it.
+std::optional<std::string> subscribeLogs(SessionState& state, const Slot& slot) {
+	if (state.hub == nullptr || state.hub->feed.feed == nullptr) return std::nullopt; // the port is stopping
+	const ControlFeed& feed = *state.hub->feed.feed;
+	ControlFeed::Taken taken = feed.all(slot.minLevel);
+	state.logs = true;
+	state.minLevel = slot.minLevel;
+	state.cursor = taken.next;
+	if (!slot.id) return std::nullopt;
+	return encodeLogsResult(*slot.id, feed.epoch(), taken.lines);
 }
 
 /// The responses to one message, queued in request order, then its subscriptions, then `done`.
@@ -132,16 +163,27 @@ void answer(SessionState& state, bool batch, const std::vector<Slot>& slots, con
 		done();
 		return;
 	}
+	// One reading of the ear-wide entries for every Graph of the message, and the version a subscriber goes on from.
+	const ControlFeed::Entries entries = state.hub != nullptr && state.hub->feed.feed != nullptr
+	                                         ? state.hub->feed.feed->diagnostics()
+	                                         : ControlFeed::Entries{};
+	const json diagnostics = diagnosticsJson(entries);
 	std::vector<std::string> responses;
-	for (const Slot& slot : slots)
-		if (auto response = respond(slot, results)) responses.push_back(std::move(*response));
+	for (const Slot& slot : slots) {
+		std::optional<std::string> response =
+			slot.kind == Slot::Kind::logs ? subscribeLogs(state, slot) : respond(slot, results, diagnostics);
+		if (response) responses.push_back(std::move(*response));
+	}
 	if (batch) {
 		if (std::string all = encodeBatch(responses); !all.empty()) state.out->send(share(std::move(all)));
 	} else {
 		for (std::string& response : responses) state.out->send(share(std::move(response)));
 	}
 	for (const Slot& slot : slots) {
-		if (slot.kind == Slot::Kind::subscribe) state.graph = true;
+		if (slot.kind == Slot::Kind::subscribe) {
+			state.graph = true;
+			state.diagnosticsVersion = entries.version;
+		}
 		if (slot.kind == Slot::Kind::fileSubscribe) state.graphFile = true;
 		if (slot.kind == Slot::Kind::levels) state.levels = true;
 	}
@@ -289,6 +331,31 @@ void run(const std::shared_ptr<SessionState>& state, std::string text, std::move
 			if (request.id) slots.push_back({Slot::Kind::soundCards, request.id, {}});
 			continue;
 		}
+		if (request.method == "logs.subscribe") { // answered here from the feed, without the main loop
+			if (state->hub->feed.feed == nullptr) {
+				refuse({methodNotFound, "Method not found", nullptr});
+				continue;
+			}
+			LogLevel minLevel = LogLevel::info;
+			if (!request.params.is_null()) {
+				if (auto checked = requireObject(request.params, JsonPointer{}, {"minLevel"}); !checked) {
+					refuse({invalidParams, checked.error().detail, {{"pointer", checked.error().pointer}}});
+					continue;
+				}
+				if (const auto named = request.params.find("minLevel"); named != request.params.end()) {
+					const auto level = named->is_string() ? logLevelNamed(named->get<std::string>()) : std::nullopt;
+					if (!level) {
+						refuse({invalidParams,
+						        "/minLevel: must be \"debug\", \"info\", \"warn\" or \"error\"",
+						        {{"pointer", "/minLevel"}}});
+						continue;
+					}
+					minLevel = *level;
+				}
+			}
+			slots.push_back({Slot::Kind::logs, request.id, {}, 0, minLevel});
+			continue;
+		}
 		if (request.method == "levels.subscribe") { // answered here, without the main loop
 			if (!request.params.is_null())
 				if (auto checked = requireObject(request.params, JsonPointer{}, {}); !checked) {
@@ -404,15 +471,19 @@ struct ControlHub::Impl {
 	Hub hub;
 };
 
-ControlHub::ControlHub(GraphGateway& graph, LevelReader& levels, TypeSchemas types, SoundCardReads cards)
-	: impl_(std::make_unique<Impl>(Impl{Hub{graph, levels, std::move(types), cards, {}}})) {
+ControlHub::ControlHub(GraphGateway& graph, LevelReader& levels, TypeSchemas types, SoundCardReads cards,
+                       FeedReads feed)
+	: impl_(std::make_unique<Impl>(Impl{Hub{graph, levels, std::move(types), cards, feed}})) {
 	if (cards.lister != nullptr && cards.timers == nullptr)
 		throw std::invalid_argument("ControlHub: a sound-card lister needs the control thread's timers");
+	if (feed.feed != nullptr && feed.timers == nullptr)
+		throw std::invalid_argument("ControlHub: a feed needs the control thread's timers");
 	hubs.emplace(this, &impl_->hub);
 	graph.watch(*this);
 }
 
 ControlHub::~ControlHub() {
+	impl_->hub.drainDue.reset();
 	hubs.erase(this);
 	for (const auto& session : impl_->hub.sessions) session->hub = nullptr;
 }
@@ -471,6 +542,63 @@ void ControlHub::levelsPublished() {
 		if (!message) message = share(encodeLevels(impl_->hub.levels.latestLevels()));
 		session->out->sendLevels(message);
 	}
+}
+
+namespace {
+
+void drainLogs(Hub& hub);
+
+/// A drain now, or once logsPace has passed since the last; one held back at a time.
+void requestDrain(Hub& hub) {
+	if (hub.drainDue) return;
+	const auto now = hub.feed.timers->now();
+	if (!hub.lastDrain || now - *hub.lastDrain >= logsPace) {
+		hub.lastDrain = now;
+		drainLogs(hub);
+		return;
+	}
+	const auto wait = std::chrono::ceil<std::chrono::milliseconds>(*hub.lastDrain + logsPace - now);
+	hub.drainDue = hub.feed.timers->after(wait, [&hub] {
+		hub.drainDue.reset(); // destroys this timer: allowed inside its due
+		hub.lastDrain = hub.feed.timers->now();
+		drainLogs(hub);
+	});
+}
+
+/// Each logs session whose slot is free: one logs from its cursor, when it has lines due or missed some. A line that
+/// left the ring before the cursor reached it is counted in `missed`; the session is never closed for logs.
+void drainLogs(Hub& hub) {
+	for (const auto& session : hub.attached()) {
+		if (session->out == nullptr || !session->logs || session->logsWaiting) continue;
+		ControlFeed::Taken taken = hub.feed.feed->take(session->cursor, session->minLevel, logsLines, logsBytes);
+		session->cursor = taken.next;
+		if (taken.lines.empty() && taken.missed == 0) continue;
+		session->logsWaiting = true;
+		session->out->sendLogs(share(encodeLogs(taken.lines, taken.missed)),
+		                       [weak = std::weak_ptr<SessionState>(session)] {
+								   const auto state = weak.lock();
+								   if (!state) return;
+								   state->logsWaiting = false;
+								   if (state->hub != nullptr) requestDrain(*state->hub);
+							   });
+	}
+}
+
+} // namespace
+
+void ControlHub::fed() {
+	Hub& hub = impl_->hub;
+	if (hub.feed.feed == nullptr) return;
+	// The ear-wide entries changed since each graph-subscribed session's last, in the order they changed.
+	ControlFeed::Entries entries = hub.feed.feed->diagnostics();
+	std::ranges::sort(entries.entries, {}, &ControlFeed::Entry::version);
+	for (const auto& session : hub.attached()) {
+		if (session->out == nullptr || !session->graph || session->diagnosticsVersion >= entries.version) continue;
+		for (const ControlFeed::Entry& entry : entries.entries)
+			if (entry.version > session->diagnosticsVersion) session->out->send(entry.notification);
+		session->diagnosticsVersion = entries.version;
+	}
+	requestDrain(hub);
 }
 
 } // namespace ear::control

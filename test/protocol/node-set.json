@@ -38,7 +38,9 @@
           "live",
           "gestures",
           "meters",
-          "sound-cards"
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -303,7 +305,8 @@
           "cutCycles": 0,
           "stalls": 0,
           "lostMs": 0
-        }
+        },
+        "diagnostics": []
       }
     },
     {
@@ -868,7 +871,9 @@
       "live",
       "gestures",
       "meters",
-      "sound-cards"
+      "sound-cards",
+      "logs",
+      "graph-diagnostics"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -1131,6 +1136,7 @@
       "cutCycles": 0,
       "stalls": 0,
       "lostMs": 0
-    }
+    },
+    "diagnostics": []
   }
 }

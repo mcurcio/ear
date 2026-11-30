@@ -66,9 +66,9 @@ Each C++ package lives in `src/<package>/` with its own `CMakeLists.txt`, public
 | `ear_dsp` (`src/dsp`) | The realtime-safe signal blocks the processing node types share, each `noexcept` and allocation-free after construction: dB and factor conversion (`level.hpp`); `DelayLine`, a line of a fixed length, and `TapCrossfade`, the linear fade between two of its taps; `EqualPowerFade`, the equal-power fade between sources and silence; `Svf`, a TPT state-variable filter with the RBJ cookbook's eight responses, `OnePole`, a first-order TPT section, `Cascade` of either, and `LinkwitzRiley`, a split into low and high at 12, 24 or 48 dB an octave (`svf.hpp`, `linkwitz_riley.hpp`: [writing-a-node-type.md](writing-a-node-type.md#filters)); `GainComputer`, a compressor's static curve with a soft knee, `PeakFollower`, a gain reduction smoothed at an attack and a release, and `SlidingMin`, the minimum over any window up to its length (`dynamics.hpp`: [writing-a-node-type.md](writing-a-node-type.md#dynamics)); `ChannelStates<T>`, a type's state per channel kept in its instance and viewed by its codes ([writing-a-node-type.md](writing-a-node-type.md#state-across-a-change-and-a-start)) | A thread, a clock, PipeWire, or anything of ear's but `ear_core`'s `SampleRate` and `FrameClock` |
 | `ear_mdns` (`src/mdns`) | A node's mDNS listing (`Advertiser`, its `Listing` and `listingRefused`): one DNS-SD service instance probed, renamed on a clash, announced, answered and said goodbye to over its own socket on port 5353, run on whichever loop of the node type keeps it ([node-types.md](node-types.md#mdns)); mjansson/mdns, privately. Its waits (RFC 6762's protocol time) are a timerfd of its own behind its descriptor, an epoll its owner's loop watches | A thread; anything of ear's |
 | `ear_output` (`src/output`) | Where standard output goes: the output thread, the capture of descriptors 1 and 2, the main-loop watchdog ([output-records.md](output-records.md)) | A record's text |
-| `ear_control` (`src/control`) | Standard output's one encoder (`StatusLog`); the JSON-RPC protocol (envelope, decoding, commands, events, sessions); the wire types of the graph file and the lifecycle; `MainLoopGateway`, the one crossing between the main loop and the control thread; the sound-card list's wire and `SoundCardLister`, the interface the control thread reads it through, bounded on timers the transport gives it ([control-port.md](control-port.md#sound-cards)) | Sockets; graph rules; knobly; reading the kernel itself |
+| `ear_control` (`src/control`) | Standard output's one encoder (`StatusLog`), which also tells every `log` record and every ear-wide diagnostic to the listeners declared beside it (`LogLineListener`, `GraphDiagnosticListener`); the JSON-RPC protocol (envelope, decoding, commands, events, sessions); the wire types of the graph file and the lifecycle; `MainLoopGateway`, the one crossing for the graph's ordered stream between the main loop and the control thread; `ControlFeed`, the second crossing, any thread to the control thread, of the logs' ring and the ear-wide diagnostics, and `FeedWake`, the bell it rings ([control-port.md](control-port.md#logs)); the sound-card list's wire and `SoundCardLister`, the interface the control thread reads it through, bounded on timers the transport gives it ([control-port.md](control-port.md#sound-cards)) | Sockets; graph rules; knobly; reading the kernel itself |
 | `ear_config` (`src/config`) | The graph file keeper: `ear.conf`'s model through knobly, the keeper's thread (working copy, folder watch, writes) and its main-loop side (plan and commit, the running version) | Judging a graph; letting a knobly type leave its thread |
-| `ear_server` (`src/server`) | The control thread and port 7777 (Boost.Beast): the editor's files, `/rpc`, Host and Origin checks, per-client queues, the level bell, the control thread's timers (`soundCards.get`'s bound) | Graph state; PipeWire |
+| `ear_server` (`src/server`) | The control thread and port 7777 (Boost.Beast): the editor's files, `/rpc`, Host and Origin checks, per-client queues and each client's logs slot, the level bell and the feed's bell (`FeedBell`, an eventfd implementing `FeedWake`), the control thread's timers (`soundCards.get`'s bound, the logs' pace) | Graph state; PipeWire |
 | `ear` (`src/main.cpp`) | The composition root: wiring, boot and stop order, and glue between packages that do not see each other | Computing anything |
 | `web/` | The graph editor (React, React Flow, Vite; [editor.md](editor.md)) | Graph rules: it draws only what ear announced and never parses knobly |
 
@@ -102,7 +102,7 @@ the main loop by posting.
 |---|---|
 | PipeWire's data loop (realtime, one for the whole engine) | Every port block's `process`, level metering, the sources' plays and the sinks' taps; every engine companion's processing |
 | PipeWire's main loop (the main thread) | Every piece of graph state: the engine, desired graph, node framework, reconciler, adapters, the gateway's graph side, the keeper's main-loop side; `ear.conf`'s first read at boot |
-| The control thread | Port 7777: sockets, JSON-RPC, sessions, queues. It holds only the gateway, which sends every request whole to the keeper and gets replies and events back in order from the main loop; and `types.get` and `soundCards.get`, answered here, the second from the sound-card thread with a 2 s bound on this thread's own timer |
+| The control thread | Port 7777: sockets, JSON-RPC, sessions, queues. It holds only the gateway, which sends every request whole to the keeper and gets replies and events back in order from the main loop; `types.get` and `soundCards.get`, answered here, the second from the sound-card thread with a 2 s bound on this thread's own timer; and the feed: `logs.subscribe`, answered here from its ring, and on its bell each session's `logs` (at most one drain per 33 ms) and `graph.diagnostic` ([below](#the-feed-beside-the-gateway)) |
 | The sound-card thread (`ear-cards`) | `soundCards.get`'s reads of `/proc/asound` and `/dev/snd` (an `IoThread` of its own, `ear_runtime`; the read is `ear_pipewire`'s and `main.cpp`'s glue joins them), one at a time, each list posted back to the control thread. *Why not the I/O thread:* a read of a USB card's `stream0` or a substream's `status` waits on the card driver's locks, held across USB control transfers of up to 5 s each on a card that stops answering ([control-port.md](control-port.md#sound-cards)), and must never hold a store write or a recording's open behind it. A read still held at exit is said, and ear ends as it does with the I/O thread busy |
 | The keeper thread | The graph file keeper: every request, disk check and write, one step at a time; the working copy (knobly's object, which never leaves this thread); the inotify watch. It waits in `poll()` with no timeout |
 | The I/O thread (`ear-io`) | The framework's blocking work, off the main loop and every node's threads, one job at a time in post order (`IoThread`, `ear_runtime`). A node's stores are opened and written there ([writing-a-node-type.md](writing-a-node-type.md#stores)), and its recordings opened and closed ([writing-a-node-type.md](writing-a-node-type.md#recordings)). A job holds by `shared_ptr` what it fills and reports through its configuration's channel ([teardown](#teardown-by-dependency)), on the main loop, so one whose configuration ended reports nothing and the handle to what it opened goes back to this thread to be released, never closed on the main loop. It is one thread for all of ear: a hung disk stalls every open and every store write, which the 5 s bounds on each make visible as the nodes' failures |
@@ -113,6 +113,41 @@ the main loop by posting.
 | The capture thread | Reads the pipes on descriptors 1 and 2 into `log` records, and drains the engine's log ring |
 | The watchdog thread | `StallWatch`: watches the main loop's heartbeat ([below](#bounds-the-wedged-data-loop-and-the-watchdog)) |
 | A `sendspin` node's library | The protocol library's own threads (protocol, sync, source, IXWebSocket's), started and joined by its worker loop's state ([node-types.md](node-types.md#threads)) |
+
+### The feed beside the gateway
+
+`MainLoopGateway` carries the graph's ordered stream: every reply, file change and graph event crosses from the main
+loop in the order it happened there. The logs and the ear-wide diagnostics ([control-port.md](control-port.md#logs),
+[#graph-diagnostics](control-port.md#graph-diagnostics)) do not start on the main loop (the capture thread, a node's
+loop, the watchdog, a thread that caught a fault) and must reach clients while the main loop is stalled, which is when
+`ear.main-loop-stalled` matters; so they cross beside the gateway, as levels do:
+
+```
+ any thread: the capture thread, NodeHost (a handle's log), the engine log's drain, the watchdog, the boundary, CounterWatch
+        |                                   (each already calls StatusLog)
+        v
+ StatusLog (ear_control): pace, encode, offer to standard output  --tells-->  ControlFeed (ear_control)
+                                                                               the ring of lines + the ear-wide entries,
+                                                                               under its own short mutex; rings FeedWake
+                                                                                     |
+                                                       FeedBell (ear_server, an eventfd as the level bell) wakes
+                                                                                     v
+                                              the control thread: ControlHub drains: logs per session, graph.diagnostic
+```
+
+- **StatusLog tells them**, because it is where the two streams already meet: every `log` entry and every node-less
+  diagnostic reaches it from whatever thread wrote it. It tells its listeners under its lock, after it encodes the
+  record, whether or not standard output's queue took it. *Why there:* one pace for both, so the wire's lines are
+  standard output's line for line, and one home for each diagnostic's sentence. To tell a gone or superseded node's
+  leaked configuration (the wire's) from a held node's (its own), it keeps the names the desired graph holds (it
+  observes it) and hears a superseded node's diagnostics apart (`NodeDiagnosticListener::supersededDiagnostic`, as
+  `supersededGone` is for health).
+- **The feed never blocks**: its mutex is held only to copy or encode one line (at most 4 KiB of text) and fold one
+  entry, and its wake is one `write(2)` to a non-blocking eventfd. Lock order: StatusLog's lock, then the feed's; the
+  feed never calls StatusLog.
+- **Lifetimes.** The bell and the feed are made before the encoder and outlive it, so the feed hears ear's records from
+  the first and a client that subscribes late reads the boot's lines; lines written after the port closed (the
+  engine's teardown) reach standard output, and the ring nobody reads.
 
 Everything is moved by events, not polling, with one exception: a `sendspin` node's worker loop
 turns its library on a 10 ms timer and watches its connection with 5 s and 31 s timers, because the

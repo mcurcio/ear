@@ -187,6 +187,13 @@ struct NodeDiagnostic {
 class NodeDiagnosticListener {
 public:
 	virtual void nodeDiagnostic(const NodeName& node, const NodeDiagnostic& diagnostic) = 0; // main thread
+	/// A superseded node's (or a gone node's leaked configuration's) diagnostic, told in nodeDiagnostic's place to a
+	/// listener that hears them, as NodeHealthListener::supersededGone is: standard output's encoder tells these apart,
+	/// as the node the wire holds of the name is another (docs/control-port.md#graph-diagnostics). The default tells
+	/// nodeDiagnostic. Main thread.
+	virtual void supersededDiagnostic(const NodeName& node, const NodeDiagnostic& diagnostic) {
+		nodeDiagnostic(node, diagnostic);
+	}
 	/// Whether this listener hears a superseded node's (or a gone node's leaked configuration's) diagnostics, as
 	/// NodeHealthListener::hearsSuperseded: standard output does, the wire does not.
 	virtual bool hearsSuperseded() const noexcept { return true; }

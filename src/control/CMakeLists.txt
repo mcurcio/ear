@@ -4,12 +4,14 @@
 # refusals) and the interfaces at its edge to the graph file
 # keeper (requests.hpp, docs/graph-file.md); the one decoder and encoder of node and
 # route JSON; the JSON-RPC protocol (envelope, commands, events, sessions, subscriptions, the sound-card list's wire and
-# the lister it is read through); and MainLoopGateway,
-# the one crossing between the main loop and the control thread. No sockets and no threads of
+# the lister it is read through); the feed that carries the logs and the ear-wide diagnostics to the control
+# thread beside the gateway; and MainLoopGateway,
+# the one crossing between the main loop and the control thread for the graph's ordered stream. No sockets and no threads of
 # its own: ear_server carries its messages.
 add_library(ear_control STATIC
 	commands.cpp
 	companions_wire.cpp
+	control_feed.cpp
 	events.cpp
 	gateway.cpp
 	gestures_wire.cpp
@@ -24,6 +26,7 @@ add_library(ear_control STATIC
 target_sources(ear_control PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
 	include/ear/control/commands.hpp
 	include/ear/control/companions_wire.hpp
+	include/ear/control/control_feed.hpp
 	include/ear/control/events.hpp
 	include/ear/control/gateway.hpp
 	include/ear/control/graph_file_state.hpp
@@ -41,6 +44,7 @@ target_link_libraries(ear_control PUBLIC ear_core)
 if(BUILD_TESTS)
 	add_executable(ear_control_tests
 		tests/commands_test.cpp
+		tests/control_feed_test.cpp
 		tests/events_test.cpp
 		tests/gateway_test.cpp
 		tests/graph_file_state_test.cpp

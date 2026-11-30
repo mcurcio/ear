@@ -1,4 +1,4 @@
-// The level bell: the eventfd the realtime thread rings when levels are published
+// The level bell and the feed's bell: the eventfds the realtime thread rings when levels are published
 // (docs/architecture.md#threads, control_port.hpp). The control port waits for it
 // to be readable on the control thread, reads it (which resets it) and then reads the levels.
 //
@@ -35,5 +35,25 @@ void LevelBell::levelsPublished() noexcept {
 }
 
 int LevelBell::fd() const noexcept { return impl_->fd; }
+
+// The feed's bell is the same eventfd, rung from any thread that writes a record (docs/control-port.md#logs).
+struct FeedBell::Impl {
+	int fd;
+};
+
+FeedBell::FeedBell() {
+	const int fd = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+	if (fd < 0) throw std::system_error(errno, std::system_category(), "FeedBell: eventfd");
+	impl_ = std::make_unique<Impl>(Impl{fd});
+}
+
+FeedBell::~FeedBell() { ::close(impl_->fd); }
+
+void FeedBell::ring() noexcept {
+	const std::uint64_t one = 1;
+	[[maybe_unused]] const auto written = ::write(impl_->fd, &one, sizeof one);
+}
+
+int FeedBell::fd() const noexcept { return impl_->fd; }
 
 } // namespace ear::server

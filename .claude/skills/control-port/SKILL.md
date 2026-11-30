@@ -1,6 +1,6 @@
 ---
 name: control-port
-description: How to talk to EAR's control port (7777, HTTP for the graph editor plus JSON-RPC 2.0 over WebSocket at /rpc), its flags, the Host and Origin rules, protocol 1 and its features (lifecycle, counters, companions and node.companionsChanged, status with node.statusChanged, node.eventRaised and node.diagnostic, actions with node.invoke), the lifecycle requests (node.start, node.stop, node.restart, node.disable, node.enable), node health and node.gone, the graphFile.* calls that read and replace ear.conf, rpc-call.mjs --until and --follow, write-behind and hand edits, how it runs on its own thread and reaches the graph through the graph file keeper and the gateway, per-client queues, levels, stopping, and the traps found while building it. Use when calling ear from a script, test or browser, when a request gets 403, file-changed, file-invalid or shared-definition, a socket closes with 1008 or a reset, levels never arrive, an edit is lost or not written, stop hangs, or when changing src/server/, src/control/ (rpc, commands, events, gateway, session), src/config/ or web/src/rpc.ts.
+description: How to talk to EAR's control port (7777, HTTP for the graph editor plus JSON-RPC 2.0 over WebSocket at /rpc), its flags, the Host and Origin rules, protocol 1 and its features (lifecycle, counters, companions and node.companionsChanged, status with node.statusChanged, node.eventRaised and node.diagnostic, actions with node.invoke, logs with logs.subscribe and the Graph's ear-wide diagnostics with graph.diagnostic), the lifecycle requests (node.start, node.stop, node.restart, node.disable, node.enable), node health and node.gone, the graphFile.* calls that read and replace ear.conf, rpc-call.mjs --until and --follow, write-behind and hand edits, how it runs on its own thread and reaches the graph through the graph file keeper and the gateway, per-client queues, levels, stopping, and the traps found while building it. Use when calling ear from a script, test or browser, when a request gets 403, file-changed, file-invalid or shared-definition, a socket closes with 1008 or a reset, levels never arrive, an edit is lost or not written, stop hangs, or when changing src/server/, src/control/ (rpc, commands, events, gateway, session), src/config/ or web/src/rpc.ts.
 ---
 
 # EAR's control port
@@ -101,6 +101,17 @@ use`).
   through the keeper; a read not answered in 2 s is `sound-cards-timeout` (a held USB driver lock), and requests
   made meanwhile share the read in flight. `node scripts/rpc-call.mjs ws://127.0.0.1:7777/rpc soundCards.get` lists
   the ids a `card` node takes. The system tests point it at a fake tree with the hidden `--sound-card-root <dir>`.
+- **Logs** (feature `logs`, `docs/control-port.md#logs`): `logs.subscribe {"minLevel"?}` answers `{epoch, lines}`, the
+  last 500 lines (256 KiB) of standard output's `log` records at that level or above, then `logs` notifications;
+  `node scripts/rpc-call.mjs ws://127.0.0.1:7777/rpc --follow logs.subscribe '{"minLevel":"warn"}'` tails ear's
+  warnings from a script. A slow client is never closed for logs: what left the ring before it read it is counted in
+  `missed`. A new `epoch` means ear restarted. A second `logs.subscribe` replaces the first: it answers afresh with
+  the whole ring at its new `minLevel`, and later `logs` follow at that level.
+- **Ear-wide diagnostics** (feature `graph-diagnostics`, `docs/control-port.md#graph-diagnostics`): every Graph's
+  `diagnostics` holds ear's own (`ear.main-loop-stalled` as one condition with its resume, `ear.data-loop-wedged`,
+  `ear.graph-lost-cycles`, a node-less `ear.internal-error`, a gone node's leaked `ear.close-overdue`), each with the
+  `severity` ear sets per code (`error` for the wedge alone, `warning` for the rest: a client tones by it and names no
+  code), and each change comes to `graph.subscribe` sessions as `graph.diagnostic`.
 - **Counters** (feature `counters`): the Graph carries the graph's `counters` (`cycles`, `cutCycles`,
   `stalls`, `lostMs`) and each node of a snapshot and `node.added` its own (`missedCycles`,
   `overruns`, `repositions`, `driverChanges`); `counters.changed` to `graph.subscribe` clients, at
@@ -227,10 +238,16 @@ will not be real time". So:
 - Levels never queue. The realtime thread rings the level bell (an eventfd) once per window;
   the control thread reads `latestLevels()`, encodes once and gives each levels subscriber the
   newest snapshot, replacing one not yet written (each is complete, so nothing is lost).
+- The logs and the ear-wide diagnostics cross beside the gateway (`docs/architecture.md#the-feed-beside-the-gateway`):
+  `StatusLog` tells `ControlFeed` (`src/control/control_feed.cpp`) each record from whatever thread wrote it, the feed
+  keeps the ring and the entries and rings `FeedBell` (an eventfd), and the control thread drains it: each logs
+  session's `logs` from its cursor into a slot of its own (one waiting at a time, at most one drain per 33 ms), each
+  changed entry as `graph.diagnostic`. So they arrive while the main loop is stalled, and are not ordered with the
+  graph's events.
 - Sockets set `TCP_NODELAY`: messages are small and wanted now, and Nagle's wait behind a
   delayed acknowledgement cost tens of milliseconds a message on loopback.
-- No timers: a connection stays until its peer or `stop()` ends it (the owner: "It's all event
-  driven").
+- No connection timers: a connection stays until its peer or `stop()` ends it (the owner: "It's all event
+  driven"); the control thread's timers are `soundCards.get`'s 2 s bound and the logs' 33 ms pace.
 
 ## Stopping
 

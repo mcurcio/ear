@@ -1,0 +1,568 @@
+{
+  "description": "Feature graph-diagnostics (docs/control-port.md#graph-diagnostics): the Graph's diagnostics are ear's own that no held node carries, one per code and subject for the run, each as a node diagnostic's entry with no name and with its code's severity (error for the wedge alone, warning for the rest); graph.diagnostic replaces the entry of the same code and subject, or appends it. The snapshot holds a wedged data loop (a condition that never ends); then a stall of the main loop opened and ended by its resume (one condition, ear.main-loop-stalled, its msg the resume's record's), lost cycles twice (an observation: count 2), a removed node's configuration leaked at the close deadline and then closed late (ear.close-overdue under the node's name, with node), and a code a client does not know, drawn by its msg; a later graph.get carries every entry as last told.",
+  "requests": [
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"graph.get\"}"
+  ],
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "protocol": 1,
+        "features": [
+          "lifecycle",
+          "counters",
+          "companions",
+          "node-text",
+          "reshape",
+          "node.set",
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures",
+          "meters",
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
+        ],
+        "graphFrequency": 48000,
+        "blockSize": 256,
+        "realtime": false,
+        "scheduling": "SCHED_OTHER",
+        "types": [
+          "card",
+          "file",
+          "white"
+        ],
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
+        "nodes": [
+          {
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [],
+            "name": "noise",
+            "outputs": [
+              "noise.mono"
+            ],
+            "phase": "running",
+            "settings": {},
+            "state": "running",
+            "status": {},
+            "type": "white",
+            "wanted": "running"
+          },
+          {
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [
+              "record.left",
+              "record.right"
+            ],
+            "name": "rec",
+            "outputs": [],
+            "phase": "running",
+            "settings": {
+              "path": "x.wav"
+            },
+            "state": "running",
+            "status": {},
+            "type": "file",
+            "wanted": "running"
+          }
+        ],
+        "routes": [
+          {
+            "from": {
+              "node": "noise",
+              "port": "noise.mono"
+            },
+            "status": "linked",
+            "to": {
+              "node": "rec",
+              "port": "record.left"
+            }
+          }
+        ],
+        "counters": {
+          "cutCycles": 0,
+          "cycles": 0,
+          "lostMs": 0,
+          "stalls": 0
+        },
+        "diagnostics": [
+          {
+            "code": "ear.data-loop-wedged",
+            "subject": "",
+            "severity": "error",
+            "active": true,
+            "count": 1,
+            "t": "2026-11-09T10:00:01.000000Z",
+            "msg": "ear.data-loop-wedged: node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover",
+            "ms": 5000,
+            "detail": "node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "graph.diagnostic",
+      "params": {
+        "code": "ear.main-loop-stalled",
+        "subject": "",
+        "severity": "warning",
+        "active": true,
+        "count": 1,
+        "t": "2026-11-09T10:00:01.010000Z",
+        "msg": "ear.main-loop-stalled: no main-loop heartbeat for 612 ms, in pw_filter_destroy desk",
+        "in": "pw_filter_destroy desk",
+        "ms": 612,
+        "detail": "no main-loop heartbeat for 612 ms, in pw_filter_destroy desk"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "graph.diagnostic",
+      "params": {
+        "code": "ear.main-loop-stalled",
+        "subject": "",
+        "severity": "warning",
+        "active": false,
+        "count": 1,
+        "t": "2026-11-09T10:00:01.020000Z",
+        "msg": "ear.main-loop-resumed: the main-loop heartbeat came back after a gap of 1840 ms",
+        "ms": 1840,
+        "detail": "the main-loop heartbeat came back after a gap of 1840 ms"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "graph.diagnostic",
+      "params": {
+        "code": "ear.graph-lost-cycles",
+        "subject": "",
+        "severity": "warning",
+        "active": false,
+        "count": 1,
+        "t": "2026-11-09T10:00:01.030000Z",
+        "msg": "ear.graph-lost-cycles: the host held up the audio thread: 9 cycles cut (48 ms) in 1 stall; 9 cut since ear started",
+        "cycles": 9,
+        "ms": 48,
+        "stalls": 1,
+        "totalCycles": 9,
+        "detail": "the host held up the audio thread: 9 cycles cut (48 ms) in 1 stall; 9 cut since ear started"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "graph.diagnostic",
+      "params": {
+        "code": "ear.graph-lost-cycles",
+        "subject": "",
+        "severity": "warning",
+        "active": false,
+        "count": 2,
+        "t": "2026-11-09T10:00:01.040000Z",
+        "msg": "ear.graph-lost-cycles: the host held up the audio thread: 12 cycles cut (1000 ms) in 1 stall; 21 cut since ear started",
+        "cycles": 12,
+        "ms": 1000,
+        "stalls": 1,
+        "totalCycles": 21,
+        "detail": "the host held up the audio thread: 12 cycles cut (1000 ms) in 1 stall; 21 cut since ear started"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "graph.diagnostic",
+      "params": {
+        "code": "ear.close-overdue",
+        "subject": "porch",
+        "severity": "warning",
+        "active": true,
+        "count": 1,
+        "t": "2026-11-09T10:00:01.050000Z",
+        "msg": "node porch ear.close-overdue: the configuration did not close within 2000 ms and is left running (1 loops open)",
+        "detail": "the configuration did not close within 2000 ms and is left running (1 loops open)",
+        "node": "porch"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "graph.diagnostic",
+      "params": {
+        "code": "ear.close-overdue",
+        "subject": "porch",
+        "severity": "warning",
+        "active": false,
+        "count": 1,
+        "t": "2026-11-09T10:00:01.060000Z",
+        "msg": "node porch ear.close-late: the configuration leaked at the close deadline closed 2400 ms after its close began",
+        "ms": 2400,
+        "detail": "the configuration leaked at the close deadline closed 2400 ms after its close began",
+        "node": "porch"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "graph.diagnostic",
+      "params": {
+        "code": "ear.cosmic-flux",
+        "subject": "",
+        "severity": "warning",
+        "active": true,
+        "count": 1,
+        "t": "2026-11-09T10:00:09.000000Z",
+        "msg": "ear.cosmic-flux: a code this client does not know",
+        "bits": 1,
+        "detail": "a code this client does not know"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "protocol": 1,
+        "features": [
+          "lifecycle",
+          "counters",
+          "companions",
+          "node-text",
+          "reshape",
+          "node.set",
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures",
+          "meters",
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
+        ],
+        "graphFrequency": 48000,
+        "blockSize": 256,
+        "realtime": false,
+        "scheduling": "SCHED_OTHER",
+        "types": [
+          "card",
+          "file",
+          "white"
+        ],
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
+        "nodes": [
+          {
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [],
+            "name": "noise",
+            "outputs": [
+              "noise.mono"
+            ],
+            "phase": "running",
+            "settings": {},
+            "state": "running",
+            "status": {},
+            "type": "white",
+            "wanted": "running"
+          },
+          {
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [
+              "record.left",
+              "record.right"
+            ],
+            "name": "rec",
+            "outputs": [],
+            "phase": "running",
+            "settings": {
+              "path": "x.wav"
+            },
+            "state": "running",
+            "status": {},
+            "type": "file",
+            "wanted": "running"
+          }
+        ],
+        "routes": [
+          {
+            "from": {
+              "node": "noise",
+              "port": "noise.mono"
+            },
+            "status": "linked",
+            "to": {
+              "node": "rec",
+              "port": "record.left"
+            }
+          }
+        ],
+        "counters": {
+          "cutCycles": 0,
+          "cycles": 0,
+          "lostMs": 0,
+          "stalls": 0
+        },
+        "diagnostics": [
+          {
+            "code": "ear.data-loop-wedged",
+            "subject": "",
+            "severity": "error",
+            "active": true,
+            "count": 1,
+            "t": "2026-11-09T10:00:01.000000Z",
+            "msg": "ear.data-loop-wedged: node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover",
+            "ms": 5000,
+            "detail": "node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover"
+          },
+          {
+            "code": "ear.main-loop-stalled",
+            "subject": "",
+            "severity": "warning",
+            "active": false,
+            "count": 1,
+            "t": "2026-11-09T10:00:01.020000Z",
+            "msg": "ear.main-loop-resumed: the main-loop heartbeat came back after a gap of 1840 ms",
+            "ms": 1840,
+            "detail": "the main-loop heartbeat came back after a gap of 1840 ms"
+          },
+          {
+            "code": "ear.graph-lost-cycles",
+            "subject": "",
+            "severity": "warning",
+            "active": false,
+            "count": 2,
+            "t": "2026-11-09T10:00:01.040000Z",
+            "msg": "ear.graph-lost-cycles: the host held up the audio thread: 12 cycles cut (1000 ms) in 1 stall; 21 cut since ear started",
+            "cycles": 12,
+            "ms": 1000,
+            "stalls": 1,
+            "totalCycles": 21,
+            "detail": "the host held up the audio thread: 12 cycles cut (1000 ms) in 1 stall; 21 cut since ear started"
+          },
+          {
+            "code": "ear.close-overdue",
+            "subject": "porch",
+            "severity": "warning",
+            "active": false,
+            "count": 1,
+            "t": "2026-11-09T10:00:01.060000Z",
+            "msg": "node porch ear.close-late: the configuration leaked at the close deadline closed 2400 ms after its close began",
+            "ms": 2400,
+            "detail": "the configuration leaked at the close deadline closed 2400 ms after its close began",
+            "node": "porch"
+          },
+          {
+            "code": "ear.cosmic-flux",
+            "subject": "",
+            "severity": "warning",
+            "active": true,
+            "count": 1,
+            "t": "2026-11-09T10:00:09.000000Z",
+            "msg": "ear.cosmic-flux: a code this client does not know",
+            "bits": 1,
+            "detail": "a code this client does not know"
+          }
+        ]
+      }
+    }
+  ],
+  "graph": {
+    "protocol": 1,
+    "features": [
+      "lifecycle",
+      "counters",
+      "companions",
+      "node-text",
+      "reshape",
+      "node.set",
+      "dryRun",
+      "types",
+      "status",
+      "actions",
+      "live",
+      "gestures",
+      "meters",
+      "sound-cards",
+      "logs",
+      "graph-diagnostics"
+    ],
+    "graphFrequency": 48000,
+    "blockSize": 256,
+    "realtime": false,
+    "scheduling": "SCHED_OTHER",
+    "types": [
+      "card",
+      "file",
+      "white"
+    ],
+    "typeSchemaHash": "fnv1a64:0123456789abcdef",
+    "nodes": [
+      {
+        "blockLost": false,
+        "companions": [],
+        "counters": {
+          "driverChanges": 0,
+          "missedCycles": 0,
+          "overruns": 0,
+          "repositions": 0
+        },
+        "diagnostics": [],
+        "gestures": [],
+        "inputs": [],
+        "name": "noise",
+        "outputs": [
+          "noise.mono"
+        ],
+        "phase": "running",
+        "settings": {},
+        "state": "running",
+        "status": {},
+        "type": "white",
+        "wanted": "running"
+      },
+      {
+        "blockLost": false,
+        "companions": [],
+        "counters": {
+          "driverChanges": 0,
+          "missedCycles": 0,
+          "overruns": 0,
+          "repositions": 0
+        },
+        "diagnostics": [],
+        "gestures": [],
+        "inputs": [
+          "record.left",
+          "record.right"
+        ],
+        "name": "rec",
+        "outputs": [],
+        "phase": "running",
+        "settings": {
+          "path": "x.wav"
+        },
+        "state": "running",
+        "status": {},
+        "type": "file",
+        "wanted": "running"
+      }
+    ],
+    "routes": [
+      {
+        "from": {
+          "node": "noise",
+          "port": "noise.mono"
+        },
+        "status": "linked",
+        "to": {
+          "node": "rec",
+          "port": "record.left"
+        }
+      }
+    ],
+    "counters": {
+      "cutCycles": 0,
+      "cycles": 0,
+      "lostMs": 0,
+      "stalls": 0
+    },
+    "diagnostics": [
+      {
+        "code": "ear.data-loop-wedged",
+        "subject": "",
+        "severity": "error",
+        "active": true,
+        "count": 1,
+        "t": "2026-11-09T10:00:01.000000Z",
+        "msg": "ear.data-loop-wedged: node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover",
+        "ms": 5000,
+        "detail": "node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover"
+      },
+      {
+        "code": "ear.main-loop-stalled",
+        "subject": "",
+        "severity": "warning",
+        "active": false,
+        "count": 1,
+        "t": "2026-11-09T10:00:01.020000Z",
+        "msg": "ear.main-loop-resumed: the main-loop heartbeat came back after a gap of 1840 ms",
+        "ms": 1840,
+        "detail": "the main-loop heartbeat came back after a gap of 1840 ms"
+      },
+      {
+        "code": "ear.graph-lost-cycles",
+        "subject": "",
+        "severity": "warning",
+        "active": false,
+        "count": 2,
+        "t": "2026-11-09T10:00:01.040000Z",
+        "msg": "ear.graph-lost-cycles: the host held up the audio thread: 12 cycles cut (1000 ms) in 1 stall; 21 cut since ear started",
+        "cycles": 12,
+        "ms": 1000,
+        "stalls": 1,
+        "totalCycles": 21,
+        "detail": "the host held up the audio thread: 12 cycles cut (1000 ms) in 1 stall; 21 cut since ear started"
+      },
+      {
+        "code": "ear.close-overdue",
+        "subject": "porch",
+        "severity": "warning",
+        "active": false,
+        "count": 1,
+        "t": "2026-11-09T10:00:01.060000Z",
+        "msg": "node porch ear.close-late: the configuration leaked at the close deadline closed 2400 ms after its close began",
+        "ms": 2400,
+        "detail": "the configuration leaked at the close deadline closed 2400 ms after its close began",
+        "node": "porch"
+      },
+      {
+        "code": "ear.cosmic-flux",
+        "subject": "",
+        "severity": "warning",
+        "active": true,
+        "count": 1,
+        "t": "2026-11-09T10:00:09.000000Z",
+        "msg": "ear.cosmic-flux: a code this client does not know",
+        "bits": 1,
+        "detail": "a code this client does not know"
+      }
+    ]
+  }
+}

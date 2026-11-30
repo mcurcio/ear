@@ -116,9 +116,15 @@ inline constexpr std::string_view gesturesFeature = "gestures";
 inline constexpr std::string_view metersFeature = "meters";
 /// soundCards.get, the cards the kernel lists, and a text row's valuesFrom hint (docs/control-port.md#sound-cards).
 inline constexpr std::string_view soundCardsFeature = "sound-cards";
-inline constexpr std::array<std::string_view, 14> wireFeatures{
-	"lifecycle",  "counters", companionsFeature, nodeTextFeature, reshapeFeature,  nodeSetFeature, dryRunFeature,
-	typesFeature, "status",   actionsFeature,    liveFeature,     gesturesFeature, metersFeature,  soundCardsFeature};
+/// logs.subscribe and the logs notification (docs/control-port.md#logs).
+inline constexpr std::string_view logsFeature = "logs";
+/// The Graph's diagnostics and graph.diagnostic, ear's own that no held node carries
+/// (docs/control-port.md#graph-diagnostics).
+inline constexpr std::string_view graphDiagnosticsFeature = "graph-diagnostics";
+inline constexpr std::array<std::string_view, 16> wireFeatures{
+	"lifecycle",   "counters",        companionsFeature, nodeTextFeature,        reshapeFeature, nodeSetFeature,
+	dryRunFeature, typesFeature,      "status",          actionsFeature,         liveFeature,    gesturesFeature,
+	metersFeature, soundCardsFeature, logsFeature,       graphDiagnosticsFeature};
 /// Control thread. Named params only, decoded with graph_json. Unknown method: methodNotFound;
 /// a missing, extra or mistyped key: invalidParams whose message is the JsonError
 /// ("/from/port: missing") and whose data is {"pointer"} (the JSON pointer it names). graphFile.get and
@@ -137,7 +143,7 @@ std::expected<Command, RpcError> decodeCommand(std::string_view method, const nl
 /// "phase" (NotRunning), "detail" (ActionFailed)}.
 std::expected<nlohmann::json, RpcError> encodeCommandResult(const CommandResult& result);
 /// {"protocol", "features", "graphFrequency", ..., "nodes": [each with its health, docs/control-port.md#node-health],
-/// "routes"}.
+/// "routes", "counters", "diagnostics": []}: the hub replaces diagnostics with the feed's ear-wide entries.
 nlohmann::json encodeGraph(const GraphView& view);
 /// {"version", "text", "diagnostics": [{"severity", "code", "message", "line", "column"}], "running"?,
 /// "refusal"?: {"code", "message", "line"?, "column"?}, "pendingRestart", "writeFailed"?, "nodeTexts"?: [{"name", "start": {"line", "column"}, "end": {...},

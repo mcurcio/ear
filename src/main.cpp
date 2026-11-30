@@ -337,7 +337,13 @@ int main(int argc, char** argv) {
 	// A crash's last words: std::terminate writes out what is still queued, then the pipes, then its own message.
 	capture->onCrash([&] { writer.spill(); });
 	WriterLines lines(writer);
+	// The control port's logs and ear-wide diagnostics (docs/control-port.md#logs): the feed hears every record from
+	// the first, so a client that subscribes late reads the boot's lines; it and its bell outlive the encoder.
+	ear::server::FeedBell feedBell;
+	ear::control::ControlFeed feed(feedBell);
 	ear::control::StatusLog log(lines);
+	log.subscribeLines(feed);
+	log.subscribeGraphDiagnostics(feed);
 	ear::pipewire::EngineLog& engineLog = ear::pipewire::EngineLog::install();
 	capture->watch(engineLog.bell(), [&] { engineLog.drain(log); });
 	capture->start([&](ear::output::DescriptorCapture::Line line) {
@@ -565,8 +571,9 @@ int main(int argc, char** argv) {
 
 	// The node types' schemas, encoded once: types.get answers from this, and every Graph names its hash
 	// (docs/control-port.md#type-schemas).
-	auto started = ear::server::ControlPort::start(portSettings, control, gateway, blocks, bell,
-	                                               ear::control::encodeTypeSchemas(catalogue), &soundCards);
+	auto started =
+		ear::server::ControlPort::start(portSettings, control, gateway, blocks, bell,
+	                                    ear::control::encodeTypeSchemas(catalogue), &soundCards, {&feed, &feedBell});
 	if (!started) {
 		// The keeper's thread closes its inotify descriptor, which waits on the kernel, before ear's last record.
 		keeper.stop();

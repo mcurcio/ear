@@ -11,11 +11,12 @@ import { CounterMoves } from "./counters";
 import { GraphStore } from "./graph";
 import { GraphFileStore } from "./graphFile";
 import { LevelStore } from "./levels";
+import { LogStore } from "./logs";
 import { Activity } from "./activity";
 import { memberNumber } from "./form";
 import { GestureControls, type GestureTimers } from "./gesture";
 import { noticeOfGone, noticeOfRefusal, noticeOfState, Notices } from "./notices";
-import type { Methods, Notifications, SoundCards } from "./protocol";
+import { logsFeature, type Methods, type Notifications, type SoundCards } from "./protocol";
 import { askedOf, Requests, type Asked, type AskedMethod } from "./requests";
 import { RpcClient, RpcError, type ConnectionStatus, type ParamsOf, type RpcClientOptions } from "./rpc";
 import { TypeStore, type TypeSchemaKeeper } from "./types";
@@ -61,6 +62,10 @@ export class Editor {
   readonly notices: Notices;
   /** Each node's events and diagnostics since this page connected (activity.ts). */
   readonly activity: Activity;
+  /** ear's log and its ear-wide diagnostics told, of this run of ear (logs.ts). */
+  readonly logs = new LogStore();
+  /** logs.subscribe was sent on this connection (feature logs): once per connection, after its first Graph. */
+  private logsAsked = false;
   /** Every fader's and knob's gesture (gesture.ts), kept across a reconnect so an open one ends by its id. */
   readonly gestures: GestureControls;
   private view: ConnectionView = { status: "connecting" };
@@ -122,6 +127,15 @@ export class Editor {
         if (graph !== null && this.types.wanted(graph) !== undefined) {
           void this.types.sync(graph, (params) => this.client.call("types.get", params));
         }
+        this.logs.apply(message);
+        // Feature logs: subscribed once the connection's first Graph says ear has them (docs/editor.md#ears-log-and-diagnostics).
+        if (!this.logsAsked && "result" in message && graph !== null && (graph.features ?? []).includes(logsFeature)) {
+          this.logsAsked = true;
+          this.client
+            .call("logs.subscribe", {})
+            .then((result) => this.logs.subscribed(result))
+            .catch(() => {});
+        }
         if ("method" in message && message.method === "levels") {
           const levels = message.params as Notifications["levels"];
           this.levels.replace(levels.nodes, levels.meters);
@@ -142,6 +156,7 @@ export class Editor {
       onStatus: (status) => {
         if (status === "closed") {
           this.levels.clear();
+          this.logsAsked = false;
           // The next snapshot is a first sighting: what moved while away did not move "in the last minute".
           this.moves.forget();
           this.counterMoves.forget();

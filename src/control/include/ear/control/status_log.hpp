@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,6 +33,56 @@ protected:
 };
 /// What paces log records: steady, so a wall clock set back never holds a source's records for good.
 using PaceClock = std::function<std::chrono::steady_clock::time_point()>;
+/// One `log` record as standard output writes it, after its pace (docs/control-port.md#logs): the wire's line is this,
+/// member for member, with the wire's own seq.
+struct LogLine {
+	std::string t; // the record's t
+	LogLevel level = LogLevel::info;
+	std::string source;
+	std::string topic;              // empty: none
+	std::optional<NodeName> node{}; // absent: unattributed
+	std::string text;               // as the record writes it: cut to its bound
+	bool cut = false;
+	std::uint64_t heldBack = 0; // lines of its node or source the pace held back just before it
+};
+/// Told every log record, under the encoder's lock, whether or not standard output's queue took it. Any thread; never
+/// blocks and never calls the encoder.
+class LogLineListener {
+public:
+	virtual void logged(const LogLine& line) = 0;
+
+protected:
+	~LogLineListener() = default;
+};
+/// One ear-wide diagnostic as its record says it (docs/control-port.md#graph-diagnostics): what no node the wire holds
+/// carries. Which wire entry it is (its code and subject) and whether it is an observation, opens a condition or ends
+/// one: the main loop's stall and its resume are one condition, ear.main-loop-stalled; a gone or superseded node's
+/// leaked configuration and its late close one, ear.close-overdue with the node's name as subject. Its severity is its
+/// code's, set where the code is made: an error only for a wedged data loop, which only a restart of ear recovers, and a
+/// fatal internal error, which ends the process (docs/control-port.md#graph-diagnostics).
+struct GraphDiagnosticNote {
+	enum class Kind { observation, opens, ends };
+	Kind kind = Kind::observation;
+	Severity severity = Severity::warning;
+	std::string code{}; // the wire's code: ear.main-loop-stalled for a resume too
+	std::string subject{};
+	std::optional<NodeName> node{};
+	std::string t{};      // the record's t
+	std::string msg{};    // the record's msg, without its dropped records' note
+	std::string detail{}; // the sentence alone
+	/// The code's fields as the record writes them, in order: each a key and its value as JSON text.
+	std::vector<std::pair<std::string, std::string>> fields{};
+};
+/// Told every ear-wide diagnostic, under the encoder's lock, whether or not standard output's queue took its record.
+/// Any thread (the watchdog's, the main loop, CounterWatch's, a thread that caught a fault); never blocks and never
+/// calls the encoder.
+class GraphDiagnosticListener {
+public:
+	virtual void diagnosed(const GraphDiagnosticNote& note) = 0;
+
+protected:
+	~GraphDiagnosticListener() = default;
+};
 /// Every line ear writes on standard output, one JSON object each:
 ///   {"v":1,"seq":<n>,"t":"<UTC, microseconds>","kind":"<kind>",<the kind's fields>,"msg":"<a human sentence>"}
 /// msg is today's plain line, so `jq -r .msg` reads as ear always did:
@@ -88,6 +139,9 @@ using PaceClock = std::function<std::chrono::steady_clock::time_point()>;
 /// logBurst passes, then one a second, so a library that floods its output cannot push node states, routes and notes
 /// out of the queue. What was held back is counted: the source's next record that passes carries "heldBack":<n>, and
 /// its msg says so (a flood that stops is counted on that source's next line, not before).
+/// Every log record is also told to the line listeners, and every diagnostic that no node the wire holds carries to
+/// the graph diagnostic listeners (docs/control-port.md#logs, docs/control-port.md#graph-diagnostics): one pace, so the
+/// wire's lines are standard output's line for line, and one home for each diagnostic's sentence.
 /// Thread-safe: every call takes one lock while it encodes and offers, never while anything is written.
 class StatusLog final : public NodeHealthListener,
 						public NodeNoteListener,
@@ -114,6 +168,13 @@ public:
 	void supersededGone(const NodeName& node, std::uint64_t droppedFrames) override;
 	void nodeSays(const NodeName& node, const std::string& text) override;
 	void nodeDiagnostic(const NodeName& node, const NodeDiagnostic& diagnostic) override;
+	/// A superseded or gone node's: the same record, and its leaked configuration's close-overdue and close-late are an
+	/// ear-wide entry (docs/control-port.md#graph-diagnostics).
+	void supersededDiagnostic(const NodeName& node, const NodeDiagnostic& diagnostic) override;
+	/// Any thread, before or while records are told: each record from then on is told to `listener` too, which
+	/// outlives this encoder.
+	void subscribeLines(LogLineListener& listener);
+	void subscribeGraphDiagnostics(GraphDiagnosticListener& listener);
 	/// A node's status records and events (docs/output-records.md#status, docs/output-records.md#event), as NodeHost
 	/// paces them; every node's, a superseded one's included.
 	void statusWritten(const NodeName& node, const StatusWrite& write) override;
@@ -161,6 +222,13 @@ private:
 	using Fields = std::vector<std::pair<std::string, std::string>>;
 	/// The record's envelope around `fields`, offered under the lock.
 	void emit(std::string_view kind, Fields fields, std::string msg);
+	/// emit, then `tell(t)` under the same lock with the record's t, so the listeners hear records in their order.
+	template <class Tell> void emit(std::string_view kind, Fields fields, std::string msg, const Tell& tell);
+	/// A node-less diagnostic's record and its note to the graph diagnostic listeners (`note`'s t and msg filled).
+	void emitGraphDiagnostic(Fields record, std::string msg, GraphDiagnosticNote note);
+	/// A node diagnostic's record; one the wire does not hold (`superseded`, or a name no longer wanted) of
+	/// ear.close-overdue or ear.close-late also an ear-wide entry.
+	void diagnosticRecord(const NodeName& node, const NodeDiagnostic& diagnostic, bool superseded);
 
 	/// A node's health as last told, when its phase began and its last still record, on the pace clock.
 	struct Seen {
@@ -191,5 +259,15 @@ private:
 	std::string lastGestureReason_;                     // under mutex_: that end's release reason
 	std::uint64_t seq_ = 0;
 	std::uint64_t dropped_ = 0;
+	std::vector<LogLineListener*> lineListeners_;               // under mutex_
+	std::vector<GraphDiagnosticListener*> diagnosticListeners_; // under mutex_
+	std::set<NodeName, std::less<>> held_;                      // under mutex_: the names the wire holds
+	/// Under mutex_: a held node's configurations leaked at the close deadline and not yet closed, with the record that
+	/// said the last; once its name is no longer wanted they are ear-wide entries (docs/control-port.md#graph-diagnostics).
+	struct HeldLeaks {
+		std::uint64_t open = 0;
+		GraphDiagnosticNote last;
+	};
+	std::map<NodeName, HeldLeaks, std::less<>> heldLeaks_;
 };
 } // namespace ear::control

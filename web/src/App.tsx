@@ -31,6 +31,7 @@ import { nothingSelected, removals, selectionKey, subjectOf } from "./selection"
 import { inspectorInitialWidth } from "./sizes";
 import { Canvas } from "./components/Canvas";
 import { drawerSlots } from "./components/Drawer";
+import { GraphBanners } from "./components/GraphBanners";
 import { useEditor, useGraph, useGraphFile } from "./components/hooks";
 import { Inspector, InspectorTitle, type AddIntent } from "./components/Inspector";
 import { topBar } from "./components/TopBar";
@@ -278,6 +279,7 @@ export function App({ prefs }: { prefs: Prefs }) {
           hideDrawer: "Hide ear.conf",
         }}
       >
+        <GraphBanners graph={graph} />
         <Canvas
           canvas={canvas}
           onConnect={onConnect}

@@ -267,6 +267,48 @@ export interface NodeDiagnostic {
   [field: string]: JsonValue | undefined;
 }
 
+/** An ear-wide diagnostic's severity, set by ear per code (open: a severity this editor does not know is a warning). */
+export type GraphDiagnosticSeverity = "error" | "warning" | (string & {});
+
+/**
+ * One of ear's own diagnostics that no held node carries (feature graph-diagnostics,
+ * docs/control-port.md#graph-diagnostics): a node diagnostic's members with no `name` and with its code's `severity`,
+ * kept per code and subject for the run; `node` names a gone or superseded node whose leaked configuration it is about.
+ */
+export interface GraphDiagnostic extends NodeDiagnostic {
+  severity: GraphDiagnosticSeverity;
+  node?: string;
+}
+
+/** A log line's level (open: a level this editor does not know is drawn as info). */
+export type LogLevel = "debug" | "info" | "warn" | "error" | (string & {});
+
+/** One log line, as standard output's log record writes it (feature logs, docs/control-port.md#logs). */
+export interface LogLine {
+  /** Counts from 1 per run of ear (per epoch), one per line kept. */
+  seq: number;
+  t: string;
+  level: LogLevel;
+  /** stdout, stderr, pipewire, alsa-lib, ear, a type's name, a program's name: an open set. */
+  source: string;
+  /** A library's sub-source, a log code, a program's stdout or stderr. */
+  topic?: string;
+  /** The node it is attributed to; absent: unattributed. */
+  node?: string;
+  /** Never interpreted: shown as text, escape codes and all. */
+  text: string;
+  cut?: true;
+  /** Lines of this node or source the pace held back just before this one. */
+  heldBack?: number;
+}
+
+/** logs.subscribe's result: the ring at its answer, and the run it is of. */
+export interface LogsResult {
+  /** 16 hex digits, random per run of ear: a new one means ear restarted. */
+  epoch: string;
+  lines: LogLine[];
+}
+
 /** A node as snapshots and node.added carry it: its spec, its public ports, its health, its counters and companions. */
 export interface GraphNode extends NodeHealth {
   name: string;
@@ -327,6 +369,8 @@ export interface Graph {
   counters?: GraphCounters;
   /** Feature types: the hash of the node types' schemas (types.get's), opaque; fetch them once per hash. */
   typeSchemaHash?: string;
+  /** Feature graph-diagnostics: ear's own diagnostics that no held node carries, one per code and subject. */
+  diagnostics?: GraphDiagnostic[];
 }
 
 // ----- The node types' schemas (feature types, docs/control-port.md#type-schemas) -----
@@ -580,6 +624,8 @@ export interface Methods {
   "types.get": { params: { ifNoneMatch?: string }; result: TypesResult };
   /** Feature sound-cards: the cards the kernel lists, read afresh; refused sound-cards-timeout after 2 s. */
   "soundCards.get": { params: undefined; result: SoundCards };
+  /** Feature logs: the ring's lines at minLevel or above (info by default), then logs notifications. */
+  "logs.subscribe": { params: { minLevel?: LogLevel }; result: LogsResult };
   /** disabled (feature lifecycle): written as `disabled true;` in the node's braces. */
   "node.add": { params: NodeSpec & { disabled?: boolean }; result: Record<string, never> };
   /** dropRoutes (feature reshape): the routes its new ports strand are removed in the same edit. */
@@ -706,6 +752,13 @@ export interface Notifications {
   };
   /** Feature status: one diagnostic, replacing the node's entry of the same code and subject, or joining its list. */
   "node.diagnostic": { name: string } & NodeDiagnostic;
+  /** Feature graph-diagnostics: one ear-wide entry, replacing the Graph's of the same code and subject, or joining it. */
+  "graph.diagnostic": GraphDiagnostic;
+  /**
+   * Feature logs: new lines at or above the session's minLevel, in seq order; missed: lines it was due that left ear's
+   * ring before it could take them.
+   */
+  logs: { lines: LogLine[]; missed?: number };
   /**
    * Feature gestures: one gesture's phase. begin carries the reach; end's reason (session-closed, stale) when ear ended
    * it for its owner; aborted's reason, and value but after hand-edit, file-saved and edited; tick-refused only to the
@@ -873,6 +926,7 @@ const methodSet: { [M in MethodName]: true } = {
   "levels.subscribe": true,
   "types.get": true,
   "soundCards.get": true,
+  "logs.subscribe": true,
   "node.add": true,
   "node.update": true,
   "node.remove": true,
@@ -914,6 +968,8 @@ const notificationSet: { [N in NotificationName]: true } = {
   "node.statusChanged": true,
   "node.eventRaised": true,
   "node.diagnostic": true,
+  "graph.diagnostic": true,
+  logs: true,
   "gesture.changed": true,
 };
 export const notificationNames = Object.keys(notificationSet) as NotificationName[];
@@ -992,6 +1048,8 @@ export const liveFeature = "live";
 export const gesturesFeature = "gestures";
 export const metersFeature = "meters";
 export const soundCardsFeature = "sound-cards";
+export const logsFeature = "logs";
+export const graphDiagnosticsFeature = "graph-diagnostics";
 
 // ----- The conformance fixtures (test/protocol/*.json) -----
 

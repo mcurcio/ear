@@ -164,6 +164,9 @@ second. The next record that passes after a flood carries `heldBack` and its `ms
 held back before this: over 32 at once)`. *Why:* a flooding library cannot push states, routes,
 status (a pairing code) or notes out of the output queue.
 
+Every `log` record, after its pace and whether or not the output queue took it, is also a line on the control port
+(feature `logs`, [control-port.md](control-port.md#logs)), member for member.
+
 ### `diagnostic`
 
 The framework's own observations. With a node, each is kept on the node per **code and subject**
@@ -209,9 +212,12 @@ and `count` after `code`:
 | `ear.graph-lost-cycles` | `cycles`, `stalls`, `ms`, `totalCycles` | The host held up the audio thread and the driver cut cycles short, a dropout on every output: `cycles` cut since the last such record, in `stalls` stalls of the host, losing `ms`; `totalCycles` cut since ear started ([engine.md](engine.md#counters)). Once the cuts held still for a beat, so a stall's whole catch-up is one record however many cycles it cut; at most one a second, at least one every 10 s while cuts never stop, and the last held back at a stop ([engine.md](engine.md#reporting-the-counters)). Its sums over a run are the graph's counters |
 | `ear.internal-error` | `callback`, `fatal`? | ear's own bug with no owner but ear's core (NodeHost, a route link's listeners, the main loop's posted work, a sink's thread), caught by the callback boundary: `fatal: true`, and the process ends right after it, with the line below on standard error. Without `fatal`: a route's link whose own callback threw, which fails only that route, and ear runs on |
 
-These name no node or happen while the main loop is stuck, so they are standard output only, never
-on the control port; `ear.graph-lost-cycles`' numbers are there as the graph's counters
-([control-port.md](control-port.md#counters)), and `ear.node-missed-cycles`' as the node's. What they mean for the graph is in
+These name no node or happen while the main loop is stuck, so they reach the control port beside its graph events,
+not through them: each, and a gone or superseded node's `ear.close-overdue` and `ear.close-late`, is an entry of the
+Graph's `diagnostics` (feature `graph-diagnostics`, [control-port.md](control-port.md#graph-diagnostics)), where
+`ear.main-loop-resumed` ends `ear.main-loop-stalled`'s condition. `ear.graph-lost-cycles`' numbers are also there as
+the graph's counters ([control-port.md](control-port.md#counters)), and `ear.node-missed-cycles`' as the node's
+(it stays on standard output only). What they mean for the graph is in
 [architecture.md](architecture.md#bounds-the-wedged-data-loop-and-the-watchdog). Who owns an
 `ear.internal-error`, and so whether ear runs on, is
 [architecture.md](architecture.md#faults-by-owner)'s; a node it fails shows on the control port

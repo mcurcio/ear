@@ -103,8 +103,8 @@ model; nothing of ear's look was kept for its own sake.
 | patchbay's (drawn from props) | ear's |
 |---|---|
 | Colours, radii, shadows, durations, faces and type sizes ([below](#tokens-and-themes)) | The words: `shell.ts`, `drawer.ts`, `pane.ts`, `notices.ts`'s refusal wording, `health.ts`'s, `meters.ts`'s tooltip |
-| The shell's layout, sheets, splitters and bounds; buttons and button groups, pills, badges, facts, section titles, entity links, relative times, fields, switches, number steppers, faders and knobs, disclosures, tables, banners, status words, the event log and the condition list, the palette, the shortcut sheet, the toasts, the code editor and its diagnostics' list | The rules: `health.ts`, `companions.ts`, `counters.ts`, `marks.ts`, `selection.ts`, `requests.ts`, `wires.ts` (as the adapter onto Wire's props), `connect.ts`'s `connectRule`, `activity.ts`, `form.ts`, `soundCards.ts`, `actions.ts`, `live.ts`, `taper.ts`, `gesture.ts` |
-| The node box with its callout, readings and controls rows, port rows, wires, ghost wires, connect hints and the connect status line, meters, reduction meters and lamps, the canvas tools, the empty canvas's hint, `useAddAt`, `useFollowFit` | The protocol, the session and its stores: `protocol.ts`, `rpc.ts`, `editor.ts`, `graph.ts`, `graphFile.ts`, `levels.ts`, `types.ts` |
+| The shell's layout, sheets, splitters and bounds; buttons and button groups, pills, badges, facts, section titles, entity links, relative times, fields, switches, number steppers, faders and knobs, disclosures, tables, banners, status words, the event log and the condition list, the palette, the shortcut sheet, the toasts, the code editor and its diagnostics' list | The rules: `health.ts`, `companions.ts`, `counters.ts`, `marks.ts`, `selection.ts`, `requests.ts`, `wires.ts` (as the adapter onto Wire's props), `connect.ts`'s `connectRule`, `activity.ts`, `logs.ts`, `form.ts`, `soundCards.ts`, `actions.ts`, `live.ts`, `taper.ts`, `gesture.ts` |
+| The node box with its callout, readings and controls rows, port rows, wires, ghost wires, connect hints and the connect status line, meters, reduction meters and lamps, the canvas tools, the empty canvas's hint, `useAddAt`, `useFollowFit` | The protocol, the session and its stores: `protocol.ts`, `rpc.ts`, `editor.ts`, `graph.ts`, `graphFile.ts`, `levels.ts`, `logs.ts`'s `LogStore`, `types.ts` |
 | Kept values and the theme (`usePersistentState`, `useTheme`), key labels and matching (`useShortcuts`), palette ranking, the toast queue's mechanics, knobly highlighting | Storage keys and checks (`prefs.ts`), the command catalogue (`palette.ts`), the key bindings (`keys.ts`), first placement (`layout.ts`, dagre), the subject the inspector shows, Escape's order among ear's own surfaces |
 
 - **ear's own `<ReactFlow>`.** There is no canvas wrapper: `Canvas.tsx` renders React Flow's `<ReactFlow>` and adds
@@ -113,8 +113,9 @@ model; nothing of ear's look was kept for its own sake.
   through one `labels` prop, a partial object with English defaults (owner, 2026-11-26), with no app-wide provider.
   ear sets these: the palette's placeholder, the meters' tooltip (`labels.title`), AppShell's drawer words
   (`ear.conf`, "Show ear.conf", "Hide ear.conf", "Resize ear.conf"), the faders' and knobs' silent min (`-inf`,
-  [below](#faders-and-knobs)), and the names of the node panel's diagnostics and activity lists ("diagnostics",
-  "activity"); every other word is patchbay's default.
+  [below](#faders-and-knobs)), the names of the node panel's diagnostics and activity lists ("diagnostics",
+  "activity"), and the Graph subject's diagnostics and log words ([below](#ears-log-and-diagnostics)); every other word
+  is patchbay's default.
 - **The pin.** `web/package.json` pins `@mcurcio/patchbay` exactly, and every bump is its own `build(deps)` change
   (a patch release of ear). Its links here name the release pinned.
 - **What ear still draws itself,** each because patchbay has no matching concept: the JSON settings textareas for an
@@ -236,7 +237,8 @@ title beside the sheet's close button rather than a row of its own under it (own
 subject, chosen by the selection (`selection.ts`, `selection.test.ts`):
 
 - nothing selected: **Graph**: the engine facts in full (patchbay's `KeyValue`, a wrong or newer fact in the err
-  or warn tone), the graph's counters and the add-node form;
+  or warn tone), the graph's counters, ear's diagnostics, the add-node form and ear's log
+  ([below](#ears-log-and-diagnostics));
 - one node: **Node**: its name and type, its state pill as the box draws it, its line, the
   how long it has been in its phase (patchbay's `RelativeTime` of its `since`: "for 3 minutes", the time itself its
   tooltip), the lifecycle bar (patchbay's `ButtonGroup`: the buttons joined in one row, one Tab stop with the arrow
@@ -1242,6 +1244,40 @@ a diagnostic is drawn by its own words.
 - **Toasts.** A `warn` or `error` event is also a notice in the toast queue ([toasts](#toasts)),
   `<node> says: <code> <sentence>`, coalesced by node and code as every notice is, and at most one
   new notice per node per 5 s; the toast queue's own live region announces it.
+
+## ear's log and diagnostics
+
+`web/src/logs.ts` is the one place that turns ear's log (feature `logs`, [control-port.md](control-port.md#logs)) and
+its ear-wide diagnostics (feature `graph-diagnostics`, [control-port.md](control-port.md#graph-diagnostics)) into what
+the editor draws; `logs.test.ts` replays the `logs` and `graph-diagnostics` fixtures through it.
+
+- **Subscribing.** Once a connection's first Graph names the feature `logs`, the session asks `logs.subscribe` once on
+  that connection (`editor.ts`), at ear's default level (`info`). The log keeps the newest 500 entries of this run of
+  ear: a reconnect to the same run (the same `epoch`) keeps what it holds and takes only the lines it lacks by `seq`;
+  a new epoch (ear restarted) starts the log afresh.
+- **Banners above the canvas.** While an ear-wide condition is active, a patchbay `Banner` above the canvas says its
+  `msg` (`GraphBanners.tsx`) in the tone of its `severity`, as ear sets it per code: an `error`'s (a wedged data loop)
+  in the error tone, every other's in the warning tone (a stalled main loop, a gone node's leaked configuration, and a
+  severity the editor does not know). The editor names no code for it. Each goes when its condition settles; the
+  banner's own live regions read it.
+- **The Graph subject** (nothing selected, [the inspector](#the-inspector)) lists **ear's diagnostics** (patchbay's
+  `ConditionList`, named "ear's diagnostics", "No diagnostics" while empty): every entry active or settled, each with its
+  code, its subject, how many times it began, when it last changed and its sentence (`logs.ts`'s `graphConditions`; in
+  its `severity`, one the editor does not know a warning). Under the add-node form, **the log** (patchbay's `EventLog`, named "ear's log",
+  its count "12 lines" or "3 of 12 lines"), scrolling in a box of its own at most 24rem tall (`maxBlockSize`), so its
+  count and filters stay in sight: the lines and each ear-wide diagnostic told, newest first, each with its time from
+  now, its severity's mark and word, its subject (the node a line is attributed to, else its source; a diagnostic's
+  gone node, else `ear`) and its sentence (a line's topic before its text, "(cut short)" for a cut one, "(n more held
+  back before this)" after a flood). It filters by severity and by node or source (EventLog's own filters, named
+  "Severity" and "Node or source"). A line's level maps onto patchbay's severities as an event's does: `warn` as
+  `warning`, `error` and `info` as they are, `debug` by its own word with the neutral mark, and a level the editor does
+  not know as `info`; a diagnostic that became active is in its `severity` (one the editor does not know a `warning`),
+  one that settled `info`. Lines ear dropped
+  before the editor took them (`missed`) are an entry of their own, "180 lines were dropped before this editor took
+  them". Neither list is drawn without its feature.
+- *Why the inspector, not the drawer:* the drawer is AppShell's one pane for `ear.conf`, and patchbay has no tabs to
+  share it; the Graph subject is where the graph's own facts already are, and the `EventLog`'s own scroll box keeps it
+  from pushing the add-node form away.
 
 ## Actions
 

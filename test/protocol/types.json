@@ -33,7 +33,9 @@
           "live",
           "gestures",
           "meters",
-          "sound-cards"
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
         ],
         "graphFrequency": 48000,
         "nodes": [],
@@ -59,7 +61,8 @@
           "sendspin",
           "tone",
           "white"
-        ]
+        ],
+        "diagnostics": []
       }
     },
     {
@@ -3447,7 +3450,9 @@
       "live",
       "gestures",
       "meters",
-      "sound-cards"
+      "sound-cards",
+      "logs",
+      "graph-diagnostics"
     ],
     "graphFrequency": 48000,
     "nodes": [],
@@ -3473,6 +3478,7 @@
       "sendspin",
       "tone",
       "white"
-    ]
+    ],
+    "diagnostics": []
   }
 }

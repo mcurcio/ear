@@ -1,4 +1,5 @@
-// The one crossing between the main loop and the control thread (docs/architecture.md#threads, gateway.hpp;
+// The one crossing between the main loop and the control thread for the graph's ordered stream
+// (docs/architecture.md#threads, gateway.hpp;
 // docs/architecture.md#how-a-change-moves): the Active Object pattern. Commands go whole to the graph file keeper; its
 // reply, every graph file change and every graph event cross back as work posted to the control executor, all from the
 // main loop, so the control thread sees one stream in main-loop order.
