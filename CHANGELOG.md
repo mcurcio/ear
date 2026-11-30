@@ -1,3 +1,9 @@
+## [5.3.0](https://github.com/mcurcio/ear/compare/v5.2.0...v5.3.0) (2026-11-30)
+
+### Features
+
+* **control:** the sound cards ear can see, soundCards.get and the editor's card pick ([4f9f043](https://github.com/mcurcio/ear/commit/4f9f043950b3bdd9032ee0a0c834a1aad7b89d2e))
+
 ## [5.2.0](https://github.com/mcurcio/ear/compare/v5.1.0...v5.2.0) (2026-11-29)
 
 ### Features
