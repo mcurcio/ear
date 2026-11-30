@@ -1,3 +1,9 @@
+## [5.5.0](https://github.com/mcurcio/ear/compare/v5.4.0...v5.5.0) (2026-11-30)
+
+### Features
+
+* **control:** ear's logs and ear-wide diagnostics on the control port, and the editor's view of them ([cce61ee](https://github.com/mcurcio/ear/commit/cce61eef412908a5ae91b4294712588294fc2b03))
+
 ## [5.4.0](https://github.com/mcurcio/ear/compare/v5.3.0...v5.4.0) (2026-11-30)
 
 ### Features
