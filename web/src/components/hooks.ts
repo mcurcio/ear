@@ -17,6 +17,7 @@ import {
 } from "../counters";
 import type { ConnectionView, Editor } from "../editor";
 import type { GraphState } from "../graph";
+import type { LogView } from "../logs";
 import type { GraphFileState } from "../graphFile";
 import type { NoticesView } from "../notices";
 import type { RequestsView } from "../requests";
@@ -104,6 +105,15 @@ export function useActivity(node: string): readonly ActivityEntry[] {
   return useSyncExternalStore(
     useCallback((listener) => activity.subscribe(listener), [activity]),
     () => activity.of(node),
+  );
+}
+
+/** ear's log of this run (logs.ts): re-renders when an entry arrives. */
+export function useLog(): LogView {
+  const { logs } = useEditor();
+  return useSyncExternalStore(
+    useCallback((listener) => logs.subscribe(listener), [logs]),
+    () => logs.get(),
   );
 }
 

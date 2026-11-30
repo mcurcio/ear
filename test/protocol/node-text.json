@@ -82,7 +82,9 @@
           "live",
           "gestures",
           "meters",
-          "sound-cards"
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -185,7 +187,8 @@
             },
             "status": "linked"
           }
-        ]
+        ],
+        "diagnostics": []
       }
     },
     {
@@ -511,7 +514,9 @@
       "live",
       "gestures",
       "meters",
-      "sound-cards"
+      "sound-cards",
+      "logs",
+      "graph-diagnostics"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -641,7 +646,8 @@
         },
         "status": "linked"
       }
-    ]
+    ],
+    "diagnostics": []
   },
   "file": {
     "version": "v3",

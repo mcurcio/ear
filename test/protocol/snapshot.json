@@ -24,7 +24,9 @@
           "live",
           "gestures",
           "meters",
-          "sound-cards"
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -222,7 +224,8 @@
           "cutCycles": 39,
           "stalls": 1,
           "lostMs": 208
-        }
+        },
+        "diagnostics": []
       }
     },
     {
@@ -244,7 +247,9 @@
           "live",
           "gestures",
           "meters",
-          "sound-cards"
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -442,7 +447,8 @@
           "cutCycles": 39,
           "stalls": 1,
           "lostMs": 208
-        }
+        },
+        "diagnostics": []
       }
     }
   ],
@@ -462,7 +468,9 @@
       "live",
       "gestures",
       "meters",
-      "sound-cards"
+      "sound-cards",
+      "logs",
+      "graph-diagnostics"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -660,6 +668,7 @@
       "cutCycles": 39,
       "stalls": 1,
       "lostMs": 208
-    }
+    },
+    "diagnostics": []
   }
 }

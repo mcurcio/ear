@@ -339,8 +339,8 @@
         "kind": "diagnostic",
         "code": "ear.data-loop-wedged",
         "ms": 5000,
-        "detail": "node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied",
-        "msg": "ear.data-loop-wedged: node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied"
+        "detail": "node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover",
+        "msg": "ear.data-loop-wedged: node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover"
       }
     },
     {

@@ -3442,7 +3442,7 @@ TEST_CASE("A barrier overdue for 5 s marks the data loop wedged: every later tea
 	// The barrier overdue names the node, the wedge is said once with no node, then the removal goes on, leaking.
 	CHECK(f.log == Log{"diagnostic amp ear.barrier-overdue ms=5000", "engine diagnostic ear.data-loop-wedged ms=5000"});
 	CHECK(f.diagnostics.details.back() == "node amp's barrier did not complete within 5000 ms: the data loop runs no "
-	                                      "invoke, so no further engine change is applied");
+	                                      "invoke, so no further engine change is applied; restart ear to recover");
 	f.log.clear();
 	f.endTurn(); // the flush: amp's block is leaked, not destroyed, and amp is gone
 	CHECK(f.log == Log{"node amp gone dropped=0"});

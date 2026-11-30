@@ -1,5 +1,5 @@
 {
-  "description": "Every enum is open from protocol 1 (docs/control-port.md#protocol-and-features): values, members and notifications a client does not know, from a later slice or a newer ear, are taken as they come or ignored, never a failure. After a protocol 1 snapshot: an unknown state and phase (recovering, with an unknown member and an unknown failure code), an unknown cause.kind (rolled-back), an unknown waitingFor kind (claim) and phase (retuning, with its slots, not a health member this client keeps), an unknown route status (held), an unknown applied value on node.updated (reshape, with an unknown member ports) and in a reply (rebalance: retune is known from feature live on, so the unknown value is another), an unknown notification, and counters a client does not know on the graph (lateWakes) and a node (underruns), each kept by its name and number as the counters are an open set; and a companion list (feature companions) naming a companion of a kind a client does not know (invented-kind) with a member it does not know (lagFrames), kept as sent and drawn by its kind's own text; and a levels notification (feature meters) with a meter reading noise's schema does not declare (tilt) and one for a node the graph lacks (ghost), both ignored, while a declared meter of a kind a client does not know is drawn as its name and its value in text (docs/control-port.md#protocol-and-features). The graph is what the reducer keeps: health members it knows, replaced whole by each node.state; the route's status as sent.",
+  "description": "Every enum is open from protocol 1 (docs/control-port.md#protocol-and-features): values, members and notifications a client does not know, from a later slice or a newer ear, are taken as they come or ignored, never a failure. After a protocol 1 snapshot: an unknown state and phase (recovering, with an unknown member and an unknown failure code), an unknown cause.kind (rolled-back), an unknown waitingFor kind (claim) and phase (retuning, with its slots, not a health member this client keeps), an unknown route status (held), an unknown applied value on node.updated (reshape, with an unknown member ports) and in a reply (rebalance: retune is known from feature live on, so the unknown value is another), an unknown notification, and counters a client does not know on the graph (lateWakes) and a node (underruns), each kept by its name and number as the counters are an open set; and a companion list (feature companions) naming a companion of a kind a client does not know (invented-kind) with a member it does not know (lagFrames), kept as sent and drawn by its kind's own text; and a levels notification (feature meters) with a meter reading noise's schema does not declare (tilt) and one for a node the graph lacks (ghost), both ignored, while a declared meter of a kind a client does not know is drawn as its name and its value in text (docs/control-port.md#protocol-and-features). An ear-wide diagnostic (feature graph-diagnostics) of a code a client does not know (ear.cosmic-flux) and a severity it does not know (dire), kept and drawn by its msg as a warning, badged and bannered while active; and a log line (feature logs) at a level a client does not know (trace), kept and drawn as info. The graph is what the reducer keeps: health members it knows, replaced whole by each node.state; the route's status as sent.",
   "requests": [
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"node.update\",\"params\":{\"name\":\"noise\",\"settings\":{\"seed\":2}}}"
@@ -24,7 +24,9 @@
           "live",
           "gestures",
           "meters",
-          "sound-cards"
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -105,7 +107,8 @@
           "cutCycles": 0,
           "stalls": 0,
           "lostMs": 0
-        }
+        },
+        "diagnostics": []
       }
     },
     {
@@ -291,6 +294,36 @@
           }
         }
       }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "graph.diagnostic",
+      "params": {
+        "code": "ear.cosmic-flux",
+        "subject": "",
+        "severity": "dire",
+        "active": true,
+        "count": 1,
+        "t": "2026-11-09T10:00:05.000000Z",
+        "msg": "ear.cosmic-flux: a code this client does not know",
+        "bits": 1,
+        "detail": "a code this client does not know"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "logs",
+      "params": {
+        "lines": [
+          {
+            "seq": 7,
+            "t": "2026-11-09T10:00:06.000000Z",
+            "level": "trace",
+            "source": "stderr",
+            "text": "T sendspin.client: a level this client does not know"
+          }
+        ]
+      }
     }
   ],
   "graph": {
@@ -309,7 +342,9 @@
       "live",
       "gestures",
       "meters",
-      "sound-cards"
+      "sound-cards",
+      "logs",
+      "graph-diagnostics"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -408,6 +443,19 @@
       "stalls": 0,
       "lostMs": 0,
       "lateWakes": 2
-    }
+    },
+    "diagnostics": [
+      {
+        "code": "ear.cosmic-flux",
+        "subject": "",
+        "severity": "dire",
+        "active": true,
+        "count": 1,
+        "t": "2026-11-09T10:00:05.000000Z",
+        "msg": "ear.cosmic-flux: a code this client does not know",
+        "bits": 1,
+        "detail": "a code this client does not know"
+      }
+    ]
   }
 }

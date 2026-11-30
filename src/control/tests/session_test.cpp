@@ -3,7 +3,10 @@
 // on the main loop and, like the keeper's main-loop side, DesiredGraph, NodeHost and the Reconciler,
 // tells the gateway each file change and graph event first. Every fixture in test/protocol is
 // replayed request by request and the session's output must equal its messages exactly.
+#include <algorithm>
+#include <array>
 #include <bit>
+#include <cstdlib>
 #include <deque>
 #include <format>
 #include <span>
@@ -21,7 +24,9 @@
 #include "ear/control/gestures_wire.hpp"
 #include "ear/control/rpc.hpp"
 #include "ear/control/session.hpp"
+#include "ear/control/control_feed.hpp"
 #include "ear/control/sound_cards.hpp"
+#include "ear/control/status_log.hpp"
 #include "ear/core/lifecycle.hpp"
 #include "graph_file_fixture.hpp"
 
@@ -180,6 +185,18 @@ public:
 		levels.push_back(*message);
 		all.push_back(*message);
 	}
+	std::vector<std::string> logs;                          // what came through sendLogs
+	std::vector<std::move_only_function<void()>> unwritten; // each logs' written, until the test writes it
+	void sendLogs(Message message, std::move_only_function<void()> written) override {
+		logs.push_back(*message);
+		all.push_back(*message);
+		unwritten.push_back(std::move(written));
+	}
+	/// The transport wrote the logs it holds (control thread).
+	void writeLogs() {
+		auto written = std::exchange(unwritten, {});
+		for (auto& each : written) each();
+	}
 };
 
 struct World {
@@ -192,7 +209,7 @@ struct World {
 	FakeLevels levels;
 	std::unique_ptr<ControlHub> hub;
 
-	explicit World(SoundCardReads cards = {}) {
+	explicit World(SoundCardReads cards = {}, FeedReads feed = {}) {
 		graph.running = &running;
 		graph.mainLoop = &main;
 		graph.stamp = &gateway;
@@ -201,7 +218,7 @@ struct World {
 			hub = std::make_unique<ControlHub>(gateway, levels,
 			                                   ear::control::TypeSchemas{std::string(testing::fixtureTypeSchemaHash),
 			                                                             json::array({{{"name", "white"}}})},
-			                                   cards);
+			                                   cards, feed);
 		});
 		pump();
 	}
@@ -2227,4 +2244,281 @@ TEST_CASE("A session closed while its soundCards.get waits drops the answer and 
 	w.onControl([&] { w.hub.reset(); });
 	w.onControl([&] { late({.alsa = true, .cards = {}}); });
 	CHECK(laterOut.all.empty());
+}
+
+namespace {
+
+/// Standard output, discarded: these tests read the wire.
+struct NoOutput final : OutputLines {
+	bool offer(std::string) override { return true; }
+};
+
+/// The feed's wake: the test tells the hub itself, on the control thread.
+struct QuietWake final : FeedWake {
+	int rings = 0;
+	void ring() noexcept override { ++rings; }
+};
+
+/// The control thread's timers, held: now moved by hand, each timer fired by hand.
+struct PacedTimers final : ear::Timers {
+	struct Entry {
+		std::chrono::milliseconds delay;
+		std::move_only_function<void()> due;
+		bool live = true;
+	};
+	struct Handle final : ear::Timer {
+		std::shared_ptr<Entry> entry;
+		explicit Handle(std::shared_ptr<Entry> e) : entry(std::move(e)) {}
+		~Handle() override { entry->live = false; }
+	};
+	std::chrono::steady_clock::time_point at{std::chrono::hours(1)};
+	std::vector<std::shared_ptr<Entry>> armed;
+	std::unique_ptr<ear::Timer> after(std::chrono::milliseconds delay, std::move_only_function<void()> due) override {
+		armed.push_back(std::make_shared<Entry>(Entry{delay, std::move(due)}));
+		return std::make_unique<Handle>(armed.back());
+	}
+	std::chrono::steady_clock::time_point now() const override { return at; }
+	std::size_t live() const {
+		return static_cast<std::size_t>(std::ranges::count_if(armed, [](const auto& entry) { return entry->live; }));
+	}
+	void fire() {
+		for (const auto& entry : std::vector(armed))
+			if (entry->live && entry->due) std::exchange(entry->due, nullptr)();
+	}
+};
+
+/// The real encoder feeding the real feed, its clocks fixed: each record's t 10 ms after the last, the pace clock moved
+/// by hand.
+struct Fed {
+	NoOutput output;
+	QuietWake wake;
+	ControlFeed feed{wake, "3f9c0a71d2e4b856"};
+	int readings = 0;
+	std::chrono::steady_clock::time_point paced{};
+	StatusLog log{output, [this] { return ear::control::testing::reading(100 + readings++); },
+	              [this] { return paced; }};
+	PacedTimers timers;
+	Fed() {
+		log.subscribeLines(feed);
+		log.subscribeGraphDiagnostics(feed);
+	}
+	FeedReads reads() { return {&feed, &timers}; }
+	void say(ear::LogLevel level, std::string source, std::string text, std::string topic = {},
+	         std::optional<ear::NodeName> node = std::nullopt) {
+		log.log({.level = level,
+		         .source = std::move(source),
+		         .text = std::move(text),
+		         .topic = std::move(topic),
+		         .node = std::move(node)});
+	}
+};
+
+/// A drain's pace on: a drain the hub held back runs, then the hub hears the feed's wake, on the control thread.
+void ring(World& w, Fed& fed) {
+	fed.timers.at += logsPace;
+	w.onControl([&] {
+		fed.timers.fire();
+		w.hub->fed();
+	});
+}
+
+/// When the fixture writes its texts out (EAR_WRITE_FIXTURE names the file), to make it from what the session sends.
+void writeOut(const RecordingOutbox& out) {
+	const char* path = std::getenv("EAR_WRITE_FIXTURE");
+	if (path == nullptr) return;
+	std::ofstream file(path);
+	file << json(parsed(out.all)).dump(2) << '\n';
+}
+
+} // namespace
+
+TEST_CASE("logs.json: logs.subscribe answered with the ring, a minLevel, lines in batches, a flood's heldBack, and "
+          "the lines a slow session missed counted",
+          "[session][protocol][logs]") {
+	const json document = fixture("logs");
+	Fed fed;
+	World w({}, fed.reads());
+	RecordingOutbox out;
+	ControlSession session(*w.hub, out);
+	using ear::LogLevel;
+	// Boot: below the default level, then what a card that cannot open and a program say.
+	fed.say(LogLevel::debug, "pipewire", "loaded module-filter-chain", "mod.filter-chain");
+	fed.say(LogLevel::info, "ear", "engine started");
+	fed.say(LogLevel::error, "pipewire", "'hw:CARD=D24Ao,DEV=0': playback open failed: No such device", "spa.alsa");
+	fed.say(LogLevel::warn, "shairport-sync", "warning: could not set realtime priority", "stderr", "kitchen");
+	w.graph.view = baseView();
+	const auto requests = requestsOf(document);
+	REQUIRE(requests.size() == 4);
+	for (const auto& request : requests) w.receive(session, request); // the graph; a level it does not know; info; warn
+	// Lines at warn or above go out together; the info between them does not.
+	fed.say(LogLevel::warn, "stderr", "W sendspin.client: time skew");
+	fed.say(LogLevel::info, "ear", "graph file written");
+	fed.say(LogLevel::error, "alsa-lib", "pcm_hw.c:1781:(_snd_pcm_hw_open) Invalid value for card", "pcm_hw.c");
+	ring(w, fed);
+	w.onControl([&] { out.writeLogs(); });
+	// A node floods at info (not due at warn): its burst passes the pace, the rest is held back, and its next line a
+	// second on says so.
+	for (int i = 0; i < StatusLog::logBurst - 1 + 8; ++i)
+		fed.say(LogLevel::info, "shairport-sync", "chatter", "stdout", "kitchen");
+	ring(w, fed);
+	fed.paced += std::chrono::seconds(1);
+	fed.say(LogLevel::warn, "shairport-sync", "warning: lost sync", "stderr", "kitchen");
+	ring(w, fed);
+	// The session's logs unwritten (a slow client): 180 due lines, then 500 that are not, overtake its cursor.
+	for (int i = 0; i < 180; ++i) {
+		fed.paced += std::chrono::seconds(1);
+		fed.say(LogLevel::warn, "stderr", "W sendspin.client: late chunk " + std::to_string(i));
+	}
+	for (int i = 0; i < 500; ++i) {
+		fed.paced += std::chrono::seconds(1);
+		fed.say(LogLevel::info, "stderr", "I sendspin.client: chunk " + std::to_string(i));
+	}
+	ring(w, fed);
+	CHECK(out.logs.size() == 2); // the last still unwritten: nothing more is sent
+	w.onControl([&] { out.writeLogs(); });
+	ring(w, fed);
+	writeOut(out);
+	checkMessages(out, document["messages"]);
+	CHECK(out.logs.size() == 3);
+	CHECK(w.graph.calls == std::vector<std::string>{"read"}); // the logs answered without the main loop
+}
+
+TEST_CASE("graph-diagnostics.json: the Graph's diagnostics, then each change as graph.diagnostic",
+          "[session][protocol][graph-diagnostics]") {
+	const json document = fixture("graph-diagnostics");
+	Fed fed;
+	World w({}, fed.reads());
+	w.graph.view = baseView();
+	RecordingOutbox out;
+	ControlSession session(*w.hub, out);
+	const auto requests = requestsOf(document);
+	REQUIRE(requests.size() == 2);
+	fed.log.engineDiagnostic(
+		{"ear.data-loop-wedged",
+	     "node desk's barrier did not complete within 5000 ms: the data loop runs no invoke, so no "
+	     "further engine change is applied; restart ear to recover",
+	     {ear::DiagnosticField{"ms", 5000}}});
+	w.receive(session, requests[0]); // graph.subscribe
+	fed.log.mainLoopStalled(612, "pw_filter_destroy desk");
+	ring(w, fed);
+	fed.log.mainLoopResumed(1840);
+	ring(w, fed);
+	fed.log.graphLostCycles({.cutCycles = 9, .stalls = 1}, {.cutCycles = 9, .stalls = 1}, 48);
+	ring(w, fed);
+	fed.log.graphLostCycles({.cutCycles = 21, .stalls = 2}, {.cutCycles = 12, .stalls = 1}, 1000);
+	ring(w, fed);
+	// A removed node's configuration leaked at the close deadline, then closed late.
+	fed.log.nodeAdded({"porch", "white", json::object()}, nullptr);
+	fed.log.nodeRemoved("porch");
+	fed.log.nodeDiagnostic(
+		"porch", {.code = "ear.close-overdue",
+	              .detail = "the configuration did not close within 2000 ms and is left running (1 loops open)"});
+	ring(w, fed);
+	const std::array late{ear::DiagnosticField{"ms", 2400}};
+	fed.log.supersededDiagnostic("porch",
+	                             {.code = "ear.close-late",
+	                              .detail = "the configuration leaked at the close deadline closed 2400 ms after "
+	                                        "its close began",
+	                              .fields = {late.begin(), late.end()}});
+	ring(w, fed);
+	// A code no client knows yet, drawn by its msg.
+	fed.feed.diagnosed({.kind = GraphDiagnosticNote::Kind::opens,
+	                    .code = "ear.cosmic-flux",
+	                    .t = "2026-11-09T10:00:09.000000Z",
+	                    .msg = "ear.cosmic-flux: a code this client does not know",
+	                    .detail = "a code this client does not know",
+	                    .fields = {{"bits", "1"}}});
+	ring(w, fed);
+	w.receive(session, requests[1]); // graph.get: the kept list
+	writeOut(out);
+	checkMessages(out, document["messages"]);
+}
+
+TEST_CASE("A session's logs: one waits unwritten at a time, each takes at most 128 lines, the hub drains at most once "
+          "per 33 ms, and a batch answers logs.subscribe in its place",
+          "[session][logs]") {
+	Fed fed;
+	World w({}, fed.reads());
+	RecordingOutbox out;
+	ControlSession session(*w.hub, out);
+	w.receive(
+		session,
+		R"([{"jsonrpc":"2.0","id":1,"method":"graph.get"},{"jsonrpc":"2.0","id":2,"method":"logs.subscribe","params":{"minLevel":"debug"}}])");
+	REQUIRE(out.all.size() == 1);
+	const json batch = json::parse(out.all[0]);
+	REQUIRE(batch.size() == 2);
+	CHECK(batch[0]["result"]["diagnostics"] == json::array());
+	CHECK(batch[1]["result"] == json{{"epoch", "3f9c0a71d2e4b856"}, {"lines", json::array()}});
+
+	for (int i = 0; i < 300; ++i) {
+		fed.paced += std::chrono::seconds(1);
+		fed.say(ear::LogLevel::debug, "stderr", std::to_string(i));
+	}
+	ring(w, fed);
+	REQUIRE(out.logs.size() == 1);
+	CHECK(json::parse(out.logs[0])["params"]["lines"].size() == logsLines);
+	ring(w, fed);
+	CHECK(out.logs.size() == 1); // its slot still holds one
+	// Written within the pace: the next waits for the hub's next drain.
+	w.onControl([&] { out.writeLogs(); });
+	CHECK(out.logs.size() == 1);
+	REQUIRE(fed.timers.live() == 1);
+	CHECK(fed.timers.armed.back()->delay == logsPace);
+	fed.timers.at += logsPace;
+	w.onControl([&] { fed.timers.fire(); });
+	REQUIRE(out.logs.size() == 2);
+	const json second = json::parse(out.logs[1])["params"];
+	CHECK(second["lines"][0]["seq"] == logsLines + 1);
+	CHECK_FALSE(second.contains("missed"));
+	// Written a pace later: at once.
+	fed.timers.at += logsPace;
+	w.onControl([&] { out.writeLogs(); });
+	REQUIRE(out.logs.size() == 3);
+	CHECK(json::parse(out.logs[2])["params"]["lines"].size() == 300 - 2 * logsLines);
+}
+
+TEST_CASE("logs.subscribe refuses an unknown member and a level it does not know, and is -32601 with no feed",
+          "[session][logs]") {
+	Fed fed;
+	World w({}, fed.reads());
+	RecordingOutbox out;
+	ControlSession session(*w.hub, out);
+	w.receive(session, R"({"jsonrpc":"2.0","id":1,"method":"logs.subscribe","params":{"since":3}})");
+	w.receive(session, R"({"jsonrpc":"2.0","id":2,"method":"logs.subscribe","params":{"minLevel":2}})");
+	REQUIRE(out.all.size() == 2);
+	CHECK(json::parse(out.all[0])["error"]["code"] == invalidParams);
+	CHECK(json::parse(out.all[1])["error"]["data"]["pointer"] == "/minLevel");
+
+	World bare;
+	RecordingOutbox bareOut;
+	ControlSession plain(*bare.hub, bareOut);
+	bare.receive(plain, R"({"jsonrpc":"2.0","id":1,"method":"logs.subscribe"})");
+	REQUIRE(bareOut.all.size() == 1);
+	CHECK(json::parse(bareOut.all[0])["error"]["code"] == methodNotFound);
+}
+
+TEST_CASE("A graph.subscribe snapshot carries the entries as they are, and only later changes follow it",
+          "[session][graph-diagnostics]") {
+	Fed fed;
+	World w({}, fed.reads());
+	w.graph.view = baseView();
+	fed.log.mainLoopStalled(612, "");
+	RecordingOutbox early;
+	ControlSession first(*w.hub, early);
+	w.receive(first, R"({"jsonrpc":"2.0","id":1,"method":"graph.subscribe"})");
+	ring(w, fed); // the stall's ring, heard after the snapshot that already holds it
+	REQUIRE(early.all.size() == 1);
+	CHECK(json::parse(early.all[0])["result"]["diagnostics"][0]["active"] == true);
+	fed.log.mainLoopResumed(700);
+	ring(w, fed);
+	REQUIRE(early.all.size() == 2);
+	CHECK(json::parse(early.all[1])["params"]["active"] == false);
+	// A session that never subscribed gets none; one that only read the graph neither.
+	RecordingOutbox reader;
+	ControlSession second(*w.hub, reader);
+	w.receive(second, R"({"jsonrpc":"2.0","id":1,"method":"graph.get"})");
+	fed.log.mainLoopStalled(900, "");
+	ring(w, fed);
+	CHECK(reader.all.size() == 1);
+	CHECK(early.all.size() == 3);
 }

@@ -5846,8 +5846,10 @@ struct NodeHost::Impl {
 		toldDiagnostic(name, diagnostic, true);
 	}
 	void toldDiagnostic(const NodeName& name, const NodeDiagnostic& diagnostic, bool superseded) {
-		for (auto* listener : diagnosticListeners)
-			if (!superseded || listener->hearsSuperseded()) listener->nodeDiagnostic(name, diagnostic);
+		for (auto* listener : diagnosticListeners) {
+			if (!superseded) listener->nodeDiagnostic(name, diagnostic);
+			else if (listener->hearsSuperseded()) listener->supersededDiagnostic(name, diagnostic);
+		}
 	}
 
 	/// A barrier of `node` did not complete within `ms`: the data loop runs no invoke. Said once; then every node
@@ -5858,7 +5860,7 @@ struct NodeHost::Impl {
 		const EngineDiagnostic diagnostic{
 			"ear.data-loop-wedged",
 			"node " + node + "'s barrier did not complete within " + std::to_string(ms) +
-				" ms: the data loop runs no invoke, so no further engine change is applied",
+				" ms: the data loop runs no invoke, so no further engine change is applied; restart ear to recover",
 			{DiagnosticField{"ms", ms}}};
 		for (auto* listener : engineListeners) listener->engineDiagnostic(diagnostic);
 		for (const auto& known : nodes)

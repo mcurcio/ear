@@ -514,3 +514,13 @@
 .card-pick > .settings-hint {
   flex-basis: 100%;
 }
+
+/* The ear-wide conditions' banners above the canvas are patchbay's Banner (docs/editor.md#ears-log-and-diagnostics):
+   a row of the workspace's column that keeps its own height, so the canvas takes the rest. */
+.pb-shell-workspace > .graph-banners {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px 0;
+}

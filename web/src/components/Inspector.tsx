@@ -1,5 +1,5 @@
 // The inspector (docs/editor.md#the-inspector): one subject, chosen by the selection (selection.ts): the Graph (the
-// engine facts in full, the graph's counters, the add-node form), one Node, one Route, or several with Delete for them
+// engine facts in full, the graph's counters, ear's diagnostics, the add-node form and ear's log), one Node, one Route, or several with Delete for them
 // all. It is the body of AppShell's inspector, under the heading the shell draws from InspectorTitle; the shell docks
 // and resizes it, or below the narrow width puts it in a sheet (docs/editor.md#narrow-windows). Every change is a request to ear. An Add command (docs/editor.md#the-palette)
 // reaches the add-node form as an intent: its type chosen and the form focused.
@@ -8,6 +8,7 @@ import type { Graph, RouteEnds } from "../protocol";
 import { subjectTitle, type InspectorSubject, type Selection } from "../selection";
 import { wireEnds } from "../wires";
 import { AddNodePanel } from "./AddNodePanel";
+import { EarDiagnostics, EarLog } from "./EarLog";
 import { EngineFactsSection } from "./EngineFacts";
 import { useEditor, useTypeSchemas } from "./hooks";
 import { NodePanel } from "./NodePanel";
@@ -39,12 +40,14 @@ function Subject({
       return (
         <>
           <EngineFactsSection graph={graph} />
+          <EarDiagnostics graph={graph} />
           <AddNodePanel
             types={graph.types}
             names={graph.nodes.map((node) => node.name)}
             features={graph.features ?? []}
             intent={addIntent}
           />
+          <EarLog graph={graph} />
         </>
       );
     case "node":

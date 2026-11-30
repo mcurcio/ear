@@ -1,0 +1,338 @@
+{
+  "description": "Feature logs (docs/control-port.md#logs): logs.subscribe answers the run's epoch and the lines ear's ring holds at its minLevel or above (info by default), then sends logs notifications of the lines after them, at most one waiting per session. Each line is standard output's log record member for member, without its envelope and msg, with the wire's own seq. After the graph's snapshot: a minLevel it does not know refused -32602 with its pointer; a subscribe at info answered with the boot's lines (the debug line before them not sent); a second at warn, which replaces the first, answered with the warn and error lines alone; a batch of two lines (the info line between them not sent); a node's flood at info held back by the pace, its next warn line a second on carrying heldBack; then, while that logs waits unwritten (a slow client), 180 warn lines overtaken in the ring by 500 info lines: the next logs has no line and missed 180. Logs never change the graph.",
+  "requests": [
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"logs.subscribe\",\"params\":{\"minLevel\":\"verbose\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"logs.subscribe\"}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"logs.subscribe\",\"params\":{\"minLevel\":\"warn\"}}"
+  ],
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "protocol": 1,
+        "features": [
+          "lifecycle",
+          "counters",
+          "companions",
+          "node-text",
+          "reshape",
+          "node.set",
+          "dryRun",
+          "types",
+          "status",
+          "actions",
+          "live",
+          "gestures",
+          "meters",
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
+        ],
+        "graphFrequency": 48000,
+        "blockSize": 256,
+        "realtime": false,
+        "scheduling": "SCHED_OTHER",
+        "types": [
+          "card",
+          "file",
+          "white"
+        ],
+        "typeSchemaHash": "fnv1a64:0123456789abcdef",
+        "nodes": [
+          {
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [],
+            "name": "noise",
+            "outputs": [
+              "noise.mono"
+            ],
+            "phase": "running",
+            "settings": {},
+            "state": "running",
+            "status": {},
+            "type": "white",
+            "wanted": "running"
+          },
+          {
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [
+              "record.left",
+              "record.right"
+            ],
+            "name": "rec",
+            "outputs": [],
+            "phase": "running",
+            "settings": {
+              "path": "x.wav"
+            },
+            "state": "running",
+            "status": {},
+            "type": "file",
+            "wanted": "running"
+          }
+        ],
+        "routes": [
+          {
+            "from": {
+              "node": "noise",
+              "port": "noise.mono"
+            },
+            "status": "linked",
+            "to": {
+              "node": "rec",
+              "port": "record.left"
+            }
+          }
+        ],
+        "counters": {
+          "cutCycles": 0,
+          "cycles": 0,
+          "lostMs": 0,
+          "stalls": 0
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "error": {
+        "code": -32602,
+        "message": "/minLevel: must be \"debug\", \"info\", \"warn\" or \"error\"",
+        "data": {
+          "pointer": "/minLevel"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "epoch": "3f9c0a71d2e4b856",
+        "lines": [
+          {
+            "seq": 2,
+            "t": "2026-11-09T10:00:01.010000Z",
+            "level": "info",
+            "source": "ear",
+            "text": "engine started"
+          },
+          {
+            "seq": 3,
+            "t": "2026-11-09T10:00:01.020000Z",
+            "level": "error",
+            "source": "pipewire",
+            "topic": "spa.alsa",
+            "text": "'hw:CARD=D24Ao,DEV=0': playback open failed: No such device"
+          },
+          {
+            "seq": 4,
+            "t": "2026-11-09T10:00:01.030000Z",
+            "level": "warn",
+            "source": "shairport-sync",
+            "topic": "stderr",
+            "node": "kitchen",
+            "text": "warning: could not set realtime priority"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "result": {
+        "epoch": "3f9c0a71d2e4b856",
+        "lines": [
+          {
+            "seq": 3,
+            "t": "2026-11-09T10:00:01.020000Z",
+            "level": "error",
+            "source": "pipewire",
+            "topic": "spa.alsa",
+            "text": "'hw:CARD=D24Ao,DEV=0': playback open failed: No such device"
+          },
+          {
+            "seq": 4,
+            "t": "2026-11-09T10:00:01.030000Z",
+            "level": "warn",
+            "source": "shairport-sync",
+            "topic": "stderr",
+            "node": "kitchen",
+            "text": "warning: could not set realtime priority"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "logs",
+      "params": {
+        "lines": [
+          {
+            "seq": 5,
+            "t": "2026-11-09T10:00:01.040000Z",
+            "level": "warn",
+            "source": "stderr",
+            "text": "W sendspin.client: time skew"
+          },
+          {
+            "seq": 7,
+            "t": "2026-11-09T10:00:01.060000Z",
+            "level": "error",
+            "source": "alsa-lib",
+            "topic": "pcm_hw.c",
+            "text": "pcm_hw.c:1781:(_snd_pcm_hw_open) Invalid value for card"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "logs",
+      "params": {
+        "lines": [
+          {
+            "seq": 39,
+            "t": "2026-11-09T10:00:01.380000Z",
+            "level": "warn",
+            "source": "shairport-sync",
+            "topic": "stderr",
+            "node": "kitchen",
+            "text": "warning: lost sync",
+            "heldBack": 8
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "logs",
+      "params": {
+        "lines": [],
+        "missed": 180
+      }
+    }
+  ],
+  "graph": {
+    "protocol": 1,
+    "features": [
+      "lifecycle",
+      "counters",
+      "companions",
+      "node-text",
+      "reshape",
+      "node.set",
+      "dryRun",
+      "types",
+      "status",
+      "actions",
+      "live",
+      "gestures",
+      "meters",
+      "sound-cards",
+      "logs",
+      "graph-diagnostics"
+    ],
+    "graphFrequency": 48000,
+    "blockSize": 256,
+    "realtime": false,
+    "scheduling": "SCHED_OTHER",
+    "types": [
+      "card",
+      "file",
+      "white"
+    ],
+    "typeSchemaHash": "fnv1a64:0123456789abcdef",
+    "nodes": [
+      {
+        "blockLost": false,
+        "companions": [],
+        "counters": {
+          "driverChanges": 0,
+          "missedCycles": 0,
+          "overruns": 0,
+          "repositions": 0
+        },
+        "diagnostics": [],
+        "gestures": [],
+        "inputs": [],
+        "name": "noise",
+        "outputs": [
+          "noise.mono"
+        ],
+        "phase": "running",
+        "settings": {},
+        "state": "running",
+        "status": {},
+        "type": "white",
+        "wanted": "running"
+      },
+      {
+        "blockLost": false,
+        "companions": [],
+        "counters": {
+          "driverChanges": 0,
+          "missedCycles": 0,
+          "overruns": 0,
+          "repositions": 0
+        },
+        "diagnostics": [],
+        "gestures": [],
+        "inputs": [
+          "record.left",
+          "record.right"
+        ],
+        "name": "rec",
+        "outputs": [],
+        "phase": "running",
+        "settings": {
+          "path": "x.wav"
+        },
+        "state": "running",
+        "status": {},
+        "type": "file",
+        "wanted": "running"
+      }
+    ],
+    "routes": [
+      {
+        "from": {
+          "node": "noise",
+          "port": "noise.mono"
+        },
+        "status": "linked",
+        "to": {
+          "node": "rec",
+          "port": "record.left"
+        }
+      }
+    ],
+    "counters": {
+      "cutCycles": 0,
+      "cycles": 0,
+      "lostMs": 0,
+      "stalls": 0
+    },
+    "diagnostics": []
+  }
+}

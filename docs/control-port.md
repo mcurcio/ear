@@ -81,7 +81,7 @@ snapshots include every edit the batch made.
 
 ## Protocol and features
 
-`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters", "sound-cards"]`. An absent `protocol` is 0 (the
+`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics"]`. An absent `protocol` is 0 (the
 wire before the lifecycle). The number moves only on a breaking change: removing or renaming a
 method, notification, member or code, changing a member's type, or changing an order guarantee.
 Additive growth is a new **feature** name.
@@ -110,13 +110,16 @@ Additive growth is a new **feature** name.
   each node of a snapshot and `node.added`, the code `parameter-held` on edits, and the codes only
   gesture requests get ([below](#gestures)). `meters` adds each type schema's `meters` ([below](#type-schemas)) and
   the `levels` notification's `meters` ([below](#levels)). `sound-cards` adds `soundCards.get`, the code
-  `sound-cards-timeout` and a text row's `valuesFrom` ([below](#sound-cards)).
+  `sound-cards-timeout` and a text row's `valuesFrom` ([below](#sound-cards)). `logs` adds `logs.subscribe` and the
+  `logs` notification ([below](#logs)). `graph-diagnostics` adds the Graph's `diagnostics` and `graph.diagnostic`
+  ([below](#graph-diagnostics)).
 - **Every enum is open.** `state`, `phase`, `cause.kind`, `waitingFor`'s `kind`, a route's `status`,
-  `reason.code`, `applied`, `severity`, a companion's `kind`, a setting row's `kind`, `change`, `defaultFrom` and `valuesFrom`, a
+  `reason.code`, `applied`, `severity`, a log line's `level` and `source`, a companion's `kind`, a setting row's `kind`, `change`, `defaultFrom` and `valuesFrom`, a
   meter's `kind`, and
   every code may gain values, and the counters' names are an open set. Draw a value you do not know
   neutrally (a state as `starting`'s style, a code as its text, a counter by its name and number),
-  and ignore a notification you do not know; never fail on either (`test/protocol/unknown-values.json`).
+  and ignore a notification you do not know; never fail on either (`test/protocol/unknown-values.json`). An
+  ear-wide diagnostic's `severity` you do not know is drawn as `warning`.
 - **A client that sees a higher `protocol`** shows a banner and keeps working with what it
   understands.
 - **Protocol 0 clients** keep working: they see `state` as before plus values they do not know
@@ -157,6 +160,7 @@ Additive growth is a new **feature** name.
 | `typeSchemaHash` | The hash of their schemas (feature `types`), opaque; `types.get` answers the schemas ([below](#type-schemas)) |
 | `nodes[]` | Each node: `name`, `type`, `settings` (as in `ear.conf`), `inputs` and `outputs` (public ports only; inside banks are never routed: only a companion names one), its [health](#node-health), `disabled: true` when `ear.conf` disables it, its `counters` ([below](#counters)), its `companions` ([below](#companions)), its `status` ([below](#status)) and its `diagnostics` ([below](#node-diagnostics)) |
 | `counters` | The graph's counters ([below](#counters)) |
+| `diagnostics` | ear's own diagnostics that no held node carries, each with its code's `severity` (feature `graph-diagnostics`, [below](#graph-diagnostics)); `[]` when there are none |
 | `routes[]` | Each route: `from` and `to` (`{node, port}`), `status` (`pending`: an end is not live yet; `linked`; `refused`), `detail` when refused |
 
 One main-loop turn makes the whole snapshot, so its parts agree, the counters, companion lists, status and
@@ -194,6 +198,7 @@ three or four `node.state`s within milliseconds.
 | `levels.subscribe` | none | `{"windowsPerSecond": 30}`; then `levels` notifications | none |
 | `types.get` | `{"ifNoneMatch"?}` (feature `types`) | `{"protocol", "hash", "typeSchemas"}`, or `{"protocol", "hash", "notModified": true}` when `ifNoneMatch` is the hash ([below](#type-schemas)) | none |
 | `soundCards.get` | none (feature `sound-cards`) | `{"alsa", "cards"}`: the sound cards the kernel lists, read afresh ([below](#sound-cards)) | `sound-cards-timeout` |
+| `logs.subscribe` | `{"minLevel"?}` (feature `logs`): `debug`, `info` (the default), `warn` or `error` | `{"epoch", "lines"}`: the ring's lines at `minLevel` or above; then `logs` notifications ([below](#logs)) | none (an unknown level or member is -32602 with its pointer) |
 | `node.add` | `{"name", "type", "settings"?, "disabled"?}` | `{}` | `invalid-name`, `unknown-node-type`, `invalid-settings`, `duplicate-node`, `file-invalid`, `invalid-text`, `stopping` |
 | `node.update` | `{"name", "settings", "dropRoutes"?}`: the node's whole new settings; `dropRoutes` (feature `reshape`) removes the routes its new ports strand ([below](#changes-of-ports)) | `{}` | `unknown-node`, `invalid-settings`, `shared-definition`, `file-invalid`, `invalid-text`, `ports-in-use`, `stopping` |
 | `node.set` | `{"name", "settings", "dryRun"?, "dropRoutes"?}` (feature `node.set`; `dryRun`, feature `dryRun`): `settings` merged into the node's ([below](#nodeset-and-dry-runs)) | `{"applied"}`, `retuned` and `alsoChanged` (feature `live`: [below](#retunes)), and when its ports change `inPlace` (a reshape's), `ports` and `routesDropped` (a dry run: `routes`) | `unknown-node`, `invalid-settings`, `shared-definition`, `file-invalid`, `invalid-text`, `ports-in-use`, the graph's codes, `stopping` |
@@ -250,6 +255,8 @@ edit. Their effect shows as `node.updated` (`applied` and `disabled`) and the he
 | `node.statusChanged` | `{"name", "fields", "reset"?}` | Status fields changed (at most one per node per 33 ms tick), or with `reset` a configuration closed ([below](#status)) |
 | `node.eventRaised` | `{"name", "code", "severity", "t", "args", "msg"}` | The node raised an event ([below](#status)) |
 | `node.diagnostic` | `{"name", "code", "subject", "active", "count", "t", "msg", the code's fields, "detail"}` | The framework told one of the node's diagnostics ([below](#node-diagnostics)) |
+| `logs` | `{"lines", "missed"?}` (feature `logs`) | New lines at or above the session's `minLevel`; at most one waiting per session ([below](#logs)) |
+| `graph.diagnostic` | one entry of the Graph's `diagnostics` (feature `graph-diagnostics`) | ear told an ear-wide diagnostic; to `graph.subscribe` sessions ([below](#graph-diagnostics)) |
 | `gesture.changed` | `{"gesture", "phase", ...}` (feature `gestures`) | A gesture began, moved, ended or was aborted, or its tick was refused ([below](#gesturechanged)) |
 
 A client ignores an event naming a node it does not know. After `node.removed` the removed node's
@@ -807,8 +814,9 @@ The codes are open: a client draws one it does not know by its `msg`, badges it 
 needs no per-code knowledge. Which go on the wire: every node diagnostic NodeHost keeps, CounterWatch's
 `ear.sink-dropped` and `ear.source-shortfall` among them. `ear.node-missed-cycles` stays on standard
 output (the node's `counters` say it), and so does a node's `ear.internal-error` (the node's `lost`
-reason says it), with the diagnostics that name no node. A superseded node's diagnostics never reach
-the wire; its records still reach standard output.
+reason says it). A superseded node's diagnostics never reach the wire as its own; its records still reach standard
+output, and its leaked configuration is an ear-wide entry ([below](#graph-diagnostics)), as are the diagnostics that
+name no node.
 
 ## Gestures
 
@@ -972,6 +980,129 @@ params: `{}` or none; any member is -32602.
 **A client without the feature** never calls `soundCards.get` and ignores `valuesFrom` (an unknown member ear sends):
 it shows a plain text field, as before. `protocol` stays 1.
 
+## Logs
+
+With the feature `logs` (`test/protocol/logs.json`), `logs.subscribe {"minLevel"?}` answers with the lines ear keeps
+and then sends `logs` notifications of each line after them: every `log` record standard output writes
+([output-records.md](output-records.md#log)), a program's lines (shairport-sync's), a library's on captured standard
+error (sendspin-cpp's), PipeWire's and alsa-lib's, and a type's own. Exactly the records standard output writes, after
+its pace, so the wire and `kubectl logs` agree line for line, a flooding library is held back on both, and `heldBack`
+says so. It is a stream a session opts into, as levels are, so a script that follows the graph
+(`rpc-call.mjs --follow`) gets no flood. `minLevel` is the session's, given at `logs.subscribe`. **A second
+`logs.subscribe` replaces the first**: it answers afresh with the whole ring at its new `minLevel` (lines the session
+already holds come again, by the same `seq`), and every later `logs` follows at that level; the session still has one
+cursor and one slot.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"logs.subscribe","params":{"minLevel":"warn"}}
+{"jsonrpc":"2.0","id":3,"result":{"epoch":"3f9c0a71d2e4b856","lines":[
+  {"seq":3,"t":"2026-11-09T10:00:01.020000Z","level":"error","source":"pipewire","topic":"spa.alsa","text":"'hw:CARD=D24Ao,DEV=0': playback open failed: No such device"},
+  {"seq":4,"t":"2026-11-09T10:00:01.030000Z","level":"warn","source":"shairport-sync","topic":"stderr","node":"kitchen","text":"warning: could not set realtime priority"}]}}
+{"jsonrpc":"2.0","method":"logs","params":{"lines":[
+  {"seq":39,"t":"2026-11-09T10:00:01.380000Z","level":"warn","source":"shairport-sync","topic":"stderr","node":"kitchen","text":"warning: lost sync","heldBack":8}]}}
+{"jsonrpc":"2.0","method":"logs","params":{"lines":[],"missed":180}}
+```
+
+**A line** is the `log` record, member for member, without the envelope (`v`, standard output's `seq`, `kind`),
+`msg` and `unattributed`, and with the wire's own `seq`:
+
+| Member | Always | What |
+|---|---|---|
+| `seq` | yes | Counts from 1 per run of ear (per `epoch`), one per line kept, so a client tells a line it already holds |
+| `t` | yes | When the line was written, UTC to the microsecond (the record's `t`) |
+| `level` | yes | `debug`, `info`, `warn`, `error`; open: a client draws a level it does not know as `info` |
+| `source` | yes | `stdout`, `stderr`, `pipewire`, `alsa-lib`, `ear`, a type's name, a program's name; an open set |
+| `topic` | when set | A library's sub-source (`spa.alsa`), a log code, a program's `stdout` or `stderr` |
+| `node` | when attributed | The node it is attributed to; absent: unattributed (the record's `unattributed: true`) |
+| `text` | yes | The text, at most 4096 bytes (a program's line 1024, the engine's ring 1024, as standard output's), never interpreted: it may hold a library's escape codes (`\u001b[1m`), which a client shows as text |
+| `cut` | when cut | The text was longer than its bound |
+| `heldBack` | after a flood | Lines of this node or source the pace held back just before this one ([output-records.md](output-records.md#log)) |
+
+`epoch` is 16 hex digits, random per run of ear: a client that reconnects to the same run drops the lines it holds by
+`seq`, and one that sees a new epoch knows ear restarted. `missed` counts lines this session was due (at its `minLevel`
+or above) and never got, because they left the ring before it could take them; it is absent when 0, and never in the
+answer, which is the ring as it is.
+
+**The ring.** ear keeps the last **500 lines and at most 256 KiB** of their encoded text, one ring for every session,
+the oldest leaving first: enough for a boot's lines and a few minutes of a quiet graph, so an editor opened after a
+failure sees why (`kubectl logs` keeps the whole history). It holds every line from ear's first record, before the
+port opens. Each session reads it through a cursor of its own:
+
+| What | Bound | Policy |
+|---|---|---|
+| A session's `logs` | at most one waiting, in a slot of its own beside its queue | while one waits unwritten, new lines wait in the ring behind the session's cursor; once it is written, the next takes up to **128 lines and 64 KiB** from the cursor |
+| How often | the control thread drains the ring on the feed's bell, at most once per **33 ms** | so at most 30 `logs` a second per session |
+| A slow session | never closed for logs | a line that leaves the ring before the session's cursor reached it is counted in the next `logs`' `missed`; the 256-message bound ([below](#per-client-limits-and-stopping)) never counts a `logs` |
+| `minLevel` | per session | lines below it are never sent to that session and never counted as missed |
+
+The pace lets through about one line a second per node and source after its bursts, and a session takes up to 3,840
+lines a second, so `missed` stays 0 on any graph ear runs today; a slow client loses lines, never its connection. *Why a
+ring and a cursor, not a queue per session:* one copy of each line for every session, the newcomer's history and a slow
+reader's backlog are the same thing, and a log flood can never close a client: logs are the least important thing on
+the port, and closing an editor over them would lose its graph view too.
+
+**Order.** Lines are not ordered with the graph's events: they cross to the control thread beside the gateway, not
+through it ([architecture.md](architecture.md#the-feed-beside-the-gateway)), as they never were ordered with notes and
+states ([writing-a-node-type.md](writing-a-node-type.md#the-node-handle)). *List, then watch* holds: the answer's
+`lines` is the ring at its answer, and every later line follows it. `logs.subscribe` is answered on the control thread,
+never through the keeper; in a batch it answers in its place with the rest.
+
+**Security.** Logs carry what peers and libraries say (server names, URLs, a sender's device name). Port 7777 has no
+login and already hands out `ear.conf` whole, so a line holds nothing a client cannot already reach, but anyone on the
+network reads ear's logs as `kubectl logs` does; the owner accepted that with the design (2026-11-29). The port's login
+is its own unbuilt work ([architecture.md](architecture.md#not-built-yet)).
+
+**A client without the feature** never calls `logs.subscribe` and gets no `logs`. `protocol` stays 1.
+
+## Graph diagnostics
+
+With the feature `graph-diagnostics` (`test/protocol/graph-diagnostics.json`), the Graph carries `diagnostics`: ear's
+own diagnostics that no held node carries, kept per code and subject for the run, each entry as a node diagnostic's
+([above](#node-diagnostics)) with no `name` and with a `severity`: `{"code", "subject", "severity", "active", "count",
+"t", "msg", the code's fields, "detail", "node"?}`. `graph.diagnostic` carries one entry: a client replaces its entry of
+the same code and subject, or appends it. `[]` when there are none.
+
+`severity` is `error` or `warning`, set by ear per code (the table's Severity), so a client tones an entry (a banner, a
+list's mark) by it and names no code: `error` is a condition only a restart of ear recovers (or one that ends the
+process), `warning` everything else.
+It is open: a client draws a severity it does not know as `warning` (`test/protocol/unknown-values.json`).
+
+| Code | Severity | Kind | Subject | Fields | From standard output's |
+|---|---|---|---|---|---|
+| `ear.main-loop-stalled` | `warning` | condition: `active: true` at the stall, `false` once the heartbeat came back | `""` | `ms` (the stall's age at the look, then the gap), `in`? | `ear.main-loop-stalled`, ended by `ear.main-loop-resumed` (the entry's `msg` then the resume's record's) |
+| `ear.data-loop-wedged` | `error`: only a restart of ear recovers it | condition that never ends: `active: true` until ear restarts | `""` | `ms` | `ear.data-loop-wedged` |
+| `ear.graph-lost-cycles` | `warning` | observation; `count` the records | `""` | `cycles`, `stalls`, `ms`, `totalCycles` (the last record's) | `ear.graph-lost-cycles` |
+| `ear.internal-error` | `error` when fatal, else `warning` | observation; with `fatal`, the process ends after it and a client may never get it | the callback | `callback`, `fatal`? | `ear.internal-error` without a node |
+| `ear.close-overdue` | `warning` | condition: `active: true` while a configuration of a node the wire no longer holds (removed, or superseded by a newer node of its name) is leaked, `false` once each closed late | the node's name | `node` (the name it had), `ms` at its end | `ear.close-overdue`, ended by `ear.close-late`, of a gone or superseded node; a held node's leak becomes one when its name is removed |
+
+```json
+{"jsonrpc":"2.0","method":"graph.diagnostic","params":{"code":"ear.main-loop-stalled","subject":"","severity":"warning","active":true,"count":1,"t":"2026-11-09T10:00:01.010000Z","msg":"ear.main-loop-stalled: no main-loop heartbeat for 612 ms, in pw_filter_destroy desk","ms":612,"in":"pw_filter_destroy desk","detail":"no main-loop heartbeat for 612 ms, in pw_filter_destroy desk"}}
+{"jsonrpc":"2.0","method":"graph.diagnostic","params":{"code":"ear.main-loop-stalled","subject":"","severity":"warning","active":false,"count":1,"t":"2026-11-09T10:00:01.020000Z","msg":"ear.main-loop-resumed: the main-loop heartbeat came back after a gap of 1840 ms","ms":1840,"detail":"the main-loop heartbeat came back after a gap of 1840 ms"}}
+{"jsonrpc":"2.0","method":"graph.diagnostic","params":{"code":"ear.close-overdue","subject":"porch","severity":"warning","active":true,"count":1,"t":"2026-11-09T10:00:01.050000Z","msg":"node porch ear.close-overdue: the configuration did not close within 2000 ms and is left running (1 loops open)","detail":"the configuration did not close within 2000 ms and is left running (1 loops open)","node":"porch"}}
+```
+
+- **Paired codes are one condition.** Standard output keeps its two records each, unchanged; on the wire a stall ends
+  by its resume and a gone node's leak by its late close, so a client badges and banners by `active` with no per-code
+  knowledge, the node diagnostics' rule. *Why not as `logs` lines:* they are state (a stall is on now, a wedge is for
+  good) that belongs in the Graph and every `graph.subscribe`, and a line has no `active`, so no banner could clear
+  itself; hence two features, not one.
+- **A gone node's leak** outlives its node, holds its claims (a port, a card) and keeps ear's stop from ending
+  normally, which is what an operator needs to see; it is ear-wide under the node's name, never under a newer node of
+  the name, which did nothing. A held node's `ear.close-overdue` and `ear.close-late` stay its own. `ear.node-missed-cycles`
+  stays on standard output only: the node's `counters` say it.
+- **Rates.** One `graph.diagnostic` per entry told, riding the session's ordinary queue as `node.diagnostic` does; the
+  tellers already pace them (lost cycles at most one a second, a stall once, a wedge once), and the kept list has one
+  entry per code and subject for the run, a gone node's leak one per name, so it is bounded by the names ear held.
+- **Order.** Like the logs, the entries cross beside the gateway, so a `graph.diagnostic` may come before or after the
+  node events of the same moment. *List, then watch* holds: a snapshot's `diagnostics` is the kept list as the control
+  thread sends the snapshot, and every later change follows it. Every Graph carries them, `graph.get`'s too, read as
+  the control thread sends it: a client that got a `graph.diagnostic` and then asks `graph.get` sees that entry (or a
+  newer one of its code and subject), since the feed held it before the notification was queued and the reply is
+  made later on the same thread.
+- **The codes are open**: a code a client does not know is drawn by its `msg`, badged while `active`, in its
+  `severity`'s tone; a severity it does not know is a warning (`test/protocol/unknown-values.json`). **A client without the feature** ignores `diagnostics` (an unknown member) and
+  `graph.diagnostic` (an unknown notification), as every client already must; a protocol 0 client the same.
+
 ## Per-client limits and stopping
 
 - **Read ahead, run in order.** A connection reads each message as it arrives into its FIFO,
@@ -983,19 +1114,22 @@ it shows a plain text field, as before. `protocol` stays 1.
   ([above](#gestures)); a `gesture.end` or `gesture.cancel` read marks its gesture ending at once, so
   no later tick of it is taken, then waits its turn with the session's edits.
 - At most 256 responses and notifications wait per client; one more closes the connection with
-  WebSocket code 1008. Reconnect and subscribe again (the editor does, after 1 s doubling to 30 s).
+  WebSocket code 1008. A `levels` snapshot and a `logs` never count: each waits in a slot of its own, written between
+  queued messages, the two slots taking turns ([above](#levels), [above](#logs)). Reconnect and subscribe again (the editor does, after 1 s doubling to 30 s).
   Whole graph file texts in the queue fill it sooner. Status counts like any notification, at most
   one `node.statusChanged` per node per tick and 30 ticks a second; the socket's buffers take a
   slow client's backlog before the queue does, which delays the bound but does not remove it: ten
   nodes at that rate closed no client reading a sixth as fast over 10 s, and one that falls behind
   for longer is still closed with 1008 once those buffers are full
   ([testing.md](testing.md#the-client-queue-under-status)).
-- No connection has a timer: a connection stays until its peer or ear ends it. The control thread's one timer is
-  `soundCards.get`'s bound ([below](#sound-cards)), which ends a wait for a read, never a connection.
+- No connection has a timer: a connection stays until its peer or ear ends it. The control thread's timers are
+  `soundCards.get`'s bound ([above](#sound-cards)), which ends a wait for a read, and the logs' 33 ms pace
+  ([above](#logs)); neither ends a connection.
 - **Stopping** (SIGINT or SIGTERM): every edit and lifecycle verb, including one already queued,
   gets `stopping`, while `graph.get` and `graphFile.get` still answer and node events (`stopping`,
-  then gone) still arrive. Once every node has stopped, ear closes every client with 1001 and waits
-  for each close handshake.
+  then gone) still arrive, and a `logs` session still takes what the ring holds. Once every node has stopped, ear closes
+  every client with 1001 and waits for each close handshake; lines written after (the engine's teardown) reach standard
+  output only.
 
 ## Traps
 
@@ -1032,6 +1166,8 @@ breaking change moves `protocol`; anything else is a new feature name
 | `rows.json` | Schemas of test types, not the real ear's: the row vocabulary no built-in type has yet (decimal rows of each taper, typed defaults, indexed families, choices, live rows) and a meter of each kind, as `src/control/tests/type_schemas_test.cpp` encodes its test specs and the editor's form tests draw them. Not a wire fixture: `{"description", "typeSchemas"}` |
 | `types.json` | `types.get` with no hash, a stale hash and the current one, and with an unknown member; every built-in type's schema (each row's `change`, `restartReason`, `shapes`, `defaultFrom` and hints, the `card` row's `valuesFrom` among them) and its hash; the system tests send its requests to the real ear and expect its replies |
 | `sound-cards.json` | `soundCards.get`: a list of four cards (an HDA card with playback open, a USB card with `channels` and `rates`, unreachable and used by the graph's card node, a USB card with playback only, an id `CardId` refuses with `settable: false`), a second read afresh on a host with no ALSA, one in its place in a batch, params refused -32602, and `sound-cards-timeout` with its late list dropped |
+| `logs.json` | `logs.subscribe`: a `minLevel` it does not know refused -32602, the ring answered at `info` (the debug line before it not sent), again at `warn` replacing it, a batch of lines, a node's flood held back with its next line's `heldBack`, and `missed` 180 after 500 lines below the level overtook a slow session's cursor; the session tests make it with the real encoder and feed |
+| `graph-diagnostics.json` | The Graph's `diagnostics` (a wedged data loop in the snapshot), a main-loop stall opened and ended by its resume, lost cycles twice, a removed node's leaked configuration opened and closed late, a code a client does not know, and `graph.get` with the kept list |
 | `levels.json` | `levels.subscribe` and `levels`: `meters` `{}` with no reading, then the test type `rows`'s node `probe` with a reading of each meter kind in one window and none in the next, once it stopped |
 | `counters-changed.json` | The counters in a snapshot, `counters.changed`, one naming a node not held, and a change of ports keeping the node and its counters |
 | `companions.json` | The companion lists in a snapshot (every engine and ring kind but a source), a file node's list from `node.added` to running, a counter moving, a stop and a start (no list), a restart, an RTP receiver replaced make-before-break (the old one `retiring`), a failure past a readiness deadline, a removal (no list after `node.removed`) |
@@ -1039,7 +1175,7 @@ breaking change moves `protocol`; anything else is a new feature name
 | `actions.json` | `node.invoke`: a trigger and a call answered `{}`, a trigger on a stopped node `not-running` with its phase, a batch whose reply holds its action's, then every refusal an action can get |
 | `diagnostics.json` | A snapshot's diagnostics, two fields flapping at once and one settling while the other stays, `count` as sent, an observation code, a code a client does not know, one naming a node not held |
 | `gestures.json` | Gestures from the owner's side ([above](#gestures)): a begin answered with its reach and range and no `begin` back to its owner; ticks (one stale, one sent with an id refused `notification-only`); a second begin on the held key `parameter-held` with `silentMs`; a begin on a key that is not live `not-live` with `change`; a tick refused `tick-refused` to the owner; an end in order (`node.updated` `retune`, `gesture.changed` `end`, the reply with the rounded value); an end of an ended gesture `unknown-gesture`; a begin in a batch `not-in-batch`; a cancel with an id (`aborted`, `{}`) and one sent as a notification (`aborted` alone); every node's `gestures` folded |
-| `unknown-values.json` | Values, members and notifications a client does not know, taken or ignored; a meter reading no schema declares |
+| `unknown-values.json` | Values, members and notifications a client does not know, taken or ignored; a meter reading no schema declares; an ear-wide code and severity and a log line's level a client does not know |
 | `output-records.json` | Standard output's records ([output-records.md](output-records.md)) |
 
 Each wire fixture is `{"description", "requests"?, "messages", "graph", "file"?}`: the server's

@@ -5,7 +5,8 @@
 // messages. Everything below runs on the control thread; start() and stop() hand their work to
 // it and wait for the answer.
 //
-// One kind of timer only, soundCards.get's bound (ControlTimers, below: the hub's, docs/control-port.md#sound-cards);
+// Two kinds of timer only, soundCards.get's bound and the logs' pace (ControlTimers, below: the hub's,
+// docs/control-port.md#sound-cards, docs/control-port.md#logs);
 // none on a connection: a connection stays until its peer or stop() ends it (the owner's "It's all event driven"). A peer that stops reading holds its socket until it goes or the control thread
 // stops; its queue is bounded, so it holds no more than that. stop() waits for every close
 // handshake, so a peer that never answers the close frame (nor goes) holds stop() too.
@@ -193,6 +194,7 @@ struct Shared {
 	ControlPortSettings settings;
 	tcp::acceptor acceptor;
 	asio::posix::stream_descriptor bell;
+	asio::posix::stream_descriptor feedBell;  // the feed's, when the port serves one
 	ControlTimers timers;                     // the hub's; outlives it
 	std::unique_ptr<control::ControlHub> hub; // null once stopped
 	std::uint16_t port = 0;                   // the bound port
@@ -206,9 +208,11 @@ struct Shared {
 	/// A descriptor kept in reserve for a full descriptor table (acceptNext).
 	int spare = openSpare();
 
-	Shared(ControlPortSettings s, asio::io_context& io) : settings(std::move(s)), acceptor(io), bell(io), timers(io) {}
+	Shared(ControlPortSettings s, asio::io_context& io)
+		: settings(std::move(s)), acceptor(io), bell(io), feedBell(io), timers(io) {}
 	~Shared() {
-		if (bell.is_open()) bell.release(); // the LevelBell owns its descriptor
+		if (bell.is_open()) bell.release();         // the LevelBell owns its descriptor
+		if (feedBell.is_open()) feedBell.release(); // and the FeedBell its
 		if (spare >= 0) ::close(spare);
 	}
 	Shared(const Shared&) = delete;
@@ -257,6 +261,14 @@ public:
 		write();
 	}
 
+	/// Its own slot, never counted in the queue's bound; `written` once it is on the socket.
+	void sendLogs(control::Message message, std::move_only_function<void()> written) override {
+		if (closing_) return;
+		logs_ = std::move(message);
+		logsWritten_ = std::move(written);
+		write();
+	}
+
 private:
 	void accepted(error_code ec) {
 		if (closing_) return;
@@ -288,25 +300,35 @@ private:
 		});
 	}
 
+	/// The queue first; then the levels and the logs slot, taking turns, so a client that only keeps up with the
+	/// levels still gets its logs.
 	void write() {
 		if (writing_ || closing_) return;
+		std::move_only_function<void()> written;
 		if (!queue_.empty()) {
 			writing_ = std::move(queue_.front());
 			queue_.pop_front();
+		} else if (logs_ && (!levels_ || levelsLast_)) {
+			writing_ = std::move(logs_);
+			written = std::exchange(logsWritten_, nullptr);
+			levelsLast_ = false;
 		} else if (levels_) {
 			writing_ = std::move(levels_);
+			levelsLast_ = true;
 		} else {
 			return;
 		}
-		ws_.async_write(asio::buffer(*writing_), [self = shared_from_this()](error_code ec, std::size_t) {
-			self->writing_.reset();
-			if (ec) {
-				self->closing_ = true;
-				self->forget();
-				return;
-			}
-			self->write();
-		});
+		ws_.async_write(asio::buffer(*writing_),
+		                [self = shared_from_this(), written = std::move(written)](error_code ec, std::size_t) mutable {
+							self->writing_.reset();
+							if (ec) {
+								self->closing_ = true;
+								self->forget();
+								return;
+							}
+							if (written) written(); // may send the next logs at once
+							self->write();
+						});
 	}
 
 	/// A full queue: this connection is closed with 1008 and the client subscribes again. send()
@@ -315,6 +337,8 @@ private:
 		closing_ = true;
 		queue_.clear();
 		levels_.reset();
+		logs_.reset();
+		logsWritten_ = nullptr;
 		asio::post(ws_.get_executor(),
 		           [self = shared_from_this()] { self->closeWith(websocket::close_code::policy_error); });
 	}
@@ -327,6 +351,8 @@ private:
 		closing_ = true;
 		queue_.clear();
 		levels_.reset();
+		logs_.reset();
+		logsWritten_ = nullptr;
 		forget();
 		if (closeSent_) return;
 		closeSent_ = true;
@@ -344,8 +370,11 @@ private:
 	beast::flat_buffer buffer_;
 	std::unique_ptr<control::ControlSession> session_;
 	std::deque<control::Message> queue_;
-	control::Message levels_;  // the newest levels snapshot not yet written
-	control::Message writing_; // the message being written (kept alive for its buffer)
+	control::Message levels_;                     // the newest levels snapshot not yet written
+	control::Message logs_;                       // the logs notification not yet written
+	std::move_only_function<void()> logsWritten_; // the hub's, once logs_ is written
+	bool levelsLast_ = false;                     // the last of the two slots written was the levels'
+	control::Message writing_;                    // the message being written (kept alive for its buffer)
 	bool accepted_ = false;
 	bool closing_ = false;
 	bool closeSent_ = false;
@@ -508,11 +537,22 @@ void awaitBell(const std::shared_ptr<Shared>& shared) {
 	});
 }
 
+/// As the level bell: read before the feed is, so a record told meanwhile rings it again.
+void awaitFeedBell(const std::shared_ptr<Shared>& shared) {
+	shared->feedBell.async_wait(asio::posix::descriptor_base::wait_read, [shared](error_code ec) {
+		if (ec || shared->stopped) return;
+		std::uint64_t rings = 0;
+		[[maybe_unused]] const auto got = ::read(shared->feedBell.native_handle(), &rings, sizeof rings);
+		if (shared->hub) shared->hub->fed();
+		awaitFeedBell(shared);
+	});
+}
+
 using Opened = std::expected<std::shared_ptr<Shared>, ControlPortError>;
 
 /// On the control thread.
 Opened open(const ControlPortSettings& settings, control::GraphGateway& graph, LevelReader& levels, LevelBell& bell,
-            control::TypeSchemas types, control::SoundCardLister* cards) {
+            control::TypeSchemas types, control::SoundCardLister* cards, FeedLink feed) {
 	auto shared = std::make_shared<Shared>(settings, currentControlContext());
 	const std::string where = settings.address + ":" + std::to_string(settings.port);
 	error_code ec;
@@ -526,10 +566,18 @@ Opened open(const ControlPortSettings& settings, control::GraphGateway& graph, L
 	if (ec) return std::unexpected(ControlPortError{"cannot listen on " + where + ": " + ec.message()});
 	shared->port = shared->acceptor.local_endpoint().port();
 	if (shared->bell.assign(bell.fd(), ec); ec) return std::unexpected(ControlPortError{"level bell: " + ec.message()});
+	if (feed.bell != nullptr)
+		if (shared->feedBell.assign(feed.bell->fd(), ec); ec)
+			return std::unexpected(ControlPortError{"feed bell: " + ec.message()});
 	shared->hub = std::make_unique<control::ControlHub>(graph, levels, std::move(types),
-	                                                    control::SoundCardReads{cards, &shared->timers});
+	                                                    control::SoundCardReads{cards, &shared->timers},
+	                                                    control::FeedReads{feed.feed, &shared->timers});
 	acceptNext(shared);
 	awaitBell(shared);
+	if (feed.bell != nullptr) {
+		awaitFeedBell(shared);
+		shared->hub->fed(); // what was told before the port opened is in the feed already; a subscriber reads it
+	}
 	return shared;
 }
 
@@ -541,6 +589,10 @@ void close(Shared& shared, const std::shared_ptr<Closing>& closing) {
 	shared.acceptor.close(ignored);
 	shared.bell.cancel(ignored);
 	shared.bell.release();
+	if (shared.feedBell.is_open()) {
+		shared.feedBell.cancel(ignored);
+		shared.feedBell.release();
+	}
 	std::vector<std::shared_ptr<WsSession>> sockets; // a copy: each shutdown leaves the map
 	for (const auto& [key, socket] : shared.sockets) sockets.push_back(socket);
 	for (const auto& socket : sockets) socket->shutdown(websocket::close_code::going_away, closing);
@@ -562,18 +614,19 @@ struct ControlPort::Impl {
 
 std::expected<std::unique_ptr<ControlPort>, ControlPortError>
 ControlPort::start(const ControlPortSettings& settings, ControlThread& thread, control::GraphGateway& graph,
-                   LevelReader& levels, LevelBell& bell, control::TypeSchemas types, control::SoundCardLister* cards) {
+                   LevelReader& levels, LevelBell& bell, control::TypeSchemas types, control::SoundCardLister* cards,
+                   FeedLink feed) {
 	// The promise lives only in the work: work the thread destroys unrun breaks it.
 	std::promise<Opened> promise;
 	auto opened = promise.get_future();
-	thread.post(
-		[promise = std::move(promise), &settings, &graph, &levels, &bell, types = std::move(types), cards]() mutable {
-			try {
-				promise.set_value(open(settings, graph, levels, bell, std::move(types), cards));
-			} catch (...) {
-				promise.set_exception(std::current_exception());
-			}
-		});
+	thread.post([promise = std::move(promise), &settings, &graph, &levels, &bell, types = std::move(types), cards,
+	             feed]() mutable {
+		try {
+			promise.set_value(open(settings, graph, levels, bell, std::move(types), cards, feed));
+		} catch (...) {
+			promise.set_exception(std::current_exception());
+		}
+	});
 	Opened result = [&]() -> Opened {
 		try {
 			return opened.get();

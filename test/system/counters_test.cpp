@@ -138,7 +138,8 @@ TEST_CASE("A stall ear took reaches a graph record, the control port agrees with
 	INFO("the snapshot: " << snapshot.dump());
 	CHECK(snapshot["features"] ==
 	      json::array({"lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types",
-	                   "status", "actions", "live", "gestures", "meters", "sound-cards"}));
+	                   "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics"}));
+	CHECK(snapshot["diagnostics"].is_array());
 	REQUIRE(snapshot.contains("counters"));
 	CHECK(number(snapshot["counters"], "cycles") > 0);
 	REQUIRE(snapshot["nodes"].size() == 2);
@@ -174,6 +175,30 @@ TEST_CASE("A stall ear took reaches a graph record, the control port agrees with
 	const json again = rpc.call("graph.get")["result"]["counters"];
 	CHECK(number(again, "cutCycles") >= number(graph, "cutCycles"));
 	CHECK(number(again, "lostMs") == number(again, "cutCycles") * 256 * 1000 / 48000);
+
+	// The record reaches the subscriber as graph.diagnostic, its totalCycles the record's (docs/control-port.md#graph-diagnostics),
+	// and a later graph.get carries the entry.
+	const json told = rpc.waitFor([&](const json& message) {
+		return Rpc::matches(message, "graph.diagnostic", {{"code", "ear.graph-lost-cycles"}}) &&
+		       number(message["params"], "totalCycles") >= total;
+	});
+	INFO("graph.diagnostic: " << told.dump());
+	CHECK(told["params"]["active"] == false);
+	CHECK(told["params"]["subject"] == "");
+	CHECK(number(told["params"], "count") >= 1);
+	const auto record = process.waitForRecord(
+		[&](const json& one) { return isGraphRecord(one) && one["t"] == told["params"]["t"]; }, deadline);
+	REQUIRE(record);
+	for (const char* member : {"cycles", "stalls", "ms", "totalCycles", "detail"})
+		CHECK((*record)[member] == told["params"][member]);
+	bool kept = false;
+	// Held by value: GCC 14 does not extend a temporary's life in a range-for's initializer (P2718, C++23), so a loop
+	// over rpc.call(...)["result"]["diagnostics"] would read the reply after it was destroyed.
+	const json entries = rpc.call("graph.get")["result"]["diagnostics"];
+	INFO("graph.get's diagnostics: " << entries.dump());
+	for (const json& entry : entries)
+		kept = kept || (entry["code"] == "ear.graph-lost-cycles" && number(entry, "totalCycles") >= total);
+	CHECK(kept);
 
 	// A second stall, the stop asked for as soon as its cut is counted: its record may still be held back for the cuts
 	// to hold still, and the stop writes it all the same. The records then add up to the last one's total, which is at

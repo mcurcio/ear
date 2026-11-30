@@ -46,7 +46,8 @@ public:
 protected:
 	~GraphGateway() = default;
 };
-/// The one object that crosses between the main loop and the control thread, both ways, so
+/// The one object that crosses between the main loop and the control thread, both ways, for the graph's ordered
+/// stream (the logs and ear-wide diagnostics cross beside it: docs/architecture.md#the-feed-beside-the-gateway), so
 /// replies, file changes and events share one ordered stream. Control side: every request goes
 /// whole to `requests` (the graph file keeper). Main-loop side: a listener of the keeper, an
 /// observer of DesiredGraph and a listener of NodeHost, the Reconciler and CounterWatch, and of both tellers of a

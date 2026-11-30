@@ -19,6 +19,8 @@ namespace {
 using Fields = std::vector<std::pair<std::string, std::string>>;
 
 constexpr int recordVersion = 1; // the records' "v": additive changes keep it, a breaking one bumps it
+constexpr std::string_view closeOverdueCode = "ear.close-overdue";
+constexpr std::string_view closeLateCode = "ear.close-late";
 
 /// One value as JSON text. Peers' and libraries' text may not be UTF-8: a bad byte becomes U+FFFD, never an
 /// exception or a broken line; control characters are escaped.
@@ -221,9 +223,13 @@ StatusLog::StatusLog(OutputLines& out, WallClock clock, PaceClock pace)
 	: out_(out), clock_(std::move(clock)), pace_(std::move(pace)) {}
 
 void StatusLog::emit(std::string_view kind, Fields fields, std::string msg) {
+	emit(kind, std::move(fields), std::move(msg), [](const std::string&) {});
+}
+
+template <class Tell> void StatusLog::emit(std::string_view kind, Fields fields, std::string msg, const Tell& tell) {
 	const std::scoped_lock lock(mutex_);
-	Fields record{
-		{"v", json(recordVersion)}, {"seq", json(++seq_)}, {"t", json(utcMicros(clock_()))}, {"kind", json(kind)}};
+	const std::string t = utcMicros(clock_());
+	Fields record{{"v", json(recordVersion)}, {"seq", json(++seq_)}, {"t", json(t)}, {"kind", json(kind)}};
 	for (auto& field : fields) record.push_back(std::move(field));
 	if (dropped_ > 0) {
 		record.emplace_back("dropped", json(dropped_));
@@ -232,6 +238,26 @@ void StatusLog::emit(std::string_view kind, Fields fields, std::string msg) {
 	record.emplace_back("msg", json(msg));
 	if (out_.offer(object(record))) dropped_ = 0;
 	else ++dropped_;
+	// The wire is not standard output's queue: told whether or not the queue took the record.
+	tell(t);
+}
+
+void StatusLog::subscribeLines(LogLineListener& listener) {
+	const std::scoped_lock lock(mutex_);
+	lineListeners_.push_back(&listener);
+}
+
+void StatusLog::subscribeGraphDiagnostics(GraphDiagnosticListener& listener) {
+	const std::scoped_lock lock(mutex_);
+	diagnosticListeners_.push_back(&listener);
+}
+
+void StatusLog::emitGraphDiagnostic(Fields record, std::string msg, GraphDiagnosticNote note) {
+	note.msg = msg;
+	emit("diagnostic", std::move(record), std::move(msg), [&](const std::string& t) {
+		note.t = t;
+		for (auto* listener : diagnosticListeners_) listener->diagnosed(note);
+	});
 }
 
 void StatusLog::nodeChanged(const NodeHealth& health) {
@@ -364,6 +390,14 @@ void StatusLog::nodeSays(const NodeName& node, const std::string& text) {
 }
 
 void StatusLog::nodeDiagnostic(const NodeName& node, const NodeDiagnostic& diagnostic) {
+	diagnosticRecord(node, diagnostic, false);
+}
+
+void StatusLog::supersededDiagnostic(const NodeName& node, const NodeDiagnostic& diagnostic) {
+	diagnosticRecord(node, diagnostic, true);
+}
+
+void StatusLog::diagnosticRecord(const NodeName& node, const NodeDiagnostic& diagnostic, bool superseded) {
 	Fields record{{"node", json(node)}, {"code", json(diagnostic.code)}};
 	if (!diagnostic.subject.empty()) record.emplace_back("subject", json(diagnostic.subject));
 	record.emplace_back("active", json(diagnostic.active));
@@ -372,7 +406,36 @@ void StatusLog::nodeDiagnostic(const NodeName& node, const NodeDiagnostic& diagn
 	for (const DiagnosticField& field : diagnostic.fields)
 		record.emplace_back(std::string(field.key), json(field.value));
 	record.emplace_back("detail", json(diagnostic.detail));
-	emit("diagnostic", std::move(record), std::format("node {} {}: {}", node, diagnostic.code, diagnostic.detail));
+	std::string msg = std::format("node {} {}: {}", node, diagnostic.code, diagnostic.detail);
+	const bool overdue = diagnostic.code == closeOverdueCode;
+	if (!overdue && diagnostic.code != closeLateCode) {
+		emit("diagnostic", std::move(record), std::move(msg));
+		return;
+	}
+	// A leaked configuration of a node the wire no longer holds is an ear-wide condition under its name; a held node's
+	// is its own, and is kept here until its name is no longer wanted (nodeRemoved).
+	GraphDiagnosticNote note{.kind = overdue ? GraphDiagnosticNote::Kind::opens : GraphDiagnosticNote::Kind::ends,
+	                         .code = std::string(closeOverdueCode),
+	                         .subject = node,
+	                         .node = node,
+	                         .msg = msg,
+	                         .detail = diagnostic.detail};
+	for (const DiagnosticField& field : diagnostic.fields) note.fields.emplace_back(field.key, json(field.value));
+	emit("diagnostic", std::move(record), std::move(msg), [&](const std::string& t) {
+		note.t = t;
+		if (superseded || !held_.contains(node)) {
+			for (auto* listener : diagnosticListeners_) listener->diagnosed(note);
+			return;
+		}
+		HeldLeaks& leaks = heldLeaks_[node];
+		if (overdue) {
+			++leaks.open;
+			leaks.last = note;
+		} else if (leaks.open > 0) {
+			--leaks.open;
+		}
+		if (leaks.open == 0) heldLeaks_.erase(node);
+	});
 }
 
 void StatusLog::statusWritten(const NodeName& node, const StatusWrite& write) {
@@ -406,10 +469,18 @@ void StatusLog::eventRaised(const NodeName& node, const RaisedEvent& event) {
 
 void StatusLog::engineDiagnostic(const EngineDiagnostic& diagnostic) {
 	Fields record{{"code", json(diagnostic.code)}};
-	for (const DiagnosticField& field : diagnostic.fields)
+	// A wedged data loop is a condition that never ends: only a restart of ear clears it, so it is an error.
+	const bool wedged = diagnostic.code == "ear.data-loop-wedged";
+	GraphDiagnosticNote note{.kind = wedged ? GraphDiagnosticNote::Kind::opens : GraphDiagnosticNote::Kind::observation,
+	                         .severity = wedged ? Severity::error : Severity::warning,
+	                         .code = std::string(diagnostic.code),
+	                         .detail = diagnostic.detail};
+	for (const DiagnosticField& field : diagnostic.fields) {
 		record.emplace_back(std::string(field.key), json(field.value));
+		note.fields.emplace_back(field.key, json(field.value));
+	}
 	record.emplace_back("detail", json(diagnostic.detail));
-	emit("diagnostic", std::move(record), std::format("{}: {}", diagnostic.code, diagnostic.detail));
+	emitGraphDiagnostic(std::move(record), std::format("{}: {}", diagnostic.code, diagnostic.detail), std::move(note));
 }
 
 void StatusLog::internalError(const InternalError& error) {
@@ -423,9 +494,19 @@ void StatusLog::internalError(const InternalError& error) {
 	if (!error.where.empty()) detail += std::format(" during {}", error.where);
 	detail += std::format(": {}", error.what);
 	record.emplace_back("detail", json(detail));
-	std::string msg = error.node.empty() ? std::format("{}: {}", code, detail)
-	                                     : std::format("node {} {}: {}", error.node, code, detail);
-	emit("diagnostic", std::move(record), std::move(msg));
+	if (!error.node.empty()) {
+		// A node's is its own: its lost reason says it on the wire.
+		emit("diagnostic", std::move(record), std::format("node {} {}: {}", error.node, code, detail));
+		return;
+	}
+	// A fatal one ends the process after it: nothing recovers it, so it is an error; any other is a warning.
+	GraphDiagnosticNote note{.severity = error.fatal ? Severity::error : Severity::warning,
+	                         .code = std::string(code),
+	                         .subject = std::string(error.callback),
+	                         .detail = detail};
+	note.fields.emplace_back("callback", json(error.callback));
+	if (error.fatal) note.fields.emplace_back("fatal", json(true));
+	emitGraphDiagnostic(std::move(record), std::format("{}: {}", code, detail), std::move(note));
 }
 
 void StatusLog::graphLostCycles(const GraphCounts& total, const GraphCounts& since, std::uint64_t sinceMs) {
@@ -434,14 +515,16 @@ void StatusLog::graphLostCycles(const GraphCounts& total, const GraphCounts& sin
 		std::format("the host held up the audio thread: {} cut ({} ms) in {}; {} cut since ear started",
 	                counted(since.cutCycles, "cycle", "cycles"), sinceMs, counted(since.stalls, "stall", "stalls"),
 	                total.cutCycles);
-	emit("diagnostic",
-	     {{"code", json(code)},
-	      {"cycles", json(since.cutCycles)},
-	      {"stalls", json(since.stalls)},
-	      {"ms", json(sinceMs)},
-	      {"totalCycles", json(total.cutCycles)},
-	      {"detail", json(detail)}},
-	     std::format("{}: {}", code, detail));
+	GraphDiagnosticNote note{.code = std::string(code),
+	                         .detail = detail,
+	                         .fields = {{"cycles", json(since.cutCycles)},
+	                                    {"stalls", json(since.stalls)},
+	                                    {"ms", json(sinceMs)},
+	                                    {"totalCycles", json(total.cutCycles)}}};
+	Fields record{{"code", json(code)}};
+	for (const auto& field : note.fields) record.push_back(field);
+	record.emplace_back("detail", json(detail));
+	emitGraphDiagnostic(std::move(record), std::format("{}: {}", code, detail), std::move(note));
 }
 
 void StatusLog::nodeMissedCycles(const NodeName& node, const NodeCounts& total, const NodeCounts& since) {
@@ -470,14 +553,22 @@ void StatusLog::mainLoopStalled(std::int64_t ms, std::string_view in) {
 		detail += std::format(", in {}", in);
 	}
 	record.emplace_back("detail", json(detail));
-	emit("diagnostic", std::move(record), std::format("{}: {}", code, detail));
+	GraphDiagnosticNote note{.kind = GraphDiagnosticNote::Kind::opens, .code = std::string(code), .detail = detail};
+	note.fields.emplace_back("ms", json(ms));
+	if (!in.empty()) note.fields.emplace_back("in", json(in));
+	emitGraphDiagnostic(std::move(record), std::format("{}: {}", code, detail), std::move(note));
 }
 
 void StatusLog::mainLoopResumed(std::int64_t ms) {
 	constexpr std::string_view code = "ear.main-loop-resumed";
 	const std::string detail = std::format("the main-loop heartbeat came back after a gap of {} ms", ms);
-	emit("diagnostic", {{"code", json(code)}, {"ms", json(ms)}, {"detail", json(detail)}},
-	     std::format("{}: {}", code, detail));
+	// On the wire the resume ends the stall's condition (docs/control-port.md#graph-diagnostics).
+	emitGraphDiagnostic({{"code", json(code)}, {"ms", json(ms)}, {"detail", json(detail)}},
+	                    std::format("{}: {}", code, detail),
+	                    {.kind = GraphDiagnosticNote::Kind::ends,
+	                     .code = "ear.main-loop-stalled",
+	                     .detail = detail,
+	                     .fields = {{"ms", json(ms)}}});
 }
 
 void StatusLog::routeChanged(const RouteStatus& status) {
@@ -530,9 +621,23 @@ void StatusLog::graphFileChanged(const GraphFileChanged& change) {
 	emit("graph-file", std::move(fields), std::move(msg));
 }
 
-void StatusLog::nodeAdded(const NodeSpec&, std::shared_ptr<const NodeConfig>) {}
+void StatusLog::nodeAdded(const NodeSpec& node, std::shared_ptr<const NodeConfig>) {
+	const std::scoped_lock lock(mutex_);
+	held_.insert(node.name);
+}
+
 void StatusLog::nodeUpdated(const NodeSpec&, std::shared_ptr<const NodeConfig>) {}
-void StatusLog::nodeRemoved(const NodeName&) {}
+
+void StatusLog::nodeRemoved(const NodeName& node) {
+	const std::scoped_lock lock(mutex_);
+	held_.erase(node);
+	// Its configurations still leaked outlive it on the wire: each an ear-wide entry until it closes late.
+	const auto leaks = heldLeaks_.find(node);
+	if (leaks == heldLeaks_.end()) return;
+	for (std::uint64_t each = 0; each < leaks->second.open; ++each)
+		for (auto* listener : diagnosticListeners_) listener->diagnosed(leaks->second.last);
+	heldLeaks_.erase(leaks);
+}
 
 void StatusLog::nodeChanged(const NodeSpec& node, std::shared_ptr<const NodeConfig>, const NodeChange& change) {
 	if (change.retuned.empty()) return;
@@ -625,7 +730,11 @@ void StatusLog::log(const LogEntry& entry) {
 	if (!entry.topic.empty()) msg += " " + entry.topic;
 	msg += std::format(" {}: {}", logLevelName(entry.level), entry.text);
 	if (heldBack > 0) msg += std::format(" ({} more held back before this: over {} at once)", heldBack, logBurst);
-	emit("log", std::move(fields), std::move(msg));
+	emit("log", std::move(fields), std::move(msg), [&](const std::string& t) {
+		if (lineListeners_.empty()) return;
+		const LogLine line{t, entry.level, entry.source, entry.topic, entry.node, entry.text, entry.cut, heldBack};
+		for (auto* listener : lineListeners_) listener->logged(line);
+	});
 }
 
 void StatusLog::actionAnswered(const ActionRecord& record) {

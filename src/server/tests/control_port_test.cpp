@@ -203,7 +203,7 @@ std::filesystem::path makeWebRoot(const std::filesystem::path& top) {
 struct Fixture {
 	explicit Fixture(std::vector<std::string> allowedHosts = {}) {
 		ControlPortSettings settings{"127.0.0.1", 0, top / "web", std::move(allowedHosts)};
-		auto started = ControlPort::start(settings, control, gateway, levels, bell);
+		auto started = ControlPort::start(settings, control, gateway, levels, bell, {}, nullptr, {&feed, &feedBell});
 		REQUIRE(started);
 		port = std::move(*started);
 	}
@@ -225,6 +225,8 @@ struct Fixture {
 	FakeGateway gateway{mainLoop, control};
 	FakeLevels levels;
 	LevelBell bell;
+	FeedBell feedBell;
+	ear::control::ControlFeed feed{feedBell};
 	std::unique_ptr<ControlPort> port;
 };
 
@@ -624,4 +626,63 @@ TEST_CASE("The level bell sends levels subscribers one complete snapshot", "[con
 	const json levels = json::parse(client.read());
 	CHECK(levels["method"] == "levels");
 	CHECK(levels["params"]["nodes"]["noise"]["noise.mono"] == json{0.5, 0.25});
+}
+
+TEST_CASE("A slow client under a log flood: never closed, its lines in seq order, and its lines and missed add up to "
+          "every line due",
+          "[control-port][logs]") {
+	Fixture fixture;
+	// A small window, so the socket's buffers hold little and the ring overtakes the client's cursor.
+	WsClient slow(fixture.number(), WsOptions().receiveBuffer(4096));
+	const json answer = json::parse(
+		(slow.send(R"({"jsonrpc":"2.0","id":1,"method":"logs.subscribe","params":{"minLevel":"info"}})"), slow.read()));
+	REQUIRE(answer["result"]["lines"] == json::array());
+	// 1,000 lines a second for 10 s, a quarter of them debug (never due at info), each about 200 bytes: ten every 10 ms.
+	constexpr int lines = 10'000;
+	const std::string text(180, 'x');
+	std::atomic<bool> told{false};
+	std::thread feeder([&] {
+		auto next = std::chrono::steady_clock::now();
+		for (int i = 0; i < lines; ++i) {
+			fixture.feed.logged({.t = "2026-11-29T10:00:00.000000Z",
+			                     .level = i % 4 == 0 ? ear::LogLevel::debug : ear::LogLevel::info,
+			                     .source = "flood",
+			                     .text = text});
+			if (i % 10 == 9) {
+				next += std::chrono::milliseconds(10);
+				ear::sleeps::pace(next, "a library flooding its log: 1,000 lines a second");
+			}
+		}
+		told = true;
+	});
+	constexpr int due = lines - lines / 4;
+	std::int64_t lastSeq = 0;
+	int got = 0;
+	std::uint64_t missed = 0;
+	int messages = 0;
+	std::optional<std::uint16_t> closedWith;
+	try {
+		// One message every 20 ms while the flood lasts, then the rest at once, until every line due is accounted for.
+		while (static_cast<std::uint64_t>(got) + missed < due) {
+			const json message = json::parse(slow.read());
+			REQUIRE(message["method"] == "logs");
+			++messages;
+			for (const json& line : message["params"]["lines"]) {
+				const std::int64_t seq = line["seq"].get<std::int64_t>();
+				CHECK(seq > lastSeq);
+				CHECK(line["level"] == "info");
+				lastSeq = seq;
+				++got;
+			}
+			missed += message["params"].value("missed", std::uint64_t{0});
+			if (!told) ear::sleeps::pace(std::chrono::milliseconds(20), "a client reading slowly");
+		}
+	} catch (const ear::test::Closed& closed) {
+		closedWith = closed.code;
+	}
+	feeder.join();
+	INFO(got << " lines and " << missed << " missed in " << messages << " messages");
+	CHECK_FALSE(closedWith.has_value());
+	CHECK(static_cast<std::uint64_t>(got) + missed == due);
+	CHECK(lastSeq == lines); // the last line told is a due one, and it arrived
 }

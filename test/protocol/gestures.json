@@ -45,7 +45,9 @@
           "live",
           "gestures",
           "meters",
-          "sound-cards"
+          "sound-cards",
+          "logs",
+          "graph-diagnostics"
         ],
         "graphFrequency": 48000,
         "nodes": [
@@ -82,7 +84,8 @@
         "routes": [],
         "scheduling": "",
         "typeSchemaHash": "fnv1a64:0123456789abcdef",
-        "types": []
+        "types": [],
+        "diagnostics": []
       }
     },
     {
@@ -318,7 +321,9 @@
       "live",
       "gestures",
       "meters",
-      "sound-cards"
+      "sound-cards",
+      "logs",
+      "graph-diagnostics"
     ],
     "graphFrequency": 48000,
     "nodes": [
@@ -355,6 +360,7 @@
     "routes": [],
     "scheduling": "",
     "typeSchemaHash": "fnv1a64:0123456789abcdef",
-    "types": []
+    "types": [],
+    "diagnostics": []
   }
 }

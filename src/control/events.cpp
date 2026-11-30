@@ -187,7 +187,10 @@ json encodeGraph(const GraphView& view) {
 	        {"typeSchemaHash", view.typeSchemaHash},
 	        {"nodes", std::move(nodes)},
 	        {"routes", std::move(routes)},
-	        {"counters", encodeGraphCounts(view.counts, lostMs)}};
+	        {"counters", encodeGraphCounts(view.counts, lostMs)},
+	        // Ear-wide, not the graph's read: the control thread fills it from the feed as it sends the Graph
+	        // (docs/control-port.md#graph-diagnostics).
+	        {"diagnostics", json::array()}};
 }
 
 std::string encodeEvent(const GraphEvent& event) {

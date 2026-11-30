@@ -269,7 +269,7 @@ TEST_CASE("node.stop and node.start through the control port edit nothing, and w
 	CHECK(snapshot["result"]["protocol"] == 1);
 	CHECK(snapshot["result"]["features"] ==
 	      json::array({"lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types",
-	                   "status", "actions", "live", "gestures", "meters", "sound-cards"}));
+	                   "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics"}));
 	CHECK(snapshot["result"]["nodes"][0]["phase"] == "running");
 	CHECK(snapshot["result"]["nodes"][0]["wanted"] == "running");
 
@@ -365,7 +365,7 @@ TEST_CASE("A file node's sink is in its companion list: ready while it records, 
 	REQUIRE(snapshot.contains("result"));
 	CHECK(snapshot["result"]["features"] ==
 	      json::array({"lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types",
-	                   "status", "actions", "live", "gestures", "meters", "sound-cards"}));
+	                   "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics"}));
 	const json& nodes = snapshot["result"]["nodes"];
 	REQUIRE(nodes.size() == 2);
 	CHECK(nodes[0]["name"] == "noise");
@@ -549,4 +549,56 @@ TEST_CASE("types.get answers types.json's replies, and graph.get names the same 
 	CHECK(refused["error"]["data"] ==
 	      json{{"code", "invalid-settings"}, {"key", "path"}, {"detail", "must be a non-empty string"}});
 	CHECK(ear.stop(rpc) == 0);
+}
+
+TEST_CASE("A card the host lacks: PipeWire's spa.alsa error reaches a logs subscriber as standard output wrote it, "
+          "and the lines of one that subscribes after",
+          "[system][control][logs]") {
+	Running started;
+	Ear& ear = started.ear;
+	ChildProcess& process = ear.process();
+	Rpc first(ear.port());
+	const json subscribed = first.call("logs.subscribe")["result"];
+	INFO(subscribed.dump());
+	REQUIRE(subscribed["epoch"].get<std::string>().size() == 16);
+	CHECK(subscribed["lines"].is_array());
+	CHECK(
+		first.call("node.add", {{"name", "desk"}, {"type", "card"}, {"settings", {{"card", "MOTU"}, {"playback", 2}}}})
+			.contains("result"));
+	// PipeWire's ALSA plugin says the card is not there, as a logs line on the wire.
+	json said;
+	first.waitFor([&](const json& message) {
+		if (message.value("method", "") != "logs") return false;
+		for (const json& line : message["params"]["lines"])
+			if (line["source"] == "pipewire" && line.value("topic", "").starts_with("spa.alsa")) {
+				said = line;
+				return true;
+			}
+		return false;
+	});
+	INFO("the line: " << said.dump());
+	CHECK(said["level"] == "error");
+	// Standard output wrote the same line: its record's members are the line's, but the wire's seq.
+	const auto record = process.waitForRecord(
+		[&](const json& one) { return one["kind"] == "log" && one["text"] == said["text"]; }, deadline);
+	REQUIRE(record);
+	for (const char* member : {"t", "level", "source", "topic", "text"}) CHECK((*record)[member] == said[member]);
+	CHECK(record->value("unattributed", false));
+	CHECK_FALSE(said.contains("node"));
+
+	// A client that subscribes after gets it in the ring, with the same seq.
+	Rpc later(ear.port());
+	const json ring = later.call("logs.subscribe")["result"];
+	CHECK(ring["epoch"] == subscribed["epoch"]);
+	bool held = false;
+	for (const json& line : ring["lines"]) held = held || line == said;
+	CHECK(held);
+	// Below its minLevel nothing is sent: at error, every line it holds is an error.
+	const json errors = later.call("logs.subscribe", {{"minLevel", "error"}})["result"];
+	for (const json& line : errors["lines"]) CHECK(line["level"] == "error");
+	// Both clients read until ear closes them, as ear's stop waits for each close handshake.
+	process.signal(SIGTERM);
+	CHECK(later.readUntilClosed() == 1001);
+	CHECK(first.readUntilClosed() == 1001);
+	CHECK(waitForStop(process) == 0);
 }

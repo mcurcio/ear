@@ -221,6 +221,14 @@ const handlers: { [N in keyof Notifications]: (graph: Graph, params: Event<N>) =
   },
   // An event lives in the node's activity (activity.ts), never in the graph.
   "node.eventRaised": (graph) => graph,
+  // Feature graph-diagnostics: the Graph's entry of the same code and subject replaced in place, or a new one at the end.
+  "graph.diagnostic": (graph, diagnostic) => {
+    const kept = graph.diagnostics ?? [];
+    const at = kept.findIndex((one) => one.code === diagnostic.code && one.subject === diagnostic.subject);
+    return { ...graph, diagnostics: at < 0 ? [...kept, diagnostic] : kept.map((one, i) => (i === at ? diagnostic : one)) };
+  },
+  // Log lines live in their own store (logs.ts) and never change the graph.
+  logs: (graph) => graph,
   // The entry of the same code and subject replaced in place, or a new one at the end.
   "node.diagnostic": (graph, { name, ...diagnostic }) =>
     updateNode(graph, name, (node) => {

@@ -129,7 +129,7 @@ TEST_CASE("The frame: graph.get says protocol 1 and the lifecycle, counters, com
 	CHECK(graph["protocol"] == 1);
 	CHECK(graph["features"] ==
 	      json::array({"lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types",
-	                   "status", "actions", "live", "gestures", "meters", "sound-cards"}));
+	                   "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics"}));
 }
 
 TEST_CASE("A snapshot's node carries its companion list in request order, each counter only on its kind, and [] for "
