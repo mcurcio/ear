@@ -602,18 +602,6 @@ export function liveNumberPatch(
   return { patch: { [key]: text.trim() === "" ? null : Number(text.trim()) } };
 }
 
-/** A live number stepped by `by` steps from `value` (the node's), within its range, at the step's places. */
-export function steppedValue(field: FieldView, value: string, by: number): string {
-  const step = field.step ?? 1;
-  const current = Number(value.trim() === "" ? (field.row?.default ?? field.min ?? 0) : value.trim());
-  const base = Number.isFinite(current) ? current : 0;
-  let next = Math.round((base + by * step) / step) * step;
-  if (field.min !== undefined && next < field.min) next = field.min;
-  if (field.max !== undefined && next > field.max) next = field.max;
-  const places = step >= 1 ? 0 : Math.round(-Math.log10(step));
-  return next.toFixed(places);
-}
-
 /**
  * The notice after a change that moved other nodes through a shared definition (node.set's alsoChanged): "also changed
  * amp2, amp3", each node once in ear's order; undefined when it moved none.

@@ -36,8 +36,6 @@ export interface GestureTimers {
 export const pendingMs = 200;
 /** While a hand holds still, the last tick again after this, so ear does not take the hand as gone (30 s). */
 export const keepAliveMs = 10000;
-/** A keyboard gesture ends this long after its last key. */
-export const keyEndMs = 400;
 /** A notice that needs the value ear's change made waits for the node's node.updated, at most this. */
 export const noticeWaitMs = 1000;
 
@@ -56,6 +54,8 @@ export interface GestureView {
   range?: { min: number; max: number; decimals: number };
   /** While frozen: the words under the control until the reconnect's end is answered. */
   lost?: string;
+  /** After ear refused a tick (tick-refused): why, under the control until the person lets go. */
+  refused?: string;
 }
 
 const idleView: GestureView = Object.freeze({ state: "idle", pending: false });
@@ -88,12 +88,15 @@ export class GestureControl {
   private seq = 0;
   private lastSent: number | undefined;
   private committed: number | undefined;
+  // Held: the control's own gesture (patchbay's Fader or Knob) is held, by a pointer or by keys.
   private pointerDown = false;
-  private queued: number | undefined;
+  // A press while the last end is on its way: begun once that end is answered, at its last move.
+  private queued: { value: number | undefined } | undefined;
+  // ear refused a tick, so this gesture is being let go at the value ear kept: why, for the words under the control.
+  private refused: string | undefined;
   private cancelPending: (() => void) | undefined;
   private cancelFrame: (() => void) | undefined;
   private cancelKeepAlive: (() => void) | undefined;
-  private cancelKeyEnd: (() => void) | undefined;
 
   constructor(
     readonly name: string,
@@ -117,16 +120,24 @@ export class GestureControl {
     this.row = row;
   }
 
-  /** A pointer pressed on the control (or Alt-click and double-click, before their move and release). */
+  /**
+   * The control's gesture began (patchbay's onBegin: a press, a first key, a reset's begin). During an end still on its
+   * way it is queued, and begun once that end is answered.
+   */
   press(): void {
     this.pointerDown = true;
-    this.stopKeyEnd();
+    if (this.view.state === "ending") {
+      this.queued = { value: undefined };
+      return;
+    }
     this.hold();
   }
 
-  /** The control moved to `value` (a pointer drag, a key, an assistive change). */
+  /** The control moved to `value` (patchbay's onChange: a pointer drag, a key, an assistive change, a reset). */
   move(value: number): void {
-    if (this.view.state === "beginning") {
+    if (this.view.state === "ending" && this.queued !== undefined) {
+      this.queued = { value };
+    } else if (this.view.state === "beginning") {
       this.moved = true;
       this.set({ ...this.view, value });
     } else if (this.view.state === "active") {
@@ -139,45 +150,19 @@ export class GestureControl {
     }
   }
 
-  /** A key (or an assistive technology's change) moved it: begins on the first, ends keyEndMs after the last. */
-  nudge(value: number): void {
-    if (this.view.state === "idle") this.hold();
-    this.move(value);
-    this.stopKeyEnd();
-    if (this.pointerDown) return;
-    this.cancelKeyEnd = this.side.timers.after(keyEndMs, () => {
-      this.cancelKeyEnd = undefined;
-      if (!this.pointerDown) this.letGo();
-    });
-  }
-
-  /** The pointer let go, its capture was lost or cancelled, or the control lost the focus. */
+  /**
+   * The control's gesture ended (patchbay's onEnd: the pointer let go, its capture was lost or cancelled, the focus
+   * left, Enter), or the window lost the focus.
+   */
   release(): void {
     this.pointerDown = false;
-    this.stopKeyEnd();
-    this.letGo();
-  }
-
-  /**
-   * One gesture that sets `value` and ends (double-click or Alt-click: the default). A gesture still ending sets it
-   * once that end is answered.
-   */
-  setTo(value: number): void {
-    if (this.view.state === "ending") {
-      this.queued = value;
-      return;
-    }
-    if (this.view.state === "idle") this.hold();
-    this.move(value);
-    this.pointerDown = false;
-    this.stopKeyEnd();
     this.letGo();
   }
 
   /** Escape: cancels, the audio back to the committed value. */
   escape(): void {
     this.pointerDown = false;
-    this.stopKeyEnd();
+    this.queued = undefined;
     switch (this.view.state) {
       case "beginning":
         this.intent = "cancel";
@@ -206,6 +191,7 @@ export class GestureControl {
     }
     if (status !== "closed") return;
     this.pointerDown = false;
+    this.queued = undefined;
     this.stopTimers();
     if ((state === "active" || state === "ending") && id !== undefined) {
       ++this.token;
@@ -218,6 +204,23 @@ export class GestureControl {
   changed(params: Notifications["gesture.changed"]): void {
     const { state, id } = this.view;
     if (id === undefined || params.gesture !== id) return;
+    if (params.phase === "tick-refused") {
+      // ear plays on its last accepted value and says which it was only by ending the gesture: let go with no value, so
+      // ear commits the value it kept and the control shows it (docs/editor.md#gestures-in-the-editor).
+      if (state !== "active") return;
+      const why = params.detail ?? params.code ?? "refused";
+      this.refused = `ear refused ${params.key ?? this.key}: ${why}; it keeps the last value it took.`;
+      this.side.notify({
+        severity: "warning",
+        code: params.code ?? "tick-refused",
+        what: this.what(),
+        verb: "was let go",
+        detail: `ear refused a value while you held it (${why}) and kept the last value it took.`,
+        subject: { kind: "node", node: this.name },
+      });
+      this.ending(id, undefined, false, true);
+      return;
+    }
     if (params.phase === "aborted") {
       const reason = params.reason ?? "aborted";
       if (reason === "cancelled" && state !== "active" && state !== "frozen") return;
@@ -227,7 +230,7 @@ export class GestureControl {
       this.abortNotice(reason, shown);
       ++this.token;
       this.stopTimers();
-      if (this.pointerDown || this.cancelKeyEnd !== undefined) this.set({ state: "aborted", pending: false });
+      if (this.pointerDown) this.set({ state: "aborted", pending: false });
       else this.close();
       return;
     }
@@ -352,16 +355,26 @@ export class GestureControl {
     });
   }
 
-  private ending(id: string, value: number | undefined, reconnected: boolean): void {
+  /** Ends the gesture; `ears` (after a refused tick) shows ear's value meanwhile instead of the hand's. */
+  private ending(id: string, value: number | undefined, reconnected: boolean, ears = false): void {
     const token = ++this.token;
     this.stopTimers();
-    this.set({ ...this.view, state: "ending", pending: false });
+    const shown: GestureView = { ...this.view, state: "ending", pending: false };
+    if (ears) delete shown.value;
+    this.set(shown);
     this.side.client.end(id, value).then(
       () => {
         if (this.token !== token) return;
         const queued = this.queued;
+        const held = this.pointerDown;
+        const refused = this.refused;
         this.close();
-        if (queued !== undefined) this.setTo(queued);
+        if (queued !== undefined) this.resume(queued, held);
+        // Still held after a refused tick: let go until the control's end, its moves ignored, ear's value shown.
+        else if (refused !== undefined && held) {
+          this.pointerDown = true;
+          this.set({ state: "aborted", pending: false, refused });
+        }
       },
       (error: unknown) => {
         if (this.token !== token) return;
@@ -372,9 +385,18 @@ export class GestureControl {
     );
   }
 
+  /** A press queued during an end, begun now that it is answered: held on if still held, else one set and its end. */
+  private resume(queued: { value: number | undefined }, held: boolean): void {
+    this.hold();
+    this.pointerDown = held;
+    if (queued.value !== undefined) this.move(queued.value);
+    if (!held) this.letGo();
+  }
+
   private close(): void {
     ++this.token;
     this.queued = undefined;
+    this.refused = undefined;
     this.stopTimers();
     this.pointerDown = false;
     const before = this.view.id;
@@ -387,14 +409,8 @@ export class GestureControl {
     this.cancelPending = undefined;
   }
 
-  private stopKeyEnd(): void {
-    this.cancelKeyEnd?.();
-    this.cancelKeyEnd = undefined;
-  }
-
   private stopTimers(): void {
     this.stopPending();
-    this.stopKeyEnd();
     this.cancelFrame?.();
     this.cancelFrame = undefined;
     this.cancelKeepAlive?.();

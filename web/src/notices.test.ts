@@ -4,6 +4,7 @@ import { toastDefaults } from "@mcurcio/patchbay/hooks";
 import { describe, expect, it } from "vitest";
 import { edgeId } from "./connect";
 import {
+  noticeOfGone,
   noticeOfRefusal,
   noticeOfState,
   Notices,
@@ -304,5 +305,26 @@ describe("a change in place that fell back", () => {
         subject: { kind: "node", node: "fpp" },
       },
     ]);
+  });
+});
+
+// node.gone's droppedFrames (docs/editor.md#toasts): the one place the node's lifetime drop total is told.
+describe("a node gone", () => {
+  it("raises one warning naming the frames it dropped over its life, and none when it dropped none", () => {
+    expect(noticeOfGone({ name: "rec", droppedFrames: 4096 })).toStrictEqual({
+      severity: "warning",
+      code: "dropped-frames",
+      what: "rec",
+      verb: "is gone",
+      detail: "4096 frames dropped over its life",
+      subject: { kind: "node", node: "rec" },
+    });
+    expect(noticeOfGone({ name: "rec", droppedFrames: 1 })?.detail).toBe("1 frame dropped over its life");
+    // The fixtures' removals dropped nothing: no toast.
+    const gones = [fixtures.lifecycle, fixtures.edits]
+      .flatMap((fixture) => messagesOf(fixture.messages))
+      .filter((message) => "method" in message && message.method === "node.gone");
+    expect(gones.length).toBeGreaterThan(0);
+    for (const gone of gones) expect(noticeOfGone((gone as { params: Notifications["node.gone"] }).params)).toBeUndefined();
   });
 });

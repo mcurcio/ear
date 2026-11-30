@@ -2,7 +2,7 @@
 // are faders, knobs or numbers sent on Enter, by the features; when they are disabled; whose value they show; a family
 // table above 8 rows, or a lone family above 8 members, as a strip; and a live number's patch and steps.
 import { describe, expect, it } from "vitest";
-import { fieldsOf, groupsOf, isFaderRow, liveNumberPatch, steppedValue, stripSummary, type Draft } from "./form";
+import { fieldsOf, groupsOf, isFaderRow, liveNumberPatch, stripSummary, type Draft } from "./form";
 import { boxKnobRows, heldByOther, liveDisabledReason, shownNumber } from "./live";
 import type { GraphFile, GraphNode, TypeSchema, TypesResult } from "./protocol";
 import { fixtures, messagesOf } from "./testFixtures";
@@ -41,15 +41,11 @@ describe("the live controls", () => {
     expect(by.get("channels")?.atOnce).toBeUndefined();
   });
 
-  it("without gestures, a live decimal is a number field sent by node.set on Enter, stepping its last place", () => {
+  it("without gestures, a live decimal is a number stepper sent by node.set, stepping its last place", () => {
     const fields = fieldsOf(gain, {}, none);
     const gainDb = fields.find((field) => field.key === "gainDb")!;
     expect(gainDb.live).toBe("enter");
     expect(gainDb.step).toBeCloseTo(0.1, 12);
-    expect(steppedValue(gainDb, "-6", 1)).toBe("-5.9");
-    expect(steppedValue(gainDb, "", -1)).toBe("-0.1");
-    expect(steppedValue(gainDb, "24", 1)).toBe("24.0");
-    expect(steppedValue(gainDb, "-90", -1)).toBe("-90.0");
   });
 
   it("a live whole number steps by one, and a stepped decimal is never a fader", () => {
@@ -64,8 +60,6 @@ describe("the live controls", () => {
     const [bands, knee] = fieldsOf(stepped, {}, none, undefined, { gestures: true });
     expect(bands!.live).toBe("enter");
     expect(bands!.step).toBe(1);
-    expect(steppedValue(bands!, "", 1)).toBe("5");
-    expect(steppedValue(bands!, "8", 1)).toBe("8");
     expect(knee!.live).toBe("enter");
     expect(knee!.step).toBeCloseTo(0.01, 12);
   });

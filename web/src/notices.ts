@@ -214,6 +214,23 @@ export function noticeOfState(state: Notifications["node.state"]): NoticeInput |
   };
 }
 
+/**
+ * A node gone whose sinks dropped frames over its whole life (node.gone's droppedFrames, docs/control-port.md#notifications):
+ * one warning naming the count, as nothing else says it once the node is gone; undefined when it dropped none.
+ */
+export function noticeOfGone(gone: Notifications["node.gone"]): NoticeInput | undefined {
+  if (!(gone.droppedFrames > 0)) return undefined;
+  const frames = gone.droppedFrames === 1 ? "1 frame" : `${gone.droppedFrames} frames`;
+  return {
+    severity: "warning",
+    code: "dropped-frames",
+    what: gone.name,
+    verb: "is gone",
+    detail: `${frames} dropped over its life`,
+    subject: { kind: "node", node: gone.name },
+  };
+}
+
 /** The refusals the drawer, the node box and the add form show in place, with no toast. */
 export const placedCodes = ["file-changed", "invalid-text"] as const;
 

@@ -1,6 +1,7 @@
 // The inspector's Node subject (docs/editor.md#the-inspector), under the heading the shell draws (the node's name and
 // type): its state pill as the box draws it and its line (health.ts, docs/editor.md#a-nodes-health), the lifecycle bar
-// (Start, Stop, Restart, Disable and Enable when ear has the lifecycle feature, each enabled by health.ts), its type's
+// (Start, Stop, Restart, Disable and Enable when ear has the lifecycle feature, each enabled by health.ts, in patchbay's
+// ButtonGroup), how long it has been in its phase (patchbay's RelativeTime of its since), its type's
 // actions after it (with the actions feature and the type's schema held: ActionBar, docs/editor.md#actions), its
 // settings form (with the types and node.set features and the type's schema held, docs/editor.md#the-settings-form) or,
 // by the Form/Text choice, its text in knobly (with the node-text feature, docs/editor.md#the-node-panels-text; else
@@ -8,7 +9,7 @@
 // companions in words, its diagnostics and activity (docs/editor.md#status-events-and-diagnostics) and Delete. Every
 // change is a request to ear; the canvas changes only when ear announces it. A lifecycle button is busy while its own
 // request is on its way, and a refusal shows under the bar as well as in a toast (docs/editor.md#where-a-refusal-lands).
-import { Button, Field, RadioGroup } from "@mcurcio/patchbay/primitives";
+import { Button, ButtonGroup, Field, RadioGroup, RelativeTime } from "@mcurcio/patchbay/primitives";
 import { useEffect, useState } from "react";
 import { describeHealth, type ActionAvailability, type HealthView } from "../health";
 import { refusalParts, type RefusalParts } from "../notices";
@@ -116,10 +117,12 @@ export function NodePanel({
     <section className="inspector-section">
       <header className="inspector-node">
         <StatePill node={node} health={health} />
+        {/* How long it has been in its phase ("for 3 minutes"), patchbay's words, the absolute time its title. */}
+        {node.since !== undefined && <RelativeTime className="inspector-since" time={node.since} mode="for" />}
         {health.line !== "" && <p className="inspector-line">{health.line}</p>}
       </header>
       {lifecycle && (
-        <div className="lifecycle-buttons" role="group" aria-label="lifecycle">
+        <ButtonGroup className="lifecycle-buttons" label="lifecycle">
           {lifecycleButtons.map(({ method, action }) => (
             <LifecycleButton
               key={method}
@@ -129,7 +132,7 @@ export function NodePanel({
               onClick={() => ask(method)}
             />
           ))}
-        </div>
+        </ButtonGroup>
       )}
       {lifecycle && refusal !== null && (
         // No live role: the toast announces it.

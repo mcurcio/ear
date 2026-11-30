@@ -13,8 +13,6 @@ export interface ActionAvailability {
 export interface HealthView {
   /** The state word, or the phase's word for an unknown state. */
   word: string;
-  /** "state-<state>" for known states, "state-unknown" otherwise. */
-  styleClass: string;
   /** The line under the word: why the node is silent, what it waits for, why it stopped. */
   line: string;
   actions: {
@@ -31,7 +29,7 @@ export const startingLineDelayMs = 250;
 
 const knownStates = new Set(["starting", "running", "stopping", "stopped", "disabled", "failed", "reconfiguring"]);
 
-/** The state pill's tone (patchbay's Pill); its stripe and minimap box take the same tone from the style class. */
+/** The state pill's tone (patchbay's Pill); its box's stripe and its minimap box take the same tone. */
 export type StateTone = "ok" | "warn" | "err" | "quiet" | "off" | "accent";
 
 const stateTones: Record<string, StateTone> = {
@@ -149,7 +147,6 @@ function waitingWords(waits: WaitingFor[]): string {
 export function describeHealth(node: GraphNode, seenMs: number = Infinity): HealthView {
   const known = knownStates.has(node.state);
   const word = known ? node.state : node.phase;
-  const styleClass = known ? `state-${node.state}` : "state-unknown";
   const waits = node.waitingFor ?? [];
   const lost = node.blockLost;
   const disabledWhy = "disabled in ear.conf: enable it first";
@@ -168,7 +165,6 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
       const line = waits.length > 0 ? waitingWords(waits) : willRest ? "will rest stopped" : "";
       return {
         word,
-        styleClass,
         line,
         actions: { ...stopOrStart, restart: off("starts by itself"), disable, enable },
       };
@@ -182,12 +178,11 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
       else if (node.phase === "configuring")
         line = node.cause !== undefined ? causeWords(node.cause) : "configuring";
       else line = "waiting for the engine";
-      return { word, styleClass, line, actions: { ...stopOrStart, restart: on, disable, enable } };
+      return { word, line, actions: { ...stopOrStart, restart: on, disable, enable } };
     }
     case "running":
       return {
         word,
-        styleClass,
         line: "",
         actions: { start: off("it runs"), stop: on, restart: on, disable, enable },
       };
@@ -197,7 +192,6 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
       const next = node.next !== undefined && node.next.length > 0 ? `; ${node.next.join(", ")} next` : "";
       return {
         word,
-        styleClass,
         line: `reconfiguring ${keys}${next}`.trimEnd(),
         // Each ends the change at once, as a newer change would (docs/editor.md#a-nodes-health).
         actions: {
@@ -213,7 +207,6 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
       const all = off("it is stopping");
       return {
         word,
-        styleClass,
         line: node.cause !== undefined ? causeWords(node.cause) : "stopping",
         actions: { start: all, stop: all, restart: all, disable: all, enable: all },
       };
@@ -221,7 +214,6 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
     case "stopped":
       return {
         word,
-        styleClass,
         line: "stopped until Start or a restart of ear",
         actions: {
           start: lost ? off(lostWhy) : on,
@@ -234,7 +226,6 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
     case "disabled":
       return {
         word,
-        styleClass,
         line: "disabled in ear.conf",
         actions: {
           start: off(disabledWhy),
@@ -247,7 +238,6 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
     case "failed":
       return {
         word,
-        styleClass,
         line: node.reason?.detail ?? "failed",
         actions: {
           start: lost ? off(lostWhy) : { enabled: true, why: "try again" },
@@ -261,7 +251,6 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
       // A phase this editor does not know: its word, neutral, and only what cannot harm.
       return {
         word,
-        styleClass,
         line: node.cause !== undefined ? causeWords(node.cause) : "",
         actions: { start: on, stop: on, restart: lost ? off(lostWhy) : on, disable, enable },
       };

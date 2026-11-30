@@ -1,14 +1,15 @@
 // The inspector's settings form (docs/editor.md#the-settings-form): one field per row of the node type's schema, each
 // with its draft, its hints from the schema alone and ear's refusal placed under the key it names; Apply sends the
 // drafts as one node.set, asking first when the dry run says the node restarts, reshapes or loses routes. A live flag or
-// select is sent at once by its own node.set, with no draft, and says which other nodes the same edit changed; a live
-// number is a fader or a field sent on Enter (LiveControls.tsx); a row marked valuesFrom "soundCards" is the card pick
+// select is sent at once by its own node.set, with no draft (a flag patchbay's Switch), and says which other nodes the same
+// edit changed; a live number is patchbay's Fader with a NumberStepper, or a NumberStepper alone (LiveControls.tsx); a row marked valuesFrom "soundCards" is the card pick
 // (SoundCardPick.tsx), whose choice is a draft as a typed value is. The logic is form.ts; ear judges every value. Each row
 // is patchbay's Field around its control (Select, TextInput, Checkbox, or a live control); families that share a count
-// row are one plain table, a cell per member holding the same control; the question Apply asks is a warning Banner, and
+// row are one patchbay DataTable, a cell per member holding the same control, and above 8 members a group is behind
+// patchbay's Disclosure; the question Apply asks is a warning Banner, and
 // Apply and Discard patchbay's Buttons.
-import { Banner } from "@mcurcio/patchbay/composites";
-import { Button, Checkbox, Field, Select, TextInput } from "@mcurcio/patchbay/primitives";
+import { Banner, DataTable, type DataTableColumn } from "@mcurcio/patchbay/composites";
+import { Button, Checkbox, Disclosure, Field, Select, Switch, TextInput } from "@mcurcio/patchbay/primitives";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   alsoChangedWords,
@@ -24,6 +25,7 @@ import {
   takeEar,
   type ApplyStep,
   type Draft,
+  type FamilyRow,
   type FamilyTable,
   type FieldView,
 } from "../form";
@@ -81,6 +83,18 @@ function SettingField({
   const cellAria =
     cell && field.problem !== undefined ? { "aria-describedby": problemId, "aria-invalid": true as const } : {};
   const control = (() => {
+    // A live flag is sent at once, so it is a switch (patchbay's model: a switch acts now, a checkbox waits for Apply).
+    if (field.control === "flag" && field.atOnce === true)
+      return (
+        <Switch
+          id={id}
+          {...cellAria}
+          {...(cell ? { "aria-label": field.key } : { label })}
+          checked={field.value === true}
+          disabled={disabled}
+          onChange={(checked) => onChange(checked)}
+        />
+      );
     if (cell && field.control === "flag" && field.live === undefined)
       return (
         <Checkbox
@@ -220,9 +234,9 @@ function SettingField({
 }
 
 /**
- * Families sharing a count row as one table (docs/editor.md#the-settings-form): a column per family, its header the
- * family's key, unit and hints; a row per member, its header the member's number, greyed with the "kept" words above
- * the count; each cell the member's own control.
+ * Families sharing a count row as one table (docs/editor.md#the-settings-form): patchbay's DataTable, a column per
+ * family, its header the family's key, unit and hints; a row per member, its header the member's number, muted with the
+ * "kept" words above the count; each cell the member's own control.
  */
 function FamilyTableView({
   table,
@@ -233,43 +247,51 @@ function FamilyTableView({
   liveDisabled: string | undefined;
   cell: (field: FieldView) => ReactNode;
 }) {
+  const columns: DataTableColumn<FamilyRow>[] = [
+    {
+      // The count row's key, which no family's key is.
+      key: table.by,
+      header: table.by,
+      cell: (row) => (
+        <>
+          {row.member}
+          {row.kept !== undefined && <span className="settings-hint">{row.kept}</span>}
+        </>
+      ),
+    },
+    ...table.columns.map(
+      (column, index): DataTableColumn<FamilyRow> => ({
+        key: column.family,
+        header: (
+          <>
+            <span className="settings-table-key">{column.family}</span>
+            {column.unit !== undefined && <span className="settings-unit"> ({column.unit})</span>}
+            {column.required && <span className="settings-required"> required</span>}
+            {column.disabledBy !== undefined && <span className="settings-hint">only without {column.disabledBy}</span>}
+            {column.live && liveDisabled !== undefined && <span className="settings-hint">{liveDisabled}</span>}
+            {column.hints.length > 0 && <span className="settings-hint">{column.hints.join(" · ")}</span>}
+            {column.help !== undefined && <span className="settings-hint">{column.help}</span>}
+          </>
+        ),
+        cell: (row) => {
+          const field = row.cells[index];
+          return field !== undefined ? cell(field) : null;
+        },
+      }),
+    ),
+  ];
   return (
-    <div className="settings-table-wrap">
-      <table className="settings-table">
-        <caption className="visually-hidden">{tableCaption(table)}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="settings-table-by">
-              {table.by}
-            </th>
-            {table.columns.map((column) => (
-              <th key={column.family} scope="col">
-                <span className="settings-table-key">{column.family}</span>
-                {column.unit !== undefined && <span className="settings-unit"> ({column.unit})</span>}
-                {column.required && <span className="settings-required"> required</span>}
-                {column.disabledBy !== undefined && <span className="settings-hint">only without {column.disabledBy}</span>}
-                {column.live && liveDisabled !== undefined && <span className="settings-hint">{liveDisabled}</span>}
-                {column.hints.length > 0 && <span className="settings-hint">{column.hints.join(" · ")}</span>}
-                {column.help !== undefined && <span className="settings-hint">{column.help}</span>}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((row) => (
-            <tr key={row.member} className={row.inactive ? "settings-field-inactive" : undefined}>
-              <th scope="row">
-                {row.member}
-                {row.kept !== undefined && <span className="settings-hint">{row.kept}</span>}
-              </th>
-              {row.cells.map((field, index) => (
-                <td key={table.columns[index]!.family}>{field !== undefined ? cell(field) : null}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      className="settings-table"
+      size="sm"
+      caption={tableCaption(table)}
+      captionHidden
+      columns={columns}
+      rows={table.rows}
+      rowKey={(row) => String(row.member)}
+      rowHeader={table.by}
+      muted={(row) => row.inactive}
+    />
   );
 }
 
@@ -395,10 +417,9 @@ export function SettingsForm({
         if (!group.strip) return drawn;
         // Above 8 members a family is a compact strip behind a disclosure (docs/editor.md#the-settings-form).
         return (
-          <details key={`strip-${group.family ?? group.table?.by ?? ""}`} className="settings-strip">
-            <summary>{stripSummary(group)}</summary>
+          <Disclosure key={`strip-${group.family ?? group.table?.by ?? ""}`} className="settings-strip" title={stripSummary(group)}>
             <div className="settings-strip-fields">{drawn}</div>
-          </details>
+          </Disclosure>
         );
       })}
       {step.kind === "confirm" ? (

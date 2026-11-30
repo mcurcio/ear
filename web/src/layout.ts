@@ -4,10 +4,11 @@
 // it, is kept in the browser through prefs.ts (docs/editor.md#what-the-browser-keeps), never sent to ear.
 import { Graph as LayoutGraph, layout } from "@dagrejs/dagre";
 import { NODE_HEADER, NODE_PAD, NODE_ROW, NODE_WIDTH, nodeBoxSize, type NodePorts } from "@mcurcio/patchbay/graph";
-import { diagnosticBadges } from "./activity";
+import { boxStatus, diagnosticBadges } from "./activity";
 import { hasCompanionStrip } from "./companions";
 import { describeHealth } from "./health";
-import type { Graph, GraphNode } from "./protocol";
+import { boxKnobRows } from "./live";
+import { gesturesFeature, metersFeature, type Graph, type GraphNode, type MeterSchema, type TypeSchema } from "./protocol";
 
 export interface Position {
   x: number;
@@ -20,18 +21,39 @@ export interface Position {
  */
 export const nodePorts: NodePorts = "stacked";
 
+/** The node's type's schema, when the editor holds it (types.ts), for what of a box only the schema says. */
+export type SchemaOf = (node: GraphNode, graph: Graph) => TypeSchema | undefined;
+
+/** The rows of readings a box draws (docs/editor.md#type-meters): one per meter its type declares, with feature meters. */
+export function boxMeters(schema: TypeSchema | undefined, features: readonly string[] | undefined): MeterSchema[] {
+  return features?.includes(metersFeature) === true ? (schema?.meters ?? []) : [];
+}
+
+/** The knobs a box draws in its controls row (docs/editor.md#live-numbers-faders-and-knobs), with feature gestures. */
+export function boxKnobs(schema: TypeSchema | undefined, features: readonly string[] | undefined) {
+  return features?.includes(gesturesFeature) === true ? boxKnobRows(schema) : [];
+}
+
 /**
  * A node box's size on the canvas, by patchbay's one formula (docs/editor.md#the-node-box): its ports stacked, a
- * line while the node has one to say (as shown once its phase is due one) and a footer while it has a companion strip
- * or an active diagnostic. The box fields, callouts and knobs need the type's schema, so they are not counted; the
- * line and the footer come and go after placement, which keeps the place, and dagre needs only that estimate.
+ * line while the node has one to say (as shown once its phase is due one; the box fields after it are not counted), a
+ * callout row while it has a callout, its rows of readings (its type's meters), its controls row (its knobs) and a
+ * footer while it has a companion strip or an active diagnostic; the callout, the readings and the knobs with the
+ * type's schema held. What comes and goes after placement keeps the place, and dagre needs only that estimate.
  */
-export function nodeSize(node: GraphNode): { width: number; height: number } {
+export function nodeSize(
+  node: GraphNode,
+  schema?: TypeSchema,
+  features?: readonly string[],
+): { width: number; height: number } {
   return nodeBoxSize({
     inputs: node.inputs.length,
     outputs: node.outputs.length,
     ports: nodePorts,
+    meters: boxMeters(schema, features).length,
     line: describeHealth(node).line !== "",
+    callout: boxStatus(node, schema).callouts.length > 0,
+    controls: boxKnobs(schema, features).length > 0,
     footer: hasCompanionStrip(node) || diagnosticBadges(node).length > 0,
   });
 }
@@ -40,7 +62,11 @@ export function nodeSize(node: GraphNode): { width: number; height: number } {
  * Every node's top-left position: `placed` for the nodes it has, and a dagre layout of the whole
  * graph for the rest.
  */
-export function placeNodes(graph: Graph, placed: ReadonlyMap<string, Position>): Map<string, Position> {
+export function placeNodes(
+  graph: Graph,
+  placed: ReadonlyMap<string, Position>,
+  schemaOf?: SchemaOf,
+): Map<string, Position> {
   const positions = new Map<string, Position>();
   const unplaced = graph.nodes.filter((node) => !placed.has(node.name));
   for (const node of graph.nodes) {
@@ -52,7 +78,7 @@ export function placeNodes(graph: Graph, placed: ReadonlyMap<string, Position>):
   const g = new LayoutGraph();
   g.setGraph({ rankdir: "LR", nodesep: 40, ranksep: 120, marginx: 20, marginy: 20 });
   g.setDefaultEdgeLabel(() => ({}));
-  for (const node of graph.nodes) g.setNode(node.name, nodeSize(node));
+  for (const node of graph.nodes) g.setNode(node.name, nodeSize(node, schemaOf?.(node, graph), graph.features));
   for (const route of graph.routes) g.setEdge(route.from.node, route.to.node);
   layout(g);
   for (const node of unplaced) {
@@ -94,7 +120,10 @@ export class Places {
   private pending: PlaceHint | null = null;
   private saved = "";
 
-  constructor(private readonly keeper?: PlaceKeeper) {
+  constructor(
+    private readonly keeper?: PlaceKeeper,
+    private readonly schemaOf?: SchemaOf,
+  ) {
     this.known = new Map(keeper?.load() ?? []);
   }
 
@@ -105,7 +134,7 @@ export class Places {
   place(graph: Graph, current: ReadonlyMap<string, Position>): Map<string, Position> {
     for (const [name, position] of current) this.known.set(name, position);
     this.takeHint(graph, current);
-    const positions = placeNodes(graph, this.known);
+    const positions = placeNodes(graph, this.known, this.schemaOf);
     for (const [name, position] of positions) this.known.set(name, position);
     this.save(positions, false);
     return positions;
@@ -150,7 +179,7 @@ export class Places {
    */
   relayout(graph: Graph): Map<string, Position> {
     this.known.clear();
-    const positions = placeNodes(graph, new Map());
+    const positions = placeNodes(graph, new Map(), this.schemaOf);
     for (const [name, position] of positions) this.known.set(name, position);
     this.save(positions, true);
     return positions;

@@ -2,6 +2,8 @@
 // user placed keeps its position.
 import { describe, expect, it } from "vitest";
 import {
+  NODE_CALLOUT,
+  NODE_CONTROLS,
   NODE_FOOTER,
   NODE_HEADER,
   NODE_LINE,
@@ -11,9 +13,9 @@ import {
   nodeBoxSize,
 } from "@mcurcio/patchbay/graph";
 import { reduce, type GraphState } from "./graph";
-import { Places, nodePorts, nodeSize, placeNodes, quickPlace, type PlaceKeeper, type Position } from "./layout";
+import { Places, boxMeters, nodePorts, nodeSize, placeNodes, quickPlace, type PlaceKeeper, type Position } from "./layout";
 import type { Graph, GraphNode } from "./protocol";
-import { fixtures, messagesOf } from "./testFixtures";
+import { fixtures, messagesOf, typeSchema } from "./testFixtures";
 
 const graph = fixtures.snapshot.graph;
 
@@ -52,6 +54,59 @@ describe("a box's size", () => {
     expect(nodeSize(node(1, 0, { diagnostics: [{ ...flapping, active: false }] })).height).toBe(
       NODE_HEADER + 2 * NODE_PAD + NODE_ROW,
     );
+  });
+});
+
+// A box's rows of readings are its type's meters (docs/editor.md#type-meters), from the real gate schema.
+describe("a box's rows of readings", () => {
+  const gate = typeSchema("gate");
+  const features = ["meters"];
+  const running = graph.nodes.find((node) => node.state === "running" && (node.companions ?? []).length === 0)!;
+
+  it("are one per meter the type declares, with feature meters only", () => {
+    expect(boxMeters(gate, features).map((meter) => [meter.name, meter.kind])).toStrictEqual([
+      ["reduction", "reduction"],
+      ["open", "light"],
+    ]);
+    expect(boxMeters(gate, [])).toStrictEqual([]);
+    expect(boxMeters(undefined, features)).toStrictEqual([]);
+  });
+
+  it("size the box by nodeBoxSize's meters, below every port row: three inputs, one output, two meters", () => {
+    const keyed: GraphNode = { ...running, inputs: ["in.1", "in.2", "key"], outputs: ["out"] };
+    expect(nodeSize(keyed, gate, features)).toStrictEqual(
+      nodeBoxSize({ inputs: 3, outputs: 1, ports: "stacked", meters: 2, line: false, footer: false }),
+    );
+    expect(nodeSize(keyed, gate, features).height).toBe(NODE_HEADER + 2 * NODE_PAD + 6 * NODE_ROW);
+    expect(nodeSize(keyed, gate, []).height).toBe(NODE_HEADER + 2 * NODE_PAD + 4 * NODE_ROW);
+  });
+
+  it("are counted when dagre places a node whose schema the editor holds", () => {
+    const bare = (name: string): GraphNode => ({ ...running, name, inputs: [], outputs: [] });
+    const metered: Graph = { ...graph, features, nodes: [bare("a"), bare("b")], routes: [] };
+    const gap = (positions: Map<string, Position>) => Math.abs(positions.get("a")!.y - positions.get("b")!.y);
+    // Two boxes stacked in one rank: the gap between their tops is a box's height and dagre's 40 px.
+    expect(gap(new Places().place(metered, new Map()))).toBe(NODE_HEADER + 40);
+    expect(gap(new Places(undefined, () => gate).place(metered, new Map()))).toBe(
+      NODE_HEADER + 2 * NODE_PAD + 2 * NODE_ROW + 40,
+    );
+  });
+});
+
+describe("a box's callout and controls rows", () => {
+  const running = graph.nodes.find((node) => node.state === "running" && (node.companions ?? []).length === 0)!;
+  const bare: GraphNode = { ...running, inputs: [], outputs: [] };
+
+  it("count the knobs' row with feature gestures, for a type with one or two live ramped decimals", () => {
+    const gain = typeSchema("gain");
+    expect(nodeSize(bare, gain, ["gestures"]).height).toBe(NODE_HEADER + NODE_CONTROLS);
+    expect(nodeSize(bare, gain, []).height).toBe(NODE_HEADER);
+  });
+
+  it("count the callout row while a callout field is not at its initial value", () => {
+    const sendspin = typeSchema("sendspin");
+    expect(nodeSize({ ...bare, status: { pairingCode: "" } }, sendspin).height).toBe(NODE_HEADER);
+    expect(nodeSize({ ...bare, status: { pairingCode: "123-456" } }, sendspin).height).toBe(NODE_HEADER + NODE_CALLOUT);
   });
 });
 

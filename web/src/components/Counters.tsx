@@ -1,8 +1,9 @@
 // The diagnostics counters (docs/editor.md#counters): a node box's mark beside its state word, the graph's dropouts
-// badge beside "not realtime", and the panel's tables of every total, an unknown counter by its name and number. What
+// badge beside "not realtime", and the panel's lists of every total (patchbay's KeyValue, the last minute's rise in a
+// row's aside), an unknown counter by its name in code and its number. What
 // each shows is counters.ts's; every mark has its words, never colour alone.
 import type { CounterMark, CounterRow, DropoutBadge } from "../counters";
-import { Badge, WarnMark } from "@mcurcio/patchbay/primitives";
+import { Badge, KeyValue, SectionTitle, WarnMark } from "@mcurcio/patchbay/primitives";
 
 /** The mark alone, where its words are the text beside it. */
 function Glyph() {
@@ -34,31 +35,34 @@ export function DropoutsBadge({ badge }: { badge: DropoutBadge | undefined }) {
   );
 }
 
-/** A panel's table of totals under its heading; nothing without counters (an ear without the feature). */
+/**
+ * A panel's totals under its heading, patchbay's KeyValue: a row per counter, an unknown one's name in code, and a
+ * row whose counter rose in the last minute carrying the mark and how much in its aside; nothing without counters (an
+ * ear without the feature).
+ */
 export function CounterTable({ heading, rows }: { heading: string; rows: CounterRow[] }) {
   if (rows.length === 0) return null;
   return (
-    <div className="counter-table">
-      <h3>{heading}</h3>
-      <table>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.key} className={row.known ? undefined : "counter-unknown"}>
-              <th scope="row" title={row.title}>
-                {row.label}
-              </th>
-              <td>{row.text}</td>
-              <td>
-                {row.warning && (
+    <section className="counter-table">
+      <SectionTitle level={3}>{heading}</SectionTitle>
+      <KeyValue
+        label={heading}
+        rows={rows.map((row) => ({
+          key: row.label,
+          value: row.text,
+          title: row.title,
+          ...(row.known ? {} : { keyFont: "code" }),
+          ...(row.warning
+            ? {
+                aside: (
                   <>
                     <Glyph /> <span className="counter-recent">{row.warningText}</span>
                   </>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+                ),
+              }
+            : {}),
+        }))}
+      />
+    </section>
   );
 }

@@ -30,9 +30,7 @@ function stripComments(text: string): string {
  * their own, only a value one rule or one component sets, or a token picked per state. Each is listed with where it is
  * set.
  */
-const earVariables = new Map<string, string>([
-  ["--state", "editor.css: a node's state class picks its tone"],
-]);
+const earVariables = new Map<string, string>([]);
 
 /** The custom properties a stylesheet declares. */
 function declared(css: string): Set<string> {

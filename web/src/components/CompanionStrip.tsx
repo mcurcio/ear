@@ -3,7 +3,7 @@
 // warning mark while its counter rose in the last minute; and the node panel's list of each one's detail. What each
 // shows is companions.ts's; every state is in text, never in colour alone.
 import type { CompanionBadge } from "../companions";
-import { Badge, WarnMark } from "@mcurcio/patchbay/primitives";
+import { Badge, SectionTitle, WarnMark } from "@mcurcio/patchbay/primitives";
 
 function Dot({ badge }: { badge: CompanionBadge }) {
   return (
@@ -51,7 +51,7 @@ export function CompanionList({ badges }: { badges: CompanionBadge[] }) {
   if (badges.length === 0) return null;
   return (
     <div className="companion-list">
-      <h3>Companions</h3>
+      <SectionTitle level={3}>Companions</SectionTitle>
       <ul>
         {badges.map((badge) => (
           <li key={badge.key}>
