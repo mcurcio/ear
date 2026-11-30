@@ -1,3 +1,20 @@
+## [5.4.0](https://github.com/mcurcio/ear/compare/v5.3.0...v5.4.0) (2026-11-30)
+
+### Features
+
+* **editor:** draw the type meters with patchbay's ReductionMeter, Lamp and MeterRow ([c78f482](https://github.com/mcurcio/ear/commit/c78f482bd2f4ef3d9f9b9c25e59bf1d4ac999014))
+* **editor:** live controls on patchbay's Fader, Knob, NumberStepper and Switch ([cba28d8](https://github.com/mcurcio/ear/commit/cba28d8979703fb5318cd88f170e6e242b31c5ce))
+* **editor:** the inspector's tables, lists and links on patchbay's parts ([6f16c6e](https://github.com/mcurcio/ear/commit/6f16c6e568cead54a23f4955175c345016e1d58c))
+
+### Bug Fixes
+
+* **editor:** a refused tick, status units and a node gone's dropped frames ([db48ace](https://github.com/mcurcio/ear/commit/db48acef660ceea9cc4ff88a4d63c37cd967fe0f))
+
+### Dependencies
+
+* **deps:** upgrade patchbay to 0.15.0 ([3cd6de4](https://github.com/mcurcio/ear/commit/3cd6de4a2c4381c60cfdeff66da8a922c600afd8))
+* **deps:** upgrade patchbay to 0.16.0 ([9a54c27](https://github.com/mcurcio/ear/commit/9a54c27111b6dc27155f048282e8ea6564e1ad0b))
+
 ## [5.3.0](https://github.com/mcurcio/ear/compare/v5.2.0...v5.3.0) (2026-11-30)
 
 ### Features
