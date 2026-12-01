@@ -298,7 +298,9 @@ record, status 0) says the stop is done; a script waiting on ear's exit judges t
   the file, and meanwhile ear's own write of unwritten edits can collide with it.
 - **A raced reader can see ear's text for an instant.** A write swaps ear's text in
   (`renameat2(RENAME_EXCHANGE)`) and then compares what it replaced; if a hand save landed in
-  between, it swaps the hand text back. A reader in that window sees ear's text.
+  between, it swaps the hand text back. A reader in that window sees ear's text. On a filesystem
+  that refuses the swap (NFS) ear compares first and then renames: no early text, but a hand edit
+  or delete landing in between is lost (`docs/graph-file.md#file-safety`).
 - **`ear.conf` is never followed through a symlink** (`ear/unreadable-file`), and nothing is
   written while it is unreadable. `@include` is refused (`ear/include-unsupported`).
 - **The watch event for ear's own write announces nothing**: the disk check compares content,

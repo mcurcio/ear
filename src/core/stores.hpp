@@ -39,7 +39,8 @@ public:
 	/// <distrust|initial> threw: <what>".
 	std::expected<void, std::string> open();
 	/// A write of `text`: narrowed first (so a mode widened since is never kept), then swapped in only if the file
-	/// holds the text last read or written. The error names the file; the adapter's throws pass on.
+	/// holds the text last read or written; on a filesystem that refuses renameat2's flags (NFS) that check comes
+	/// before the rename, unguarded (ConfinedFolder::replaceIf). The error names the file; the adapter's throws pass on.
 	std::expected<void, std::string> write(std::string text);
 	/// The adapter call under way, for a throw's record ("StoreAdapter::read").
 	std::string_view calling = "StoreAdapter";

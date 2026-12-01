@@ -2,7 +2,8 @@
 // folder (docs/writing-a-node-type.md#stores), mode 0600, the library's private key, PSKs and pairing records as
 // opaque blobs, with their audit fields. The framework opens, narrows, judges (whyNotKeyRecord) and creates it
 // (emptyKeyRecord) before the worker runs; this is what the library reads and writes through. Written whole on every
-// save, swapped in only if the file is what the store last read or wrote. Holds secrets: never logged or sent anywhere.
+// save, swapped in only if the file is what the store last read or wrote (unguarded on a filesystem that refuses
+// renameat2's flags, as NFS does: docs/writing-a-node-type.md#stores). Holds secrets: never logged or sent anywhere.
 #pragma once
 #include <cstddef>
 #include <cstdint>

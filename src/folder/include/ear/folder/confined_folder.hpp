@@ -53,6 +53,9 @@ public:
 	/// Puts `text` at `relative` only if it held `expected` (nullopt: nothing there), resolved as
 	/// read() resolves. A file it replaces keeps its mode; one it creates has exactly `createMode`,
 	/// whatever the umask. Error: nothing changed, except as the error says.
+	/// Guarded only where the filesystem takes renameat2's flags. Where it refuses them (NFS), the
+	/// file is compared with `expected` and then the text is renamed over it, unguarded: a write or
+	/// delete made between the compare and the rename is lost (docs/graph-file.md#file-safety).
 	std::expected<ReplaceOutcome, FolderError> replaceIf(const std::string& relative,
 	                                                     const std::optional<std::string>& expected,
 	                                                     std::string_view text, std::size_t maxBytes,

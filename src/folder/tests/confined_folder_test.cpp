@@ -10,7 +10,9 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -23,7 +25,9 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <poll.h>
+#include <sys/eventfd.h>
 #include <sys/inotify.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -88,42 +92,113 @@ constexpr std::uint32_t thisArch = AUDIT_ARCH_AARCH64;
 #error "the NFS stand-in's seccomp filter names x86_64 and aarch64 only"
 #endif
 
+/// How the stand-in answers the calls replaceIf makes once the flagged rename is refused.
+struct WithoutRenameFlags {
+	int plainRenameError = 0;         // nonzero: a rename with no flags fails with this errno
+	int linkError = 0;                // nonzero: linkat fails with this errno
+	std::function<void()> beforeLink; // set: each linkat waits while this runs on the test's thread, then goes on
+};
+
+#ifdef SYS_renameat
+constexpr std::uint32_t plainRenameCall = SYS_renameat;
+#else
+constexpr std::uint32_t plainRenameCall = 0xffffffff; // aarch64 has none: glibc's renameat is renameat2 with no flags
+#endif
+
 /// Runs `work` on a thread of its own whose renameat2 refuses every flag with EINVAL, as the Linux
-/// NFS client does; a renameat2 with no flags (and every other call) goes through. A seccomp filter
-/// binds only the thread that installs it, so the test's own thread is untouched, and the code
-/// under test carries no hook.
-template <class Work> auto onFilesystemWithoutRenameFlags(Work work) {
+/// NFS client does; a rename with no flags, linkat and every other call go through, unless `how`
+/// fails or holds them. A seccomp filter binds only the thread that installs it, so the test's own
+/// thread is untouched, and the code under test carries no hook. A held linkat is a user
+/// notification the test's thread answers (SECCOMP_USER_NOTIF_FLAG_CONTINUE, Linux 5.5) once
+/// `beforeLink` has run, so what it does lands between replaceIf's compare and its link.
+template <class Work> auto onFilesystemWithoutRenameFlags(Work work, const WithoutRenameFlags& how = {}) {
 	// The low 32 bits of the flags argument (little-endian on both architectures).
 	constexpr auto flagsArgument = static_cast<std::uint32_t>(offsetof(seccomp_data, args) + 4 * sizeof(std::uint64_t));
-	std::array<sock_filter, 10> filter{{
+	const auto failWith = [](int error) {
+		return error == 0 ? SECCOMP_RET_ALLOW
+		                  : SECCOMP_RET_ERRNO | (static_cast<std::uint32_t>(error) & SECCOMP_RET_DATA);
+	};
+	const std::uint32_t plainRename = failWith(how.plainRenameError);
+	const std::uint32_t link =
+		how.linkError != 0 ? failWith(how.linkError) : (how.beforeLink ? SECCOMP_RET_USER_NOTIF : SECCOMP_RET_ALLOW);
+	std::array<sock_filter, 13> filter{{
 		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch)),
 		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, thisArch, 1, 0),
 		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
 		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
-		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_renameat2, 1, 0),
-		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, plainRenameCall, 4, 0), // to the plain rename's answer
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_linkat, 4, 0),      // to the link's answer
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_renameat2, 0, 4),   // else allowed
 		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, flagsArgument),
-		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1),
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 3), // no flags: a plain rename, else refused
+		BPF_STMT(BPF_RET | BPF_K, plainRename),
+		BPF_STMT(BPF_RET | BPF_K, link),
 		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
 		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EINVAL),
 	}};
 	const sock_fprog program{static_cast<unsigned short>(filter.size()), filter.data()};
+	const bool holdsLinks = link == SECCOMP_RET_USER_NOTIF;
 	std::optional<decltype(work())> result;
-	std::string refused; // why the filter could not be installed or does not bite
-	std::thread([&] {
+	std::string refused; // why the filter could not be installed, does not bite, or a held call was not answered
+	std::promise<int> listening; // the held calls' descriptor, or -1
+	auto listener = listening.get_future();
+	const int done = ::eventfd(0, EFD_CLOEXEC);
+	REQUIRE(done >= 0);
+	std::thread worker([&] {
+		const auto finish = [&] {
+			const std::uint64_t one = 1;
+			if (::write(done, &one, sizeof one) != sizeof one) refused = "cannot signal the work done";
+		};
+		const unsigned int flags = holdsLinks ? SECCOMP_FILTER_FLAG_NEW_LISTENER : 0;
+		long installed = -1;
 		if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
-		    ::syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, 0, &program) != 0) {
+		    (installed = ::syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, flags, &program)) < 0) {
 			refused = std::string("cannot install the filter: ") + std::strerror(errno);
+			listening.set_value(-1);
+			finish();
 			return;
 		}
+		listening.set_value(holdsLinks ? static_cast<int>(installed) : -1);
 		// The stand-in itself: a flagged rename of names that do not exist is refused for its flag.
 		if (::syscall(SYS_renameat2, AT_FDCWD, "", AT_FDCWD, "", RENAME_NOREPLACE) == 0 || errno != EINVAL) {
 			refused = "the filter let a flagged renameat2 through";
-			return;
+		} else {
+			result.emplace(work());
 		}
-		result.emplace(work());
-	}).join();
+		finish();
+	});
+	// Each held linkat: run beforeLink, then let the call go on. Closing the descriptor ends any call
+	// still held (it fails ENOSYS), so the join below never waits on an unanswered one.
+	if (const int fd = listener.get(); fd >= 0) {
+		for (;;) {
+			std::array<pollfd, 2> ready{{{fd, POLLIN, 0}, {done, POLLIN, 0}}};
+			if (::poll(ready.data(), ready.size(), -1) < 0) {
+				if (errno == EINTR) continue;
+				refused = std::string("cannot wait for a held call: ") + std::strerror(errno);
+				break;
+			}
+			if ((ready[1].revents & POLLIN) != 0) break;
+			if ((ready[0].revents & POLLIN) == 0) continue;
+			seccomp_notif request{};
+			if (::ioctl(fd, SECCOMP_IOCTL_NOTIF_RECV, &request) != 0) {
+				refused = std::string("cannot receive a held call: ") + std::strerror(errno);
+				break;
+			}
+			how.beforeLink();
+			seccomp_notif_resp response{};
+			response.id = request.id;
+			response.flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
+			if (::ioctl(fd, SECCOMP_IOCTL_NOTIF_SEND, &response) != 0) {
+				refused = std::string("cannot let a held call go on: ") + std::strerror(errno);
+				break;
+			}
+		}
+		::close(fd);
+	}
+	worker.join();
+	::close(done);
 	INFO(refused);
+	REQUIRE(refused.empty());
 	REQUIRE(result.has_value());
 	return std::move(*result);
 }
@@ -464,6 +539,59 @@ TEST_CASE("replaceIf() without renameat2's flags leaves a file that holds other 
 	CHECK(std::get<Changed>(*appeared).current == std::optional<std::string>("hand edit"));
 	CHECK(contents(file) == "hand edit");
 	CHECK(names(dir.path() / "folder") == std::vector<std::string>{"ear.conf"});
+}
+
+TEST_CASE("replaceIf() without renameat2's flags meets a file that appears before its link as it is, once",
+          "[folder]") {
+	TempFolder dir{"noflagsappeared"};
+	const auto folder = openFolder(dir.path() / "folder");
+	const auto file = dir.path() / "folder" / "ear.conf";
+	int links = 0;
+	WithoutRenameFlags how;
+	how.beforeLink = [&] {
+		// A hand save lands after replaceIf found nothing there, before its link: the link must
+		// refuse the name, and the retry must answer with the hand's text.
+		if (links++ == 0) write(file, "hand edit");
+	};
+
+	const auto outcome = onFilesystemWithoutRenameFlags(
+		[&] { return folder.replaceIf("ear.conf", std::nullopt, "ear's text", maxBytes); }, how);
+
+	INFO((outcome ? std::string("answered") : outcome.error().detail));
+	REQUIRE(outcome.has_value());
+	REQUIRE(std::holds_alternative<Changed>(*outcome));
+	CHECK(std::get<Changed>(*outcome).current == std::optional<std::string>("hand edit"));
+	CHECK(links == 1);
+	CHECK(contents(file) == "hand edit");
+	CHECK(names(dir.path() / "folder") == std::vector<std::string>{"ear.conf"});
+}
+
+TEST_CASE("replaceIf() without renameat2's flags leaves no staging file when the rename or the link fails",
+          "[folder]") {
+	TempFolder dir{"noflagsfails"};
+	const auto folder = openFolder(dir.path() / "folder");
+	const auto file = dir.path() / "folder" / "ear.conf";
+
+	SECTION("the rename over a file that held what was expected") {
+		write(file, "old");
+		WithoutRenameFlags how;
+		how.plainRenameError = EIO;
+		const auto outcome = onFilesystemWithoutRenameFlags(
+			[&] { return folder.replaceIf("ear.conf", std::string("old"), "new", maxBytes); }, how);
+		REQUIRE_FALSE(outcome.has_value());
+		CHECK(outcome.error().detail.find(std::strerror(EIO)) != std::string::npos);
+		CHECK(contents(file) == "old");
+		CHECK(names(dir.path() / "folder") == std::vector<std::string>{"ear.conf"});
+	}
+	SECTION("the link where nothing was") {
+		WithoutRenameFlags how;
+		how.linkError = EIO;
+		const auto outcome = onFilesystemWithoutRenameFlags(
+			[&] { return folder.replaceIf("ear.conf", std::nullopt, "new", maxBytes); }, how);
+		REQUIRE_FALSE(outcome.has_value());
+		CHECK(outcome.error().detail.find(std::strerror(EIO)) != std::string::npos);
+		CHECK(names(dir.path() / "folder").empty());
+	}
 }
 
 // --- restrictMode() ---
