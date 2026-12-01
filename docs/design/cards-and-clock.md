@@ -92,10 +92,6 @@ on the node handle, carried by the framework on the next cycle, as an in-place c
 
 ## 4. Checks owed on real hardware (the MOTU 24Ao, the `ear-on-talos` skill)
 
-- [U] A real USB card at `quantum-limit` = the block size (`docs/engine.md#the-quantum-guard`; moved here from slice
-  3b's page when it was built). Proven on the test card and on RTP receivers at 44.1 and 96 kHz; if the MOTU will not
-  run at that limit, the limit goes back to `max(block, 8192)` and the refusal of force and lock properties stays the
-  guard.
 - [U] Drift tracking of a following card, and follower resyncs at a 256-frame quantum: USB cards report their pointer
   at URB granularity, so the follower's "delay too big" resync can fire and click; `api.alsa.headroom` and the period
   size are the knobs.

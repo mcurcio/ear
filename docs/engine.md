@@ -132,8 +132,8 @@ and a filter's connect flags.
 | context | `default.clock.min-quantum` | the block size | The block size: the graph never picks another quantum ([the clock](#the-clock)) | the least quantum the graph picks | "Blocks process at the graph frequency and block size" |
 | context | `default.clock.max-quantum` | the block size | The block size: the graph never picks another quantum ([the clock](#the-clock)) | the most quantum the graph picks | "Blocks process at the graph frequency and block size" |
 | context | `clock.power-of-two-quantum` | `false` | Unset, the engine rounds the quantum down to a power of two, so a block size of 480 would run as 256 ([the clock](#the-clock)) | the quantum is not rounded down to a power of two | "A block size that is not a power of two runs as itself" |
-| context | `default.clock.quantum-floor` | the block size | PipeWire clamps a forced quantum to the floor and the limit (defaults 4 and 8192), not to the min and max ([the quantum guard](#the-quantum-guard)) | the least a forced quantum is clamped to | "The quantum floor and limit are the block size: a node forcing a larger or a smaller quantum leaves every cycle at the block size" |
-| context | `default.clock.quantum-limit` | the block size | As the floor; and `module-adapter` hands it to every adapter, so a card takes its ALSA buffer from a period count instead ([the quantum guard](#the-quantum-guard)) | the most a forced quantum is clamped to; module-adapter's `clock.quantum-limit`, which sizes an ALSA buffer without a period count | "The quantum floor and limit are the block size: a node forcing a larger or a smaller quantum leaves every cycle at the block size" |
+| context | `default.clock.quantum-floor` | the block size | PipeWire clamps a forced quantum to the floor and the limit (defaults 4 and 8192), not to the min and max ([the quantum guard](#the-quantum-guard)) | the least a forced quantum is clamped to | "The quantum floor is the block size: a node forcing a smaller quantum leaves every cycle at the block size" |
+| context | `default.clock.quantum-limit` | `quantumLimit(the block size)` | `module-adapter` hands it to every adapter as `clock.quantum-limit`, and the converter sizes its buffers by it: a card that matches its rate needs a little more than a block to resample in ([the quantum guard](#the-quantum-guard)) | the most a forced quantum is clamped to; each adapter's converter buffers and an ALSA buffer (4 x it, capped by the hardware) | "Every sample sent to a card that matches its rate to the internal clock reaches it, resampled and never cut" |
 | internal clock | `factory.name` | `support.node.driver` | The dummy driver: ear's internal clock, the graph's one driver whatever links or fails ([the internal clock](#the-internal-clock)) | a driver on a timer, with no device | "Every block is in the ear.graph group and processes on the dummy driver alone" |
 | internal clock | `node.name` | `Dummy-Driver` | How the tests and the logs find it ([the internal clock](#the-internal-clock)) | nothing | "Every block is in the ear.graph group and processes on the dummy driver alone" |
 | internal clock | `priority.driver` | `200000` | The highest of every driver's, so the dummy collects the group and everything linked to it first ([the internal clock](#the-internal-clock)) | PipeWire walks drivers in its order: above a card's, so a linked card follows | "A playback card becomes ready, every channel's link active, and then follows, the internal clock driving it and every port block" |
@@ -155,8 +155,6 @@ and a filter's connect flags.
 | card | `node.name` | `<node>.playback or <node>.capture` | The engine companion's name ([engine companions](#engine-companions)) | how the lifecycle names its links' node | "A card joins its block by the block's id: beside an older block of the same name it reaches only the newer" |
 | card | `node.always-process` | `true` | Alone, before it is linked, it runs as its own driver ([engine companions](#engine-companions)) | it runs alone before it is linked, so RUNNING means its PCM runs | "A card running alone holds no port block: they stay on the dummy until it is ready" |
 | card | `priority.driver` | `1` | `cardPriority` (`engine_names.hpp`) must stay below the internal clock's ([the internal clock](#the-internal-clock)) | below the internal clock's 200000, so linked it follows | "A playback card becomes ready, every channel's link active, and then follows, the internal clock driving it and every port block" |
-| card | `api.alsa.period-size` | the block size | With no period count `alsa-pcm.c` caps the buffer at 4 x `clock.quantum-limit`, 4 blocks ([the quantum guard](#the-quantum-guard)) | with `api.alsa.period-num`, the ALSA buffer | "A card's engine node carries no property that forces or locks the graph's quantum or rate, keeps the adapters' old quantum limit for its ALSA buffer, and the extra properties refuse every clock property" |
-| card | `api.alsa.period-num` | `cardPeriods(the block size)` | So the buffer stays what it was under the old limit of 8192 ([the quantum guard](#the-quantum-guard)) | the ALSA buffer, not 4 x `clock.quantum-limit` | "A card's engine node carries no property that forces or locks the graph's quantum or rate, keeps the adapters' old quantum limit for its ALSA buffer, and the extra properties refuse every clock property" |
 | card seam | `clock.name` | `clock.system.monotonic-raw` | `clocklessCardProperties()`, for CI's test card alone, which has no oscillator: matching would never settle. A real card keeps matching on ([sound cards](#sound-cards)) | a follower whose `clock.name` is its driver's turns rate matching off | "What a port block sends to inside output to_card.2 lands on the card's channel 2" |
 | RTP receiver | `remote.name` | `internal` | After `pw_context_connect_self` nothing registers the core object, so the module calls `pw_context_connect` with its `remote.name`; unset, that is the daemon's socket, which ear does not serve. `internal` is protocol-native's connection to the local context (`module-rtp-source.c:671-679`, `module-protocol-native.c:1336-1350`) ([RTP receivers](#rtp-receivers)) | the module's connection is to ear's own context | "A receiver is ready once, every channel's link active, and it and the block follow the Dummy-Driver" |
 | RTP receiver | `source.ip` | the rtp node's address | `0.0.0.0` binds any address. A multicast group is joined on the default interface and the socket binds the group's address. Any other address binds any address and `connect()`s to `source.ip:source.port`, so it hears only that sender, and only from a source port equal to the receiving port (`module-rtp-source.c:277-283, 314-319`) ([RTP receivers](#rtp-receivers)) | the address the socket binds or connects to | "L24 at the graph rate: channel 1 reaches from_rtp.1 and channel 2 from_rtp.2" |
@@ -249,36 +247,34 @@ The graph has one quantum and one rate, the driver's, and every block is made fo
 size (`maxBlock`): a cycle longer than that the block cannot run, so it writes zeros. A node that
 carries `node.force-quantum` (or `node.force-rate`, `node.lock-quantum`, `node.lock-rate`) asks the
 driver for its own, and PipeWire clamps a forced quantum to `[quantum-floor, quantum-limit]`
-(`context.c`), not to `min-quantum`/`max-quantum`. So two guards keep every cycle at the block size:
+(`context.c`), not to `min-quantum`/`max-quantum`. So the guard keeps every cycle at the block size where nodes are
+made, and the floor backs it for a shorter one:
 
-- **`quantum-floor` and `quantum-limit` are the block size**, so even a forced quantum is clamped
-  back to it (`engine_test.cpp` forces four blocks, and a quarter block, on a node in the group: with
-  the old limit of 8192 every block stopped running at four blocks; with both at the block size every
-  cycle stays one block).
-- **No engine companion carries a clock property.** ear builds every property it gives a card or a
+- **No node ear makes carries a clock property.** ear builds every property it gives a block, a card or a
   receiver from closed grammars and sets none of these ([never](#properties-ear-never-sets));
   `AlsaSoundCards`' test seam (its `extra` properties) refuses each with `std::invalid_argument`
   rather than stripping it after the fact, and refuses as well what would take driving from the
-  internal clock.
+  internal clock. Nothing else in ear's process makes a node, so no forced quantum can arise.
+- **`quantum-floor` is the block size**, so even a forced shorter quantum is clamped back to it
+  (`engine_test.cpp` forces a quarter block on a node in the group: every cycle stays one block).
 
-**A card's ALSA buffer does not follow the limit.** `module-adapter` hands every node it makes the
-graph's limit as `clock.quantum-limit`, and an ALSA node with no period count caps its buffer at
-`min(hardware maximum, 4 x clock.quantum-limit)` (`alsa-pcm.c`, `spa_alsa_set_format`): at a
-256-frame block that is 1024 frames (about 21 ms, with `max_delay` half of it), where the old limit
-gave 32768. So `AlsaSoundCards` makes every card with `api.alsa.period-size` = the block size and
-`api.alsa.period-num` = `cardPeriods(block)` ([the table](#properties-ear-sets)), which takes ALSA's
-period-count path instead (`pw_context_update_properties` after creation does not change what
-`module-adapter` reads on 1.4.2, so raising the limit later is no way out). ALSA
-halves a batch card's period (a USB card such as the MOTU: block / 2, as before), so a batch card's
-buffer is again `min(hardware maximum, 4 x max(block, 8192))` frames, its period and headroom (and
-so its latency) unchanged; a card that is not batch gets periods of one block and twice that buffer,
-capped by the hardware (the test card: 65536 frames, 256 periods of 256, where it had 32768). ALSA's
-info log shows it (`PIPEWIRE_DEBUG="2,spa.alsa:4"`, [PipeWire's log level](output-records.md#pipewires-log-level):
-`buffer frames ..., period frames ..., periods ...`); `sound_card_test.cpp` pins the properties.
+**The limit is the converters' room, not a guard.** `quantum-limit` is `quantumLimit(block)`: PipeWire's own 8192,
+and at least two blocks. `module-adapter` hands every node it makes the limit as `clock.quantum-limit`
+(`module-adapter.c`, overwriting any the node asks for; `quantumLimit` in `engine.hpp`), and the adapter's converter sizes its buffers by it
+(`audioconvert.c`). A card that matches its rate to the internal clock resamples all the time, and a rate correction
+asks for a little more than a block in a cycle; with the limit at the block size (ear 5.0 to 5.5.1) the converter
+dropped what did not fit, about 16 frames a cycle at a 512 block, so the card's buffer drained and its ALSA node
+padded it with silence about four times a second (`sound_card_test.cpp` holds the ramp's every sample through a
+card whose rate correction drifts by per cents; at the block size it lost hundreds of runs of samples). The same
+limit sizes an ALSA buffer: `min(hardware maximum, 4 x clock.quantum-limit)` (`alsa-pcm.c`, `spa_alsa_set_format`),
+32768 frames at a block up to 4096, and ALSA's info log shows it (`PIPEWIRE_DEBUG="2,spa.alsa:4"`,
+[PipeWire's log level](output-records.md#pipewires-log-level): `buffer frames ..., period frames ..., periods ...`).
+*Why the limit is no longer the block size:* it is one PipeWire setting with two meanings, the
+largest forced quantum and every adapter's buffer size, and only the second is ear's to need; the first is kept out
+where nodes are made.
 
-Cards (the test card) and RTP receivers run at that limit, a receiver whose sender is at 44.1 kHz
-or 96 kHz into a 48 kHz graph included (`sound_card_test.cpp`, `rtp_receiver_test.cpp`). A real
-card at that limit is checked only on the hardware (the `ear-on-talos` skill).
+Cards (the test card, with and without rate matching) and RTP receivers run at that limit, a receiver whose sender is
+at 44.1 kHz or 96 kHz into a 48 kHz graph included (`sound_card_test.cpp`, `rtp_receiver_test.cpp`).
 
 ### The internal clock
 

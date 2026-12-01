@@ -26,6 +26,11 @@ struct EngineSettings {
 struct EngineError {
 	std::string detail;
 };
+/// The engine's default.clock.quantum-limit for a block size: PipeWire's own default, 8192, and at least two blocks.
+/// module-adapter hands it to every adapter, whose converter sizes its buffers by it, so it is the room a converter
+/// following a clock has to resample in; the floor, not the limit, keeps a forced quantum from shortening the cycle
+/// (docs/engine.md#the-quantum-guard).
+std::uint32_t quantumLimit(std::uint32_t blockSize) noexcept;
 /// How the thread that runs the port blocks' process() is scheduled.
 struct Scheduling {
 	bool realtime;

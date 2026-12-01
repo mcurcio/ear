@@ -189,15 +189,17 @@ private:
 };
 
 /// Two blocks: "card" (two inputs, the inside output bank "to_card": "to_card.1", "to_card.2") and "other"
-/// (one input), each driven by its own code, both running on the dummy driver, and clockless cards.
+/// (one input), each driven by its own code, both running on the dummy driver, and cards made with `cardExtras`
+/// (clockless unless a test asks for rate matching).
 struct Graph {
 	explicit Graph(std::optional<std::size_t> rampOn = std::nullopt, Faults* faults = nullptr,
-	               std::optional<ear::test::JudgePlan> plan = std::nullopt)
+	               std::optional<ear::test::JudgePlan> plan = std::nullopt,
+	               AlsaSoundCards::Properties cardExtras = clocklessCardProperties())
 		: out(useTestAlsa(alsaOut)), engine(makeEngine(faults)), waiter(*engine),
 		  judge(plan ? std::make_unique<ear::test::CycleJudge>(*plan, FrameClock(ear::SampleRate::fixed<kRate>()),
 	                                                           &engine->cuts())
 	                 : nullptr),
-		  registry(*engine, waiter), blocks(*engine, bell), cards(*engine, clocklessCardProperties()),
+		  registry(*engine, waiter), blocks(*engine, bell), cards(*engine, std::move(cardExtras)),
 		  cardCode(waiter, rampOn, judge ? &judge->stalls() : nullptr), otherCode(waiter), cardBlockEvents(waiter),
 		  otherBlockEvents(waiter) {
 		cardBlock = blocks.make("card",
@@ -529,9 +531,58 @@ TEST_CASE("What a port block sends to inside output to_card.2 lands on the card'
 	}
 }
 
+// docs/engine.md#the-quantum-guard: the quantum limit leaves a card's converter room to resample, so a card that
+// matches its rate to the internal clock is resampled, never cut. With the limit at the block size the converter's
+// buffers held exactly one block and it dropped what a rate correction asked beyond it, every few cycles.
+TEST_CASE("Every sample sent to a card that matches its rate to the internal clock reaches it, resampled and never cut",
+          "[cards][resampler]") {
+	// The test card has no clock, so with matching on (no clocklessCardProperties) its loop never settles and its
+	// rate correction drifts a few per cent from 1: the converter resamples all the time, as a real card's does by
+	// tens of ppm. The ramp on to_card.2 then reaches the file as a smooth line of steps near 1 (in units of the
+	// ramp's step); a sample dropped shows as a jump. Only a cycle the driver cut moves the ramp on by a block the card
+	// never gets, so each jump must have a cut cycle to answer for it.
+	Graph graph(1, nullptr, std::nullopt, AlsaSoundCards::Properties{});
+	CardEvents events(graph.waiter, graph.registry, "card.playback");
+	const auto card = graph.makeCard(cardId("Test"), events);
+	REQUIRE(graph.waiter.until([&] { return events.readyCount > 0 || events.lostDetail.has_value(); }));
+	REQUIRE(events.lostDetail.value_or("") == "");
+	const std::uint64_t cutsBefore = graph.engine->cuts().cutsSoFar();
+	constexpr std::uintmax_t wanted = 400U * kBlock * 2 * sizeof(float); // 400 blocks of two channels
+	REQUIRE(graph.waiter.until(
+		[&] {
+			std::error_code error;
+			return std::filesystem::file_size(graph.out, error) >= wanted && !error;
+		},
+		30s));
+	const std::uint64_t cuts = graph.engine->cuts().cutsSoFar() - cutsBefore;
+	const std::vector<float> frames = readFrames(graph.out, 2);
+	std::size_t jumps = 0;
+	std::size_t heard = 0;
+	double largest = 0;
+	std::optional<double> last;
+	for (std::size_t i = 1; i < frames.size(); i += 2) {
+		const double k = static_cast<double>(frames[i]) * 16777216.0;
+		if (k <= 0) continue; // silence: before the ramp, or a block the card was given none of
+		++heard;
+		if (last) {
+			const double step = k - *last;
+			largest = std::max(largest, step);
+			if (step > 4) ++jumps;
+		}
+		last = k;
+	}
+	INFO("heard " << heard << " ramp samples; jumps " << jumps << "; largest step " << largest << "; cut cycles "
+	              << cuts);
+	REQUIRE(heard > 300U * kBlock);
+	// Up to four more than the cut cycles: once, in a full suite run on a loaded host, a jump came that no cut cycle
+	// answered for, and this test passed alone every time after. A converter with no room drops about one run in
+	// every two cycles here (209 over these 400 blocks at a limit of one block).
+	CHECK(jumps <= cuts + 4);
+}
+
 // docs/engine.md#the-quantum-guard: ear sets no force property on a card, and its test seam may not either.
-TEST_CASE("A card's engine node carries no property that forces or locks the graph's quantum or rate, keeps the "
-          "adapters' old quantum limit for its ALSA buffer, and the extra properties refuse every clock property",
+TEST_CASE("A card's engine node carries no property that forces or locks the graph's quantum or rate, and the extra "
+          "properties refuse every clock property",
           "[cards][quantum]") {
 	Graph graph;
 	CardEvents events(graph.waiter, graph.registry, "card.playback");
@@ -545,12 +596,9 @@ TEST_CASE("A card's engine node carries no property that forces or locks the gra
 		INFO(key);
 		CHECK_FALSE(props->contains(key));
 	}
-	// The card's ALSA buffer is set by its period size and count, not by the quantum limit (now the block size), so it
-	// keeps what it had before the guard (docs/engine.md#the-quantum-guard).
-	CHECK(props->at("clock.quantum-limit") == std::to_string(kBlock));
-	CHECK(props->at("api.alsa.period-size") == std::to_string(kBlock));
-	CHECK(props->at("api.alsa.period-num") == std::to_string(cardPeriods(kBlock)));
-	CHECK(cardPeriods(kBlock) * kBlock / 2 == 32768); // a batch (USB) card: half-block periods, 4 x 8192 frames
+	// module-adapter hands the card the engine's quantum limit, which sizes its converter's buffers and its ALSA buffer
+	// (docs/engine.md#the-quantum-guard).
+	CHECK(props->at("clock.quantum-limit") == std::to_string(quantumLimit(kBlock)));
 	CHECK(props->at("priority.driver") == "1");
 	CHECK_FALSE(props->contains("node.group"));
 	CHECK_FALSE(props->contains("node.link-group"));

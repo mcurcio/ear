@@ -137,6 +137,7 @@ bool flushDenormalsOnDataThread(pw_data_loop* dataLoop) {
 pw_properties* contextProperties(const EngineSettings& settings) {
 	const auto rate = std::to_string(settings.graphFrequency.hz());
 	const auto block = std::to_string(settings.blockSize);
+	const auto limit = std::to_string(quantumLimit(settings.blockSize));
 	return PropertySet<Home::context>({{property<Home::context>("config.name"), settings.configFile.string()},
 	                                   {property<Home::context>("default.clock.rate"), rate},
 	                                   {property<Home::context>("default.clock.allowed-rates"), "[ " + rate + " ]"},
@@ -144,7 +145,7 @@ pw_properties* contextProperties(const EngineSettings& settings) {
 	                                   {property<Home::context>("default.clock.min-quantum"), block},
 	                                   {property<Home::context>("default.clock.max-quantum"), block},
 	                                   {property<Home::context>("default.clock.quantum-floor"), block},
-	                                   {property<Home::context>("default.clock.quantum-limit"), block},
+	                                   {property<Home::context>("default.clock.quantum-limit"), limit},
 	                                   {property<Home::context>("clock.power-of-two-quantum"), "false"}})
 	    .release();
 }
@@ -185,6 +186,8 @@ struct Engine::Impl {
 		if (stopHandler) stopHandler();
 	}
 };
+
+std::uint32_t quantumLimit(std::uint32_t blockSize) noexcept { return std::max(8192U, 2 * blockSize); }
 
 std::expected<std::unique_ptr<Engine>, EngineError> Engine::create(const EngineSettings& settings) {
 	// First: every callback from here on reports to the engine's Faults, and this is the main loop's thread. One engine
