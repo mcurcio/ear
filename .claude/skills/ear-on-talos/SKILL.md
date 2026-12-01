@@ -322,7 +322,18 @@ args change.
      climb.
    - Follower resyncs at a 256-frame quantum: a USB card reports its pointer at URB granularity, so
      the follower's "delay too big" resync can fire and click. Count them in the log over an hour of
-     playback. If they come, raise `api.alsa.headroom` (frames of extra buffer) or the period size
+     playback.
+     **Seen 2026-11-30** (ear 5.5.0, block 512 at 48 kHz, hawking): from boot, about 4 resyncs a
+     second, logged once per ~2 s as `hw:CARD=D24Ao,DEV=0p: follower avail:304..383 delay:304..383
+     target:768 thr:512, resync (7-9 suppressed)`. Target 768 is the block plus a batch card's
+     one-period headroom (256); PipeWire 1.4.2 resyncs once the delay is more than 384 frames under
+     it (`max_resync`, `alsa-pcm.c`). Every one was on the low side (silence added, never a rewind),
+     so between resyncs the card's buffer drained about 3.4% faster than the follower refilled it,
+     while the graph itself ran at 48.0 kHz (control-port counters: no stalls, cut cycles or
+     overruns). Each resync also resets the follower's rate-match loop. The cause is open: ear 5.5.0
+     ignored `PIPEWIRE_DEBUG` (fixed after it: `docs/output-records.md#pipewires-log-level`), so
+     the run with it (mcurcio/iac PR 505) logged nothing more. Next: rerun with the fixed ear and
+     read the ALSA node's rate-match lines. If they come, raise `api.alsa.headroom` (frames of extra buffer) or the period size
      (`api.alsa.period-size`) on the card's adapter; both are adapter properties, so a change is a
      code change to `AlsaCardBody` (`sound_cards.cpp`), not a graph setting yet.
    - The quantum limit at the block size (`docs/engine.md#the-quantum-guard`; CI checks only the

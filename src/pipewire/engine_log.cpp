@@ -14,8 +14,12 @@
 #include <cstring>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
+#include <fnmatch.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
 
@@ -165,20 +169,99 @@ void logPlain(void* object, spa_log_level level, const char* file, int line, con
 	va_end(args);
 }
 
-/// Topics follow the log's one level (has_custom_level stays false).
-void topicInit(void* /*object*/, spa_log_topic* /*topic*/) noexcept {}
+/// One `PIPEWIRE_DEBUG` level: a digit 0 to 5 or one of PipeWire's letters (`parse_log_level`, pipewire's log.c).
+std::optional<spa_log_level> parseLevel(std::string_view text) {
+	if (text.size() == 1) {
+		switch (text[0]) {
+		case 'X':
+		case 'F':
+			return SPA_LOG_LEVEL_NONE;
+		case 'E':
+			return SPA_LOG_LEVEL_ERROR;
+		case 'W':
+		case 'N':
+			return SPA_LOG_LEVEL_WARN;
+		case 'I':
+			return SPA_LOG_LEVEL_INFO;
+		case 'D':
+			return SPA_LOG_LEVEL_DEBUG;
+		case 'T':
+			return SPA_LOG_LEVEL_TRACE;
+		default:
+			break;
+		}
+	}
+	if (text.empty() || text.size() > 2) return std::nullopt;
+	unsigned value = 0;
+	for (const char c : text) {
+		if (c < '0' || c > '9') return std::nullopt;
+		value = value * 10 + static_cast<unsigned>(c - '0');
+	}
+	if (value > SPA_LOG_LEVEL_TRACE) return std::nullopt;
+	return static_cast<spa_log_level>(value);
+}
+
+/// A topic pattern of `PIPEWIRE_DEBUG` and its level.
+struct TopicLevel {
+	std::string glob;
+	spa_log_level level;
+};
+
+/// The topic patterns `install` last read, in their order. Written only by `install` on the main thread before any
+/// engine loads a plugin; read by `topicInit`, which plugins call as they are made.
+std::vector<TopicLevel>& topicLevels() {
+	static std::vector<TopicLevel> levels;
+	return levels;
+}
+
+/// The `<glob>:<level>` tokens of `PIPEWIRE_DEBUG`, as PipeWire's own `parse_log_string` reads them (comma-separated,
+/// split at the first colon). The bare level and every invalid token are PipeWire's: `pw_log_set_level_string` sets
+/// the one and warns of the others.
+std::vector<TopicLevel> parseTopicLevels(std::string_view text) {
+	std::vector<TopicLevel> levels;
+	while (!text.empty()) {
+		const std::size_t comma = text.find(',');
+		const std::string_view token = text.substr(0, comma);
+		text = comma == std::string_view::npos ? std::string_view{} : text.substr(comma + 1);
+		const std::size_t colon = token.find(':');
+		if (colon == std::string_view::npos) continue;
+		if (const auto level = parseLevel(token.substr(colon + 1))) {
+			levels.push_back({std::string(token.substr(0, colon)), *level});
+		}
+	}
+	return levels;
+}
+
+/// A plugin's topic takes the level of the first pattern it matches, as PipeWire's own log gives it
+/// (`update_topic_level`); any other follows the log's one level.
+void topicInit(void* /*object*/, spa_log_topic* topic) noexcept {
+	if (topic == nullptr || topic->topic == nullptr) return;
+	for (const TopicLevel& pattern : topicLevels()) {
+		if (::fnmatch(pattern.glob.c_str(), topic->topic, 0) != 0) continue;
+		topic->level = pattern.level;
+		topic->has_custom_level = true;
+		return;
+	}
+	topic->level = pw_log_get()->level;
+	topic->has_custom_level = false;
+}
 
 } // namespace
 
 EngineLog::EngineLog() { ring(); }
 
-EngineLog& EngineLog::install() {
+EngineLog& EngineLog::install(std::string_view pipewireDebug) {
 	static EngineLog instance;
+	topicLevels() = parseTopicLevels(pipewireDebug);
 	installLog<LogCallbacks{.log = realtimeFunction<&logPlain>,
 	                        .logv = realtimeFunction<&logv>,
 	                        .logt = realtimeFunction<&logt>,
 	                        .logtv = realtimeFunction<&logtv>,
 	                        .topicInit = realtimeFunction<&topicInit>}>(SPA_LOG_LEVEL_WARN);
+	// The level, and the patterns for PipeWire's own topics (pw.*), as pw_init sets them when it makes its own log:
+	// with ear's log already set, pw_init never reads PIPEWIRE_DEBUG. Empty, it puts back warn and no patterns.
+	const std::string text(pipewireDebug);
+	pw_log_set_level_string(text.c_str());
 	setAlsaErrorHandler(realtimeFunction<&alsaError>);
 	return instance;
 }

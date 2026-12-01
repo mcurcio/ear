@@ -344,7 +344,10 @@ int main(int argc, char** argv) {
 	ear::control::StatusLog log(lines);
 	log.subscribeLines(feed);
 	log.subscribeGraphDiagnostics(feed);
-	ear::pipewire::EngineLog& engineLog = ear::pipewire::EngineLog::install();
+	// PipeWire's own debugging variable sets its log's level and topic levels (docs/output-records.md#pipewires-log-level).
+	const char* const pipewireDebug = std::getenv("PIPEWIRE_DEBUG");
+	ear::pipewire::EngineLog& engineLog =
+		ear::pipewire::EngineLog::install(pipewireDebug != nullptr ? pipewireDebug : "");
 	capture->watch(engineLog.bell(), [&] { engineLog.drain(log); });
 	capture->start([&](ear::output::DescriptorCapture::Line line) {
 		log.log({.level = line.source == "stderr" ? ear::LogLevel::warn : ear::LogLevel::info,
