@@ -1,3 +1,9 @@
+## [5.5.1](https://github.com/mcurcio/ear/compare/v5.5.0...v5.5.1) (2026-12-01)
+
+### Bug Fixes
+
+* **pipewire:** honor PIPEWIRE_DEBUG in ear's engine log ([397c208](https://github.com/mcurcio/ear/commit/397c2083e719e6efccf5213fedcce189e78d2050))
+
 ## [5.5.0](https://github.com/mcurcio/ear/compare/v5.4.0...v5.5.0) (2026-11-30)
 
 ### Features
