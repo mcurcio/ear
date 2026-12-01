@@ -1,3 +1,9 @@
+## [5.5.2](https://github.com/mcurcio/ear/compare/v5.5.1...v5.5.2) (2026-12-01)
+
+### Bug Fixes
+
+* **pipewire:** give card converters room to resample, ending follower resyncs ([8437197](https://github.com/mcurcio/ear/commit/843719729324b6f9b3b2ec47739133065ff35ca1))
+
 ## [5.5.1](https://github.com/mcurcio/ear/compare/v5.5.0...v5.5.1) (2026-12-01)
 
 ### Bug Fixes
