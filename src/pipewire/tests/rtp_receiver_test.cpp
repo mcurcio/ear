@@ -475,10 +475,9 @@ TEST_CASE("L16 sent at 44100 into the 48000 graph is resampled", "[rtp][channels
 	checkTwoTones(RtpPcm::l16, RtpEncoding::l16, 44100);
 }
 
-// docs/engine.md#the-quantum-guard: the quantum limit is the block size, so a receiver whose sender runs faster than
-// the graph must still fit a whole cycle's input in its buffers.
-TEST_CASE("L24 sent at 96000 into the 48000 graph is resampled with the quantum limit at the block size",
-          "[rtp][channels][quantum]") {
+// docs/engine.md#the-quantum-guard: a receiver whose sender runs faster than the graph takes two of its samples for
+// each of the graph's, within the converter's room.
+TEST_CASE("L24 sent at 96000 into the 48000 graph is resampled", "[rtp][channels][quantum]") {
 	checkTwoTones(RtpPcm::l24, RtpEncoding::l24, 96000);
 }
 

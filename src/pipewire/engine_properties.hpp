@@ -93,8 +93,10 @@ inline constexpr std::string_view oneDataLoop = "S3: the engine has one data loo
 												"blocks, a sound card and an RTP receiver all run on it";
 inline constexpr std::string_view rateAndBlock = "Blocks process at the graph frequency and block size";
 inline constexpr std::string_view notPowerOfTwo = "A block size that is not a power of two runs as itself";
-inline constexpr std::string_view quantumGuard = "The quantum floor and limit are the block size: a node forcing a "
-												 "larger or a smaller quantum leaves every cycle at the block size";
+inline constexpr std::string_view quantumGuard =
+	"The quantum floor is the block size: a node forcing a smaller quantum leaves every cycle at the block size";
+inline constexpr std::string_view cardResampled =
+	"Every sample sent to a card that matches its rate to the internal clock reaches it, resampled and never cut";
 inline constexpr std::string_view group =
 	"Every block is in the ear.graph group and processes on the dummy driver alone";
 inline constexpr std::string_view bothClocks =
@@ -115,9 +117,6 @@ inline constexpr std::string_view cardChannels =
 	"What a port block sends to inside output to_card.2 lands on the card's channel 2";
 inline constexpr std::string_view cardCannotOpen =
 	"A card that cannot open is lost after make returns, its node already gone, and the blocks keep running";
-inline constexpr std::string_view cardBuffer =
-	"A card's engine node carries no property that forces or locks the graph's quantum or rate, keeps the adapters' "
-	"old quantum limit for its ALSA buffer, and the extra properties refuse every clock property";
 inline constexpr std::string_view receiverReady =
 	"A receiver is ready once, every channel's link active, and it and the block follow the Dummy-Driver";
 inline constexpr std::string_view receiverJoins = "A receiver joins its block by the block's id: beside an older block "
@@ -160,7 +159,8 @@ inline constexpr std::array engineProperties = std::to_array<PropertyRow>({
 	{Home::context, "default.clock.max-quantum", "the block size", "the-clock", pinned::rateAndBlock},
 	{Home::context, "clock.power-of-two-quantum", "false", "the-clock", pinned::notPowerOfTwo},
 	{Home::context, "default.clock.quantum-floor", "the block size", "the-quantum-guard", pinned::quantumGuard},
-	{Home::context, "default.clock.quantum-limit", "the block size", "the-quantum-guard", pinned::quantumGuard},
+	{Home::context, "default.clock.quantum-limit", "quantumLimit(the block size)", "the-quantum-guard",
+     pinned::cardResampled},
 	// engine.conf, context.objects: the internal clock.
 	{Home::internalClock, "factory.name", "support.node.driver", "the-internal-clock", pinned::group},
 	{Home::internalClock, "node.name", "Dummy-Driver", "the-internal-clock", pinned::group},
@@ -185,8 +185,6 @@ inline constexpr std::array engineProperties = std::to_array<PropertyRow>({
 	{Home::card, "node.name", "<node>.playback or <node>.capture", "engine-companions", pinned::cardJoins},
 	{Home::card, "node.always-process", "true", "engine-companions", pinned::cardAlone},
 	{Home::card, "priority.driver", "1", "the-internal-clock", pinned::cardFollows},
-	{Home::card, "api.alsa.period-size", "the block size", "the-quantum-guard", pinned::cardBuffer},
-	{Home::card, "api.alsa.period-num", "cardPeriods(the block size)", "the-quantum-guard", pinned::cardBuffer},
 	{Home::cardSeam, "clock.name", "clock.system.monotonic-raw", "sound-cards", pinned::cardChannels},
 	// An RTP receiver's module arguments.
 	{Home::rtpReceiver, "remote.name", "internal", "rtp-receivers", pinned::receiverReady},

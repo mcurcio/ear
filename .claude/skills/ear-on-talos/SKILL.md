@@ -320,31 +320,22 @@ args change.
      With `PIPEWIRE_DEBUG="2,spa.alsa:4"` (in the pod's env) the ALSA node logs its rate match and
      delay; the correction should stay within the MOTU's crystal's tolerance (tens of ppm), not
      climb.
-   - Follower resyncs at a 256-frame quantum: a USB card reports its pointer at URB granularity, so
-     the follower's "delay too big" resync can fire and click. Count them in the log over an hour of
-     playback.
-     **Seen 2026-11-30** (ear 5.5.0, block 512 at 48 kHz, hawking): from boot, about 4 resyncs a
-     second, logged once per ~2 s as `hw:CARD=D24Ao,DEV=0p: follower avail:304..383 delay:304..383
-     target:768 thr:512, resync (7-9 suppressed)`. Target 768 is the block plus a batch card's
-     one-period headroom (256); PipeWire 1.4.2 resyncs once the delay is more than 384 frames under
-     it (`max_resync`, `alsa-pcm.c`). Every one was on the low side (silence added, never a rewind),
-     so between resyncs the card's buffer drained about 3.4% faster than the follower refilled it,
-     while the graph itself ran at 48.0 kHz (control-port counters: no stalls, cut cycles or
-     overruns). Each resync also resets the follower's rate-match loop. The cause is open: ear 5.5.0
-     ignored `PIPEWIRE_DEBUG` (fixed after it: `docs/output-records.md#pipewires-log-level`), so
-     the run with it (mcurcio/iac PR 505) logged nothing more. Next: rerun with the fixed ear and
-     read the ALSA node's rate-match lines. If they come, raise `api.alsa.headroom` (frames of extra buffer) or the period size
-     (`api.alsa.period-size`) on the card's adapter; both are adapter properties, so a change is a
-     code change to `AlsaCardBody` (`sound_cards.cpp`), not a graph setting yet.
-   - The quantum limit at the block size (`docs/engine.md#the-quantum-guard`; CI checks only the
-     test card): the MOTU's buffer must be what it was before the guard. Run with
-     `PIPEWIRE_DEBUG="2,spa.alsa:4"` and read the playback and capture lines `buffer frames ...,
-     period frames ..., periods ... batch:1`: a batch card made with `api.alsa.period-num` gets
-     `min(hardware maximum, 32768)` frames at a 256 block in half-block periods, never 1024. Compare
-     them, and the xruns and follower resyncs over an hour, with an image before the guard; the
-     playback node's reported latency (one quantum plus headroom) should not change. If it does not
-     hold, the fallback the design names is the limit back to `max(block, 8192)` with the clock
-     properties still refused. NOT RUN.
+   - Follower resyncs: the ALSA node logs `<device>: follower avail:<n> delay:<n> target:<n> thr:<n>,
+     resync (<k> suppressed)` (warn, once per ~2 s; with `spa.alsa:4` each one, at debug) when its
+     buffer is more than half a block plus headroom off its target, and each one can click. Count them
+     over an hour of playback; a healthy follower resyncs at its start and then rarely.
+     **Seen 2026-11-30** (ear 5.5.0 and 5.5.1, block 512 at 48 kHz, hawking): from boot, about 4 a
+     second, every one low (`delay:304..383 target:768 thr:512`, silence added, never a rewind), the
+     delays in 16-frame steps ~24 cycles apart while the graph ran at 48.0 kHz. Cause: the quantum
+     limit was the block size, which sized the card adapter's converter buffers at one block, so the
+     resampler dropped about 16 frames a cycle (`docs/engine.md#the-quantum-guard`; reproduced on the
+     test card with matching on: hundreds of dropped runs at the block size, none at 8192). Fixed by
+     the limit at `quantumLimit(block)` (8192, at least two blocks). After the fix, check the count
+     falls to the start's few and record it here. (ear 5.5.0 also ignored `PIPEWIRE_DEBUG`; 5.5.1
+     honors it: `docs/output-records.md#pipewires-log-level`.)
+   - The MOTU's ALSA buffer: with the limit at 8192 again, `buffer frames ...` in the
+     `spa.alsa:4` log should read `min(hardware maximum, 32768)` frames in half-block periods
+     (`batch:1`), and the playback node's reported latency stay one quantum plus headroom. NOT RUN.
    - The card's readiness deadline: the MOTU must open, run and link within 10 s of its node's
      configure (`docs/engine.md#readiness-deadlines`), or the node fails `engine-refused: the card
      never started: <id>`. Time it from ear's records on a cold start. NOT RUN.

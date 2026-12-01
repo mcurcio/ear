@@ -39,11 +39,6 @@ private:
 	Engine& engine_;
 	Properties extra_;
 };
-/// The api.alsa.period-num a card is made with, beside api.alsa.period-size = the block size, so its ALSA buffer is
-/// what it was when the graph's quantum limit was max(block, 8192), not 4 blocks (docs/engine.md#the-quantum-guard):
-/// alsa-pcm.c halves a batch (USB) card's period, so a batch card gets block / 2 x this = 4 x max(block, 8192) frames,
-/// a card that is not batch twice that; both capped at the hardware's maximum (1024 periods at most, 2 at least).
-std::uint32_t cardPeriods(std::uint32_t blockSize) noexcept;
 /// The extra properties for a card with no clock of its own (CI's test card, a null PCM): its clock.name is the
 /// internal clock's, so as a follower it turns its rate matching off, which would otherwise never settle against a
 /// delay of 0 (docs/engine.md#the-internal-clock). A real card is never made with these: it keeps matching on.

@@ -53,8 +53,6 @@ public:
 		const auto channels = std::to_string(channels_);
 		const auto rate = std::to_string(format.rate.hz());
 		const auto priority = std::to_string(cardPriority);
-		const auto periodSize = std::to_string(format.maxBlock);
-		const auto periods = std::to_string(cardPeriods(format.maxBlock));
 		// Every key from the property table, and none it forbids on a card (no node.group: docs/engine.md#sound-cards;
 		// docs/engine.md#properties-ear-sets says why each).
 		PropertySet<Home::card> props({{property<Home::card>("factory.name"),
@@ -65,9 +63,7 @@ public:
 		                               {property<Home::card>("audio.position"), auxPositions(channels_)},
 		                               {property<Home::card>("node.name"), engineNode},
 		                               {property<Home::card>("node.always-process"), "true"},
-		                               {property<Home::card>("priority.driver"), priority},
-		                               {property<Home::card>("api.alsa.period-size"), periodSize},
-		                               {property<Home::card>("api.alsa.period-num"), periods}});
+		                               {property<Home::card>("priority.driver"), priority}});
 		// The seam's keys, vetted again (each was at construction); each is text the AlsaSoundCards owns.
 		for (const auto& [key, value] : extra) props.set(seamChecked(key), value);
 		// The proxy and each listener are held by members declared in this order, so a throw below (the port
@@ -153,12 +149,6 @@ AlsaSoundCards::Properties refuseClockProperties(AlsaSoundCards::Properties extr
 
 AlsaSoundCards::AlsaSoundCards(Engine& engine, Properties extra)
 	: engine_(engine), extra_(refuseClockProperties(std::move(extra))) {}
-
-std::uint32_t cardPeriods(std::uint32_t blockSize) noexcept {
-	const std::uint64_t buffer = 4ULL * std::max(blockSize, 8192U); // the buffer the old limit gave
-	const std::uint64_t halfBlock = std::max(blockSize / 2, 1U);    // a batch card's period (alsa-pcm.c)
-	return static_cast<std::uint32_t>(std::clamp<std::uint64_t>(buffer / halfBlock, 2, 1024));
-}
 
 AlsaSoundCards::Properties clocklessCardProperties() {
 	return {{std::string(property<Home::cardSeam>("clock.name").view()), internalClockName}};

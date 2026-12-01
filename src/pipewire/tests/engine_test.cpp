@@ -502,15 +502,13 @@ TEST_CASE("A block size that is not a power of two runs as itself", "[engine]") 
 	CHECK(clock.duration.load() == block);
 }
 
-// docs/engine.md#the-quantum-guard: the floor and the limit are the block size, so a node that forces another quantum
-// cannot change every block's cycle (a longer one would play as zeros, a shorter one break clock.duration == block).
-TEST_CASE("The quantum floor and limit are the block size: a node forcing a larger or a smaller quantum leaves every "
-          "cycle at the block size",
+// docs/engine.md#the-quantum-guard: the floor is the block size, so a node that forces a smaller quantum cannot shorten
+// every block's cycle (that would break clock.duration == block). A larger one is kept out where nodes are made: ear
+// refuses every force property on what it makes (the property tables and the card seam's refusal).
+TEST_CASE("The quantum floor is the block size: a node forcing a smaller quantum leaves every cycle at the block size",
           "[engine][quantum]") {
-	// What a companion must never carry (ear sets none): a forced quantum of four blocks, or of a quarter block.
-	std::uint32_t forcedFrames = 0;
-	SECTION("four blocks") { forcedFrames = 4 * kBlock; }
-	SECTION("a quarter block") { forcedFrames = kBlock / 4; }
+	// What a companion must never carry (ear sets none): a forced quantum of a quarter block.
+	const std::uint32_t forcedFrames = kBlock / 4;
 	auto engine = makeEngine();
 	Waiter waiter(*engine);
 	NoLevelWake wake;

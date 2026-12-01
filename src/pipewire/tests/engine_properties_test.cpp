@@ -483,7 +483,7 @@ TEST_CASE("Every property ear sets is held by PipeWire as the property table say
 	                                     {"default.clock.min-quantum", block},
 	                                     {"default.clock.max-quantum", block},
 	                                     {"default.clock.quantum-floor", block},
-	                                     {"default.clock.quantum-limit", block}}});
+	                                     {"default.clock.quantum-limit", number(quantumLimit(kBlock))}}});
 	instances[Home::internalClock].push_back({"Dummy-Driver", *dummy, {}});
 	instances[Home::block].push_back({"block card", *cardBlockNode, {{"node.name", "card"}, {"media.name", "card"}}});
 	instances[Home::blockPort].push_back({"port play.1", playPort->props, {{"port.name", "play.1"}}});
@@ -493,9 +493,7 @@ TEST_CASE("Every property ear sets is held by PipeWire as the property table say
 	                        {"audio.channels", "2"},
 	                        {"audio.rate", rate},
 	                        {"audio.position", "[ AUX0 AUX1 ]"},
-	                        {"node.name", "card.playback"},
-	                        {"api.alsa.period-size", block},
-	                        {"api.alsa.period-num", number(cardPeriods(kBlock))}};
+	                        {"node.name", "card.playback"}};
 	// The ALSA node publishes node.driver = true itself (docs/engine.md#properties-ear-never-sets).
 	instances[Home::card].push_back({"card.playback", *cardNode, cardExpected, {}, {}, {"node.driver"}});
 	instances[Home::cardSeam].push_back({"card.playback", *cardNode, {}});
