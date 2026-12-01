@@ -313,26 +313,36 @@ args change.
    `from.*` outputs sit from what the library's time filter predicts, no repeated corrections in
    ear's log, and past the block: a test tone on another Sendspin device and on the MOTU, recorded
    together, within the protocol's bound once `output_delay` is 0. NOT RUN.
-7. **[check]** The MOTU as a follower (slice 7; NOT RUN). The card no longer drives: PipeWire's ALSA
+7. **[check]** The MOTU as a follower (slice 7; the resyncs checked 2026-11-30 to 2026-12-01, the rest
+   NOT RUN). The card no longer drives: PipeWire's ALSA
    node runs a delay-locked loop on its buffer against the internal clock and steers the adapter's
    resampler, so every MOTU channel is resampled all the time. Check, and write down what you see:
    - Drift tracking: the rate settles within a few seconds of the card starting and stays there.
-     With `PIPEWIRE_DEBUG="2,spa.alsa:4"` (in the pod's env) the ALSA node logs its rate match and
-     delay; the correction should stay within the MOTU's crystal's tolerance (tens of ppm), not
-     climb.
+     With `PIPEWIRE_DEBUG="2,spa.alsa:4"` in the pod's env (ear 5.5.1 or later; 5.5.0 ignored it) the
+     ALSA node logs its rate match and delay (`follower:1 match:1 rate:<corr> ... del:<n>
+     target:<n>`, at debug, once every few seconds); the correction should stay within the MOTU's
+     crystal's tolerance (tens of ppm), not climb. Two traps: the line is reset by every resync, so
+     a card that resyncs more often than every few seconds never prints it; and ear paces log
+     records (32, then one a second), so a stream of resync lines crowds out the rest
+     (`docs/output-records.md#log`). NOT RUN.
    - Follower resyncs: the ALSA node logs `<device>: follower avail:<n> delay:<n> target:<n> thr:<n>,
-     resync (<k> suppressed)` (warn, once per ~2 s; with `spa.alsa:4` each one, at debug) when its
-     buffer is more than half a block plus headroom off its target, and each one can click. Count them
-     over an hour of playback; a healthy follower resyncs at its start and then rarely.
-     **Seen 2026-11-30** (ear 5.5.0 and 5.5.1, block 512 at 48 kHz, hawking): from boot, about 4 a
-     second, every one low (`delay:304..383 target:768 thr:512`, silence added, never a rewind), the
-     delays in 16-frame steps ~24 cycles apart while the graph ran at 48.0 kHz. Cause: the quantum
+     resync (<k> suppressed)` (warn, once per ~2 s, the rest counted as suppressed; with `spa.alsa:4`
+     each one, at debug) when its buffer is off its target (one block plus headroom; a batch (USB) card's
+     headroom is one period, half the block for blocks up to 1024) by more than half of that target, at least 256 frames
+     (`max_resync`, PipeWire 1.4.2 `alsa-pcm.c`). Each one can click. Count them over an hour of
+     playback; a healthy follower resyncs at its start, if at all, and then rarely.
+     **Before the fix** (2026-11-30, ear 5.5.0 and 5.5.1, block 512 at 48 kHz, hawking): from boot
+     about 4 a second (~2400 in 10 minutes), every one low (`delay:304..383 target:768 thr:512`,
+     silence added, never a rewind), the delays in 16-frame steps ~24 cycles apart while the graph
+     ran at 48.0 kHz (control-port counters: no stalls, cut cycles or overruns). Cause: the quantum
      limit was the block size, which sized the card adapter's converter buffers at one block, so the
-     resampler dropped about 16 frames a cycle (`docs/engine.md#the-quantum-guard`; reproduced on the
-     test card with matching on: hundreds of dropped runs at the block size, none at 8192). Fixed by
-     the limit at `quantumLimit(block)` (8192, at least two blocks). After the fix, check the count
-     falls to the start's few and record it here. (ear 5.5.0 also ignored `PIPEWIRE_DEBUG`; 5.5.1
-     honors it: `docs/output-records.md#pipewires-log-level`.)
+     resampler dropped about 16 frames a cycle and the ALSA node padded the drained buffer with
+     silence (`docs/engine.md#the-quantum-guard`; reproduced on the test card with matching on: 538
+     dropped runs at the block size, none at 8192).
+     **After the fix** (2026-12-01, ear 5.5.2, mcurcio/ear PR 43, deployed by mcurcio/iac PR 517):
+     0 resyncs in the first 10 minutes from boot, graph counters clean (no cut cycles, stalls,
+     missed cycles or overruns). The graph was the MOTU alone, so the card played silence; the
+     follower and its rate match run the same either way. Count again over an hour of real playback.
    - The MOTU's ALSA buffer: with the limit at 8192 again, `buffer frames ...` in the
      `spa.alsa:4` log should read `min(hardware maximum, 32768)` frames in half-block periods
      (`batch:1`), and the playback node's reported latency stay one quantum plus headroom. NOT RUN.
