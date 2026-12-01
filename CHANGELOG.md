@@ -1,3 +1,11 @@
+## [5.5.3](https://github.com/mcurcio/ear/compare/v5.5.2...v5.5.3) (2026-12-01)
+
+### Bug Fixes
+
+* **editor:** a node with no activity no longer crashes the page when dragged ([dfd6328](https://github.com/mcurcio/ear/commit/dfd63283e75e72e891d98557231897f2260d1628))
+* **folder:** save the graph file on NFS, which refuses the swap ([5bb4cbb](https://github.com/mcurcio/ear/commit/5bb4cbb3e5415226d7133fac8c191bc921db8ade))
+* **folder:** say where replaceIf is unguarded, and test its NFS fallback's branches ([1845578](https://github.com/mcurcio/ear/commit/1845578208fe7d7557b4e0550b2b0c50b1b2c2f8))
+
 ## [5.5.2](https://github.com/mcurcio/ear/compare/v5.5.1...v5.5.2) (2026-12-01)
 
 ### Bug Fixes
