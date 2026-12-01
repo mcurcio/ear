@@ -203,6 +203,9 @@ export function logSeverity(entry: ActivityEntry): string {
   return entry.severity === "warn" ? "warning" : entry.severity;
 }
 
+/** What of() returns for a node with no entries: one object, so a snapshot read twice is the same. */
+const noEntries: readonly ActivityEntry[] = Object.freeze([]);
+
 /**
  * Each node's activity since this page connected: its events and diagnostics, the newest last, at most activityCap per
  * node; and a toast for a warn or error event, at most one new one per node per noticePerNodeMs. Kept by node name; a
@@ -216,9 +219,9 @@ export class Activity {
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
-  /** The node's entries, oldest first. */
+  /** The node's entries, oldest first; the same list until the node's activity changes, as useSyncExternalStore needs. */
   of(node: string): readonly ActivityEntry[] {
-    return this.byNode.get(node) ?? [];
+    return this.byNode.get(node) ?? noEntries;
   }
 
   subscribe(listener: () => void): () => void {

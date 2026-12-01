@@ -298,6 +298,12 @@ apply at the next start. Nodes always see the engine's format.
 - ear writes by swapping a new file in (`renameat2(RENAME_EXCHANGE)`) and keeps it only if the
   file it replaced is what it last read or wrote, keeping the file's mode. Otherwise it puts the
   hand's text back and reloads.
+- On a filesystem that refuses the swap (an NFS volume: Linux's NFS client refuses every
+  `renameat2` flag) ear still saves: it compares the file with what it last read or wrote, then
+  renames the new file over it (or links it in where there is none). That cannot guard the save
+  against a hand change made at the same moment: an edit or a delete landing between the compare
+  and the rename is lost. Node types' stores beside it, the `sendspin` key files among them, are
+  written the same way ([writing-a-node-type.md](writing-a-node-type.md#stores)).
 - The folder must be writable by ear for edits to be saved. A read-only mount (a Kubernetes
   ConfigMap) cannot be edited, and a first boot without `ear.conf` runs nothing until the pane
   saves one.
@@ -313,7 +319,10 @@ apply at the next start. Nodes always see the engine's format.
 - **In-place and `mmap` writers are not seen until they close the file**, and meanwhile ear's own
   write of unwritten edits can collide with them.
 - **A raced reader can see ear's text for an instant**: a write swaps ear's text in before it
-  compares what it replaced, and swaps the hand's text back if a hand save landed in between.
+  compares what it replaced, and swaps the hand's text back if a hand save landed in between. On a
+  filesystem that refuses the swap (NFS) it compares first and then renames, so no reader sees
+  ear's text early, but a hand edit or delete landing in between is lost
+  ([file safety](#file-safety)).
 - **The watch event for ear's own write announces nothing**: the disk check compares content. A
   test waits for `graph-file written <version>`, never for a quiet period.
 - **A message to the control port is at most 64 KiB**, so a text over about 64 KiB cannot be saved

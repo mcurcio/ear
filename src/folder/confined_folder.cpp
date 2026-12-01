@@ -8,6 +8,11 @@
 // with renameat2(RENAME_EXCHANGE) (or put there with RENAME_NOREPLACE when nothing is), and then
 // what it replaced is compared with what the caller expected. A difference swaps it back. So the
 // one compare happens after the swap and no read before it can race a writer.
+//
+// A filesystem that refuses renameat2's flags with EINVAL (the Linux NFS client refuses every one)
+// gets a compare and then a plain rename instead, or a link where nothing is, which refuses a name
+// that appeared. A hand edit that lands between that compare and the rename is lost
+// (docs/graph-file.md#file-safety).
 #include "ear/folder/confined_folder.hpp"
 
 #include <array>
@@ -168,6 +173,41 @@ bool contains(const std::vector<Identity>& lineage, const Identity& identity) {
 	return false;
 }
 
+/// replaceIf where the filesystem refuses renameat2's flags: what is at `name` now is compared with
+/// `expected` first, then the staged file is renamed over it, or linked in where nothing is (a link
+/// refuses a name that appeared). Unguarded: a write between the compare and the rename is lost. A
+/// target that appeared or went between them is met as it is now, once.
+std::expected<ReplaceOutcome, FolderError> replaceUnguarded(int dirfd, const std::string& relative,
+                                                            const std::string& name, const std::string& staging,
+                                                            const std::optional<std::string>& expected,
+                                                            std::size_t maxBytes) {
+	const auto removeStaging = [&] { ::unlinkat(dirfd, staging.c_str(), 0); };
+	const auto failed = [&](const std::string& why) {
+		removeStaging();
+		return std::unexpected(failure(relative, why));
+	};
+	for (int attempt = 0;; ++attempt) {
+		auto current = readFile(dirfd, name.c_str(), maxBytes);
+		if (!current) return failed(current.error());
+		if (*current != expected) {
+			removeStaging();
+			return ReplaceOutcome{Changed{std::move(*current)}};
+		}
+		if (*current) {
+			if (::renameat(dirfd, staging.c_str(), dirfd, name.c_str()) != 0)
+				return failed(std::string("cannot swap the new text in: ") + std::strerror(errno));
+		} else if (::linkat(dirfd, staging.c_str(), dirfd, name.c_str(), 0) == 0) {
+			removeStaging();
+		} else if (attempt == 0 && errno == EEXIST) {
+			continue;
+		} else {
+			return failed(std::string("cannot swap the new text in: ") + std::strerror(errno));
+		}
+		::fsync(dirfd);
+		return ReplaceOutcome{Replaced{}};
+	}
+}
+
 } // namespace
 
 std::expected<ConfinedFolder, FolderError> ConfinedFolder::open(const std::filesystem::path& path) {
@@ -270,7 +310,8 @@ std::expected<ReplaceOutcome, FolderError> ConfinedFolder::replaceIf(const std::
 		}
 	}
 
-	// 3. The swap. A target that appeared or went since step 1 is met as it is now, once.
+	// 3. The swap. A target that appeared or went since step 1 is met as it is now, once. A filesystem
+	// that refuses the flags (EINVAL, as NFS does) is written unguarded instead.
 	bool exchanged = false;
 	for (int attempt = 0;; ++attempt) {
 		const unsigned int how = exists ? RENAME_EXCHANGE : RENAME_NOREPLACE;
@@ -278,6 +319,7 @@ std::expected<ReplaceOutcome, FolderError> ConfinedFolder::replaceIf(const std::
 			exchanged = exists;
 			break;
 		}
+		if (errno == EINVAL) return replaceUnguarded(directory.get(), relative, name, staging, expected, maxBytes);
 		const bool metAsItIsNow = attempt == 0 && errno == (exists ? ENOENT : EEXIST);
 		if (!metAsItIsNow) {
 			const std::string why = std::strerror(errno);

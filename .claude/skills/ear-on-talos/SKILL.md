@@ -176,7 +176,10 @@ machine:
   restart would lose them. ear writes by renaming a new file over `ear.conf` inside the folder,
   so the folder itself must be writable, not just the file, and `ear.conf` must be a regular
   file, not a symlink (a ConfigMap's files are symlinks, so mounting one into the folder does not
-  work either).
+  work either). An NFS volume works: Linux's NFS client refuses the swap ear uses
+  (`renameat2`'s flags), so there ear compares and then renames, which cannot guard a save
+  against a hand edit or delete of `ear.conf` (or of a `sendspin` key file) at the same moment
+  (one landing in between is lost; `docs/graph-file.md#file-safety`).
 - `fsGroup` and the `sendspin` key files: `sendspin-<node>.key` lives in the same folder, and holds
   a private key and pairing secrets. `fsGroup` widens every file to 0660 on every mount. ear narrows
   it back to 0600 at each node's start, on its own, so this is no failure. Between the mount and that start, and for a key file

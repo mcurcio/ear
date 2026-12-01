@@ -154,6 +154,21 @@ describe("a node's activity", () => {
     expect(activity.of("kitchen").at(-1)!.msg).toBe(`tick ${activityCap + 4}`);
   });
 
+  it("hands useSyncExternalStore the same list until a node's activity changes, empty included", () => {
+    const activity = new Activity(() => 0);
+    expect(activity.of("ghost")).toBe(activity.of("ghost"));
+    expect(activity.of("ghost")).toStrictEqual([]);
+    expect(Object.isFrozen(activity.of("ghost"))).toBe(true);
+    activity.apply({
+      jsonrpc: "2.0",
+      method: "node.eventRaised",
+      params: { name: "ghost", code: "paired", severity: "info", t: "", args: {}, msg: "" },
+    });
+    const after = activity.of("ghost");
+    expect(after.map((entry) => entry.code)).toStrictEqual(["paired"]);
+    expect(activity.of("ghost")).toBe(after);
+  });
+
   it("numbers each entry per node, kept past the cap, and maps its severity onto patchbay's EventLog", () => {
     const activity = new Activity(() => 0);
     for (const message of messagesOf(fixtures.status.messages)) activity.apply(message);

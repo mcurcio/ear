@@ -1519,7 +1519,10 @@ Configured configure(CreateOf<spec>& cx, const CheckedOf<spec>&) {
   written before its open completed (in `configure`) is a `std::logic_error`: the node fails.
 - **Writing.** Every write is one job on the I/O thread, in order, each against the text the one
   before committed: the file narrowed first (a mode widened since is never kept), then the new
-  text swapped in (a staging file renamed over it) only if the file still holds `text()`. A
+  text swapped in (a staging file renamed over it) only if the file still holds `text()`. On a
+  filesystem that refuses `renameat2`'s flags (an NFS volume) that check is unguarded, as the graph
+  file's is ([graph-file.md](graph-file.md#file-safety)): the file is compared and then renamed
+  over, and a write or delete landing in between is lost. A
   `refused` write did not commit and the file is as it was; its detail names the file:
   `<file>: changed by something else` (someone else's text stands), `<file>: larger than <n>
   bytes`, `<file>: not written: not begun within 5 s` (it never runs), or the disk's. An
