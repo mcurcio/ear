@@ -201,8 +201,8 @@ sites out (`src/server/request_rules.hpp`, `hostAllowed` and `originAllowed`):
 - **Host.** Every request's Host name must be an IP literal (IPv4, or IPv6 in brackets),
   `localhost`, or a name given with `--allowed-host` (case-insensitive); else 403, and `/rpc`
   is not upgraded. A missing Host is refused. This stops DNS rebinding: a name the operator did
-  not give cannot reach the port. So reaching EAR as `http://ear.lan:7777/` needs
-  `--allowed-host ear.lan`.
+  not give cannot reach the port. So reaching EAR as `http://ear.example:7777/` needs
+  `--allowed-host ear.example`.
 - **Origin.** A WebSocket upgrade with an Origin is accepted only when the Origin's host[:port]
   equals the Host header; no Origin (scripts, tests) is accepted. Another site's page gets 403.
 - Files: GET and HEAD under the web root (`/` and a trailing `/` are `index.html`), a `..`
@@ -211,7 +211,7 @@ sites out (`src/server/request_rules.hpp`, `hostAllowed` and `originAllowed`):
 
 ## How it runs
 
-The owner (2026-10-30): "The control port shouldn't run in the PipeWire context, because it
+The maintainer (2026-10-30): "The control port shouldn't run in the PipeWire context, because it
 will not be real time". So:
 
 - `ControlThread` (`src/server/control_thread.cpp`) is one `io_context` on one thread; all of
@@ -246,7 +246,7 @@ will not be real time". So:
   graph's events.
 - Sockets set `TCP_NODELAY`: messages are small and wanted now, and Nagle's wait behind a
   delayed acknowledgement cost tens of milliseconds a message on loopback.
-- No connection timers: a connection stays until its peer or `stop()` ends it (the owner: "It's all event
+- No connection timers: a connection stays until its peer or `stop()` ends it (the maintainer: "It's all event
   driven"); the control thread's timers are `soundCards.get`'s 2 s bound and the logs' 33 ms pace.
 
 ## Stopping
@@ -268,7 +268,7 @@ record, status 0) says the stop is done; a script waiting on ear's exit judges t
   frame, reads until the client's close reply (discarding what it sent meanwhile), and only then
   closes; `stop()` waits for every one of those handlers. Cost: a client that never answers the
   close holds `stop()` and `ear`'s exit until it goes (Beast's usual remedy, a close timeout, is
-  the owner's call).
+  the maintainer's call).
 - **A client must keep reading while `ear` stops,** or its close reply never comes (above). The
   tests' clients read until closed (`Ear::stop(rpc)` in `test/system/control_port_test.cpp`).
 - **Parallel tests and port 7777.** Every test that starts `out/ear` passes `--control-port 0`

@@ -85,8 +85,8 @@ Until the file is upgraded ear stays up but runs nothing: its errors are `graph-
 records and the pane's diagnostics, and the engine takes `--rate` and `--block-size`. A
 `--graph-frequency` left in the arguments exits 1 at boot instead. Fix the file by hand or with
 the pane's Save, then restart ear if its rate or block size differs from the flags'
-([below](#settings-applied-only-at-restart)). On the owner's cluster, where the file lives on a
-volume seeded only when missing, the `ear-on-talos` skill has the steps.
+([below](#settings-applied-only-at-restart)). Where the file lives on a volume seeded only when missing (a
+Kubernetes pod), the `ear-on-talos` skill has the steps.
 
 ### Rates
 

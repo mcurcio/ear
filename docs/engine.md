@@ -4,7 +4,7 @@ ear does not connect to a PipeWire daemon: it **is** the PipeWire instance. `Eng
 (`src/pipewire/engine.cpp`) makes PipeWire's main loop and context in ear's own process and
 connects to that context itself (`pw_context_connect_self`); every adapter in `src/pipewire/` works
 through that one connection. There is no daemon, no socket, no runtime directory, no D-Bus and no
-session manager. *Why:* the owner wanted PipeWire to "handle low-level audio concerns so that `ear`
+session manager. *Why:* the maintainer wanted PipeWire to "handle low-level audio concerns so that `ear`
 can focus on the graph and UX", inside one container.
 
 Every claim here was checked against **PipeWire 1.4.2** (Debian 13 "trixie", the build image) by
@@ -386,9 +386,9 @@ say what the host did to the whole graph: a cycle the driver cut is a dropout on
 once, which no node caused. **A node's** say what happened to that node beyond the graph's own
 losses. Each fact is counted once, where it is stated: repeating the graph's cuts on every node
 would make each look faulty for what the host did, and summing nodes' misses into the graph would
-count one dropout once per node. The owner asked for counters like these in ear's core diagnostics
+count one dropout once per node. The maintainer asked for counters like these in ear's core diagnostics
 (2026-11-10) and asked whether per node or per graph; both, each counting what it means, is the
-design's answer, which the owner may still overturn.
+design's answer, which the maintainer may still overturn.
 
 | Counter | Scope | Counts | Where it is counted |
 |---|---|---|---|
@@ -633,7 +633,7 @@ stay, since those ports never leave the engine.
   never before: a port's handle is its memory (the S4 trap below). A latency plan is worked out
   against the block's ports, or, while a reshape waits for its code, against the old view.
 - **The plain add.** A port is added on the main loop with the data loop running, never held (the
-  owner's rule: the graph is changed without interrupting it). It is safe on x86-64, the only
+  maintainer's rule: the graph is changed without interrupting it). It is safe on x86-64, the only
   architecture ear builds, for the reasons [below](#the-one-data-loop-and-invokes) gives, and it may
   cross a multiple of 32 ports of a direction (the same section). An arm64 image waits on the append
   being made on the data loop ([architecture.md](architecture.md#not-built-yet)).
@@ -1459,7 +1459,7 @@ the base image by digest, not the packages).
    [above](#properties-ear-sets)) and `ear_system_tests` the whole path. S6 (`[s6]`) checks the
    cycle judge's premise, that the driver reports every cycle a node misses
    ([above](#the-one-data-loop-and-invokes)): if a version loses one unreported, that is a question
-   for the owner (carry a patch to PipeWire; excuse such a cycle only by a mark PipeWire leaves on
+   for the maintainer (carry a patch to PipeWire; excuse such a cycle only by a mark PipeWire leaves on
    it, of which 1.4.2 leaves none; or report it upstream and let the timing tests fail until it is
    fixed), never a judge loosened. The recommendation, since PipeWire leaves no reliable mark to
    excuse by: carry a patch, and report it upstream either way.

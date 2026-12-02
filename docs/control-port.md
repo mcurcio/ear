@@ -46,7 +46,7 @@ sites' pages out:
 - **Host.** Every request's Host name must be an IP literal (IPv4, or IPv6 in brackets),
   `localhost`, or a name given with `--allowed-host` (case-insensitive); otherwise 403, and `/rpc`
   is not upgraded. A missing Host is refused. *Why:* DNS rebinding; a name the operator did not
-  give cannot reach the port. Reaching ear as `http://ear.lan:7777/` needs `--allowed-host ear.lan`.
+  give cannot reach the port. Reaching ear as `http://ear.example:7777/` needs `--allowed-host ear.example`.
 - **Origin.** A WebSocket upgrade carrying an Origin is accepted only when the Origin's
   `host[:port]` equals the Host header; one with no Origin (scripts, tests) is accepted.
 
@@ -1049,7 +1049,7 @@ never through the keeper; in a batch it answers in its place with the rest.
 
 **Security.** Logs carry what peers and libraries say (server names, URLs, a sender's device name). Port 7777 has no
 login and already hands out `ear.conf` whole, so a line holds nothing a client cannot already reach, but anyone on the
-network reads ear's logs as `kubectl logs` does; the owner accepted that with the design (2026-11-29). The port's login
+network reads ear's logs as `kubectl logs` does; the maintainer accepted that with the design (2026-11-29). The port's login
 is its own unbuilt work ([architecture.md](architecture.md#not-built-yet)).
 
 **A client without the feature** never calls `logs.subscribe` and gets no `logs`. `protocol` stays 1.

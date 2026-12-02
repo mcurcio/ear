@@ -328,7 +328,7 @@ What PipeWire 1.4.2 does that ear cannot see or change:
 - **No packets is not a failure.** The module never destroys itself. After `cleanup.sec` without
   packets it sets the node property `rtp.receiving = false` (true again on the next packet); a
   bound node proxy sees it, the registry does not. ear does not read it: the node stays
-  `running` and silent (the owner's choice, `docs/node-types.md#rtp`).
+  `running` and silent (the maintainer's choice, `docs/node-types.md#rtp`).
 - **Datagram size.** The receiver reads into a buffer of `net.mtu` bytes (1280); a longer
   datagram is cut short and its samples garbled. 1 ms packets at 48 kHz fit up to 8 channels of
   L24 or 13 of L16. A sender must not use a larger `net.mtu`.

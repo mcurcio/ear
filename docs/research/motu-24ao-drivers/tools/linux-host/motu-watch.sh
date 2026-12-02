@@ -1,5 +1,5 @@
 #!/bin/bash
-# Death watcher for the MOTU 24Ao on euclid. Event-driven: follows the kernel log and exits at the
+# Death watcher for the MOTU 24Ao on the Linux host. Event-driven: follows the kernel log and exits at the
 # FIRST failure line, writing /var/lib/motu-test/DEAD with that line. Every kernel line is kept in
 # kernel.log. Run as the motu-watch unit; a test step checks DEAD before and after.
 # `motu-watch --test` checks the patterns against known good and bad lines and exits.

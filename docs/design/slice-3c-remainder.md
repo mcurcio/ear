@@ -9,21 +9,21 @@ outside the slice:
 
 | Step | What | Waits on |
 |---|---|---|
-| **S3c.7** | The library's own log lines attributed to their node: a carried sendspin-cpp patch (section 2) | the owner's priorities: `sendspin` is not first |
+| **S3c.7** | The library's own log lines attributed to their node: a carried sendspin-cpp patch (section 2) | the maintainer's priorities: `sendspin` is not first |
 | **T5** | The converter companion's set and tracked modes (section 3) | a first user: no type needs one yet |
 | — | Dropping `cmake/sendspin-starved-floor.patch` (section 4) | evidence from both burst shapes |
 
 [V] = verified in the file named (files of the pinned sendspin-cpp tree, `.cache/deps/sendspin-src`, by their path in
 it; PipeWire 1.4.2's installed headers); [U] = unverified, with the step or test that checks it.
 
-## 1. The owner's words that bind it
+## 1. The maintainer's words that bind it
 
-| # | The owner's words or decision | Date | What it means here |
+| # | The maintainer's words or decision | Date | What it means here |
 |---|---|---|---|
 | R9 | "Nodes should not have direct access to stdout or stderr. The core framework should expose the necessary primitives for events, diagnostics, and logging. These should be real-time safe for any audio loops that need them, and there can be non real-time bases for the rest of the system." | 2026-11-07 | A node's threads log through its handle (built: `docs/writing-a-node-type.md#the-node-handle`); the lines a library it links writes are attributed to the node too (section 2) |
 | TM5 | **Conversion is a converter companion.** For rate and drift conversion the framework provides a companion: PipeWire's converter (audioconvert in an adapter, with its resampler) wired between the node's own side and the graph, hidden from the graph file, owned by the node. The node either sets the ratio or lets the converter track a rate it reports (the brief's wording, not a quote) | 2026-11-13 | Module-run is built (`docs/engine.md#module-run-converters`); set and tracked are section 3 |
 | TM8 | Set and tracked are built on the module-run base with their first user | 2026-11-13 | T5 has no date until a type needs it: `airplay` took the module-run mode ([`docs/node-types.md#airplay`](../node-types.md#airplay)) |
-| TM9 | A host stall stalls the whole graph, one tick and one data thread, so every node inside ear resumes together and stays in time with the others. Whether to jump or to speed up concerns only a source whose own clock falls behind while the graph ticks on, and staying in time with what is outside ear after a graph-wide stall | 2026-11-13 | The default is to jump (section 3.4), decided unless the owner objects |
+| TM9 | A host stall stalls the whole graph, one tick and one data thread, so every node inside ear resumes together and stays in time with the others. Whether to jump or to speed up concerns only a source whose own clock falls behind while the graph ticks on, and staying in time with what is outside ear after a graph-wide stall | 2026-11-13 | The default is to jump (section 3.4), decided unless the maintainer objects |
 
 ## 2. S3c.7: the library's log lines, by a carried sendspin-cpp patch
 
@@ -200,7 +200,7 @@ input bank in a 48000 Hz graph:
 
 ### 3.4 The default when a source falls behind: jump
 
-*Decided unless the owner objects* (TM9). A stall of the host is not this question: it stalls the whole graph, so
+*Decided unless the maintainer objects* (TM9). A stall of the host is not this question: it stalls the whole graph, so
 every node inside ear resumes together. Two other cases are. (a) A source's own clock falls behind while the graph
 keeps ticking: its network stalls, or its own thread is held, and the audio it then holds is late against the graph.
 (b) After a graph-wide stall, ear itself is late against what is outside it: speakers driven by other machines, or a

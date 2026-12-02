@@ -638,7 +638,7 @@ engine tests above, but not yet end to end:
 
 ## What CI does not prove
 
-- **AirPlay 2's sound from a real sender.** No scripted AirPlay 2 sender is known, so the owner checks
+- **AirPlay 2's sound from a real sender.** No scripted AirPlay 2 sender is known, so the maintainer checks
   it by hand (his answer of 2026-11-14), on a machine running the image:
   1. Start nqptp beside ear as [node-types.md](node-types.md#airplay-2-and-nqptp) says, then ear.
   2. Add `node airplay den { name "Den"; airplay2 true; }` routed to a `card` node (or a `file` node,
@@ -654,7 +654,7 @@ engine tests above, but not yet end to end:
   browser can send ([editor.md](editor.md#gestures-in-the-editor)), but not the browsers themselves:
   that a touch the browser takes back fires `pointercancel` or `lostpointercapture` (so the gesture
   ends at the value shown) is checked by hand, once, on iPad Safari and Android Chrome. Emulated touch
-  would not show what those two do (the owner's decision of 2026-11-26). Owed since the faders were
+  would not show what those two do (the maintainer's decision of 2026-11-26). Owed since the faders were
   built:
   1. Open the editor from the device on an ear with a `gain` node routed to a `file` node.
   2. Drag the box's `gainDb` knob up and down: the box and the view do not move; release: the editor

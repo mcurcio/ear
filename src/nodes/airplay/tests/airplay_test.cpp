@@ -334,17 +334,18 @@ TEST_CASE("A device id is locally administered and unicast, the same for the sam
           "or node, written as libconfig's 64-bit hex and as the RAOP prefix",
           "[airplay][airplay2]") {
 	using airplay::DeviceId;
-	const DeviceId id = DeviceId::of("hawking", "kitchen");
+	const DeviceId id = DeviceId::of("host-a", "kitchen");
 	const auto firstByte = static_cast<unsigned>((id.bits() >> 40U) & 0xFFU);
 	CHECK((firstByte & 0x02U) == 0x02U); // locally administered
 	CHECK((firstByte & 0x01U) == 0U);    // unicast
 	CHECK(id.bits() >> 48U == 0U);
-	CHECK(id == DeviceId::of("hawking", "kitchen"));
-	SECTION("differs by host") { CHECK_FALSE(id == DeviceId::of("einstein", "kitchen")); }
-	SECTION("differs by node") { CHECK_FALSE(id == DeviceId::of("hawking", "porch")); }
-	// FNV-1a 64 of "hawking/kitchen", its low 48 bits: fixed by the hash's definition, so it holds across builds.
-	CHECK(id.raopPrefix() == "CAD06FC9EB03");
-	CHECK(id.configText() == "0xCAD06FC9EB03L");
+	CHECK(id == DeviceId::of("host-a", "kitchen"));
+	SECTION("differs by host") { CHECK_FALSE(id == DeviceId::of("host-b", "kitchen")); }
+	SECTION("differs by node") { CHECK_FALSE(id == DeviceId::of("host-a", "porch")); }
+	// FNV-1a 64 of "host-a/kitchen", its low 48 bits, the first byte made
+	// locally administered and unicast: fixed by the hash's definition, so it holds across builds.
+	CHECK(id.raopPrefix() == "E6447AA78A96");
+	CHECK(id.configText() == "0xE6447AA78A96L");
 	for (const DeviceId one : {id, DeviceId::of("a", "b"), DeviceId::of("", "x")}) {
 		const std::string prefix = one.raopPrefix();
 		CHECK(prefix.size() == 12);

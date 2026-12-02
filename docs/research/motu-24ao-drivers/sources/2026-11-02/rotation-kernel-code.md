@@ -8,8 +8,8 @@ note, and the pcaps in `rotation/pcap/` were not opened.
 | Tree | Where | Notes |
 |---|---|---|
 | mainline v7.0 `sound/usb` | `rotation/src/v7.0/` (kernel.org `plain/sound/usb/<f>?h=v7.0`) | `endpoint.c` sha256 `bad3eb483239b362…` |
-| Ubuntu `Ubuntu-7.0.0-42.42` `sound/usb` | `rotation/src/ubuntu-7.0.0-42.42/` (git.launchpad.net `~ubuntu-kernel/ubuntu/+source/linux/+git/resolute`, tag `Ubuntu-7.0.0-42.42`) | This is the kernel that runs on euclid. `endpoint.c` sha256 `ff901f2f114ad904…`. `quirks.h` could not be fetched (curl failed); it holds prototypes only |
-| 6.18.48 | `/Volumes/Dock/iac-ear-run/motu-research/linux-6.18.48/sound/usb/` | Talos |
+| Ubuntu `Ubuntu-7.0.0-42.42` `sound/usb` | `rotation/src/ubuntu-7.0.0-42.42/` (git.launchpad.net `~ubuntu-kernel/ubuntu/+source/linux/+git/resolute`, tag `Ubuntu-7.0.0-42.42`) | This is the kernel that runs on the Linux host. `endpoint.c` sha256 `ff901f2f114ad904…`. `quirks.h` could not be fetched (curl failed); it holds prototypes only |
+| 6.18.48 | `/path/to/motu-research/linux-6.18.48/sound/usb/` | Talos |
 
 `endpoint.c` lines carry a prefix: **U:** Ubuntu 7.0.0-42, **M:** v7.0, **T:** 6.18.48. Unprefixed lines in other files are **v7.0**. `pcm.c`, `clock.c` and `implicit.c` are byte-identical in Ubuntu, except that the Ubuntu `clock.c` puts `prev_rate == rate` at line 622. `quirks.c` and `stream.c` are shifted by up to about 10 lines in Ubuntu: the MOTU vendor entry is at Ubuntu quirks.c:2442, and `SKIP_IFACE_SETUP` at Ubuntu stream.c:1250.
 
@@ -22,7 +22,7 @@ note, and the pcaps in `rotation/pcap/` were not opened.
   - `packsize[]` is clamped *after* `maxframesize` is computed (U:1411-1416). v7.0 clamps it before (M:1382-1383 runs before M:1408). That is a v7.0 bug, but it only affects endpoints that size their own packets, which none of this device's do.
   - New flag `QUIRK_FLAG_IFB_SILENCE_ON_EMPTY` (U:1798, only on Behringer Flow 8, quirks.c:2308).
   - No MOTU change.
-- **Ubuntu 7.0.0-42 vs 6.18.48**: the same streaming logic. The diff is cosmetic (`notify_xrun` returns a bool, `kzalloc_obj`, `max_urb_packs`), plus the prepare order: v7.0/Ubuntu run `select_mode_quirk`, `init_pitch`, `init_sample_rate` (U:1504-1512), while 6.18.48 runs pitch, rate, mode (T:1498-1506). `select_mode_quirk` only acts for `ITF_USB_DSD_DAC`, so this makes no difference here. So euclid (AMD) and Talos (Intel) run the same host algorithm. That fits the shift showing up on both.
+- **Ubuntu 7.0.0-42 vs 6.18.48**: the same streaming logic. The diff is cosmetic (`notify_xrun` returns a bool, `kzalloc_obj`, `max_urb_packs`), plus the prepare order: v7.0/Ubuntu run `select_mode_quirk`, `init_pitch`, `init_sample_rate` (U:1504-1512), while 6.18.48 runs pitch, rate, mode (T:1498-1506). `select_mode_quirk` only acts for `ITF_USB_DSD_DAC`, so this makes no difference here. So the Linux host (AMD) and Talos (Intel) run the same host algorithm. That fits the shift showing up on both.
 - **Not in any of the three**: mainline commit `320e557` (2026-05-04, `kernel/commit-320e557.patch`). It extends the MicroBook "clock is invalid for over 2 s while switching rate" wait to **07fd:0005**. clock.c:215 still matches only `0x0004`.
 
 ## What the kernel does for this device (Ubuntu 7.0.0-42, quirk_flags `07fd:0005:!validate_rates|skip_iface_setup`)
@@ -127,7 +127,7 @@ Both are device behaviour. What Linux can contribute is *when and how continuous
 - At start, `set_sample_rate_v2v3` only sends `SET_CUR` when `GET_CUR` differs from the wanted rate (clock.c:621-623).
 - No MOTU-0x0005 clock-valid wait exists in v7.0 or Ubuntu (clock.c:215). Mainline `320e557` documents that 0x0005 reports the clock as invalid for more than 2 s after a switch.
 
-**For this device with euclid's flags:** probe touches neither rate nor interface. A factory-reset unit at 48 kHz then gets no `SET_CUR` at start. So this explains the 1.8 s loss **only if** a `SET_CUR` (or a clock-invalid answer) shows up on the lossy starts. It does not explain +8.
+**For this device with the Linux host's flags:** probe touches neither rate nor interface. A factory-reset unit at 48 kHz then gets no `SET_CUR` at start. So this explains the 1.8 s loss **only if** a `SET_CUR` (or a clock-invalid answer) shows up on the lossy starts. It does not explain +8.
 
 **Trace prediction:**
 - Lossy starts: a control `SET_CUR` (bmRequestType 0x21, bRequest 0x01, wValue 0x0100, wIndex 0x0100) or a `GET_CUR CLOCK_VALID` (0xA1/0x01, wValue 0x0200) answering 0, followed by about 1.8 s of empty IN.
@@ -160,7 +160,7 @@ Both are device behaviour. What Linux can contribute is *when and how continuous
 - A 4-byte format would give 96-byte frames and a 32-byte slip, not 24.
 - **Trace prediction:** OUT packet lengths are multiples of 72 (432 or 504 at 48 kHz).
 
-### 9. The v7.0 `packsize` ordering bug (ruled out for euclid)
+### 9. The v7.0 `packsize` ordering bug (ruled out for the Linux host)
 
 - In v7.0, `packsize[]` is clamped to a stale `maxframesize` (M:1382-1383 runs before M:1408). Ubuntu 7.0.0-42 (U:1414-1416) and 6.18.48 (T:1408) have the fix.
 - `packsize[]` is only used by `next_packet_size()` for endpoints without a sync source (M:186-207). Neither of this device's endpoints is one.

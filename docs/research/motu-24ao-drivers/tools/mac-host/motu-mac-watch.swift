@@ -1,4 +1,4 @@
-// motu-mac-watch: event-driven arrival/departure log for the MOTU 24Ao on macOS (copernicus).
+// motu-mac-watch: event-driven arrival/departure log for the MOTU 24Ao on macOS (the Mac).
 // Listens to CoreAudio: the device list, and on the MOTU device "is alive", "is running somewhere"
 // and nominal sample rate. Logs every change with a UTC timestamp to ~/motu-test/watch.log. Once the
 // MOTU has appeared, its disappearance or "is alive" = 0 writes ~/motu-test/DEAD and exits 1.

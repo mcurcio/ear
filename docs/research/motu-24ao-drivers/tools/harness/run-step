@@ -1,7 +1,7 @@
 #!/bin/bash
 # run-step DRIVER SECONDS [--dry-run]
 #
-# One loopback measurement of the MOTU 24Ao on euclid with one driver:
+# One loopback measurement of the MOTU 24Ao on the Linux host with one driver:
 #   DRIVER   motu         insmod ~/motu/snd-usb-motu/snd-usb-motu.ko           (card id motuusb)
 #            stock-quirk  modprobe snd_usb_audio quirk_flags=07fd:0005:!validate_rates|skip_iface_setup
 #            stock        modprobe snd_usb_audio                                 (card id D24Ao)

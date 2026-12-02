@@ -7,9 +7,9 @@ are described in `docs/architecture.md` and `docs/control-port.md`.
 
 [U] = unverified, with the test or check that settles it (section 7).
 
-## 1. The owner's words that bind this slice
+## 1. The maintainer's words that bind this slice
 
-| # | The owner's words | Date | What it means here |
+| # | The maintainer's words | Date | What it means here |
 |---|---|---|---|
 | Q4 | Default recovery: "Backoff, never gives up": 1 s doubling to 60 s, for as long as the node is in the graph | 2026-11-07 | The default policy for every type (3.1) |
 | R8 | "Do we need to specify a hardware device for the clock? Can we drive it via an internal clock running under the raw monotonic clock, and just use a PLL (if necessary) to track against a hardware device anchor?" | 2026-11-07 | Built: the internal clock always drives and every card follows, so a node's failure and recovery cost only its own audio, which is what makes a recovery that never gives up safe for every type |
@@ -136,7 +136,7 @@ Slice 5 defines `writer::companion`; this slice builds its first users:
 
 | # | Decision | Why |
 |---|---|---|
-| Q4 (owner) | Backoff, never gives up: 1 s doubling to 60 s | The owner's answer |
+| Q4 (maintainer) | Backoff, never gives up: 1 s doubling to 60 s | The maintainer's answer |
 | — | The first wait is keyed on the phase of the failure: 1 s after the node rested, 60 s before | A node that ran and died is not a settings problem; one that never started is, and should not hammer the host |
 | — | A disabled node never recovers; a disable cancels the wait | `disabled` releases everything and is the operator's word in the file |
 | — | `node.start`, `node.restart` and a settings change skip the wait | The operator's intent wins at once |

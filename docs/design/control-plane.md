@@ -17,9 +17,9 @@ client ([testing.md](../testing.md#the-client-queue-under-status)).
 Slice 6 (parameters), designed together with slice 5 on this page until slices 3d and 5 were built, is built and in
 the library docs; what it left is [`live-follow-ons.md`](live-follow-ons.md).
 
-## The owner's words that bind what is left
+## The maintainer's words that bind what is left
 
-| # | The owner's words | Date | What it means here |
+| # | The maintainer's words | Date | What it means here |
 |---|---|---|---|
 | R9 | "Nodes should not have direct access to stdout or stderr. The core framework should expose the necessary primitives for events, diagnostics, and logging. …" | 2026-11-07 | A type reports through `Report` and `Io` only (built) |
 | — | No sendspin action yet, and no `open-pairing-window` call (it would open pairing without the device gesture to any control-port client) | 2026-11-26 | Sendspin's first action waits for its library |
@@ -31,8 +31,8 @@ the library docs; what it left is [`live-follow-ons.md`](live-follow-ons.md).
 `forget-pairing`, a call into the worker's loop ([writing-a-node-type.md](../writing-a-node-type.md#actions)) that
 forgets one server's pairing (its record in the key file and the library's memory), so a server that lost its own side
 can pair again without the node's identity being wiped. The pinned sendspin-cpp cannot serve it: its pairing API has no
-way to forget one server's pairing. The owner decided (2026-11-26) that there is no sendspin action until a library can
-forget one pairing, upstream or by a carried patch the owner chooses.
+way to forget one server's pairing. The maintainer decided (2026-11-26) that there is no sendspin action until a library can
+forget one pairing, upstream or by a carried patch the maintainer chooses.
 
 ### Status coalesced in a client's queue
 

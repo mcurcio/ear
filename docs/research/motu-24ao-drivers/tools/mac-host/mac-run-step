@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-"""mac-run-step SECONDS: one loopback run on copernicus through MOTU's own macOS driver.
+"""mac-run-step SECONDS: one loopback run on the Mac through MOTU's own macOS driver.
 
 Safety checks before and after (watcher running, no DEAD, the MOTU in CoreAudio and alive), then
 plays the 24-channel tone file to the MOTU and records its 24 inputs in one duplex stream
-(sounddevice.playrec, 48 kHz), writes rec.wav (24-bit), and runs the euclid harness's analyze on it.
+(sounddevice.playrec, 48 kHz), writes rec.wav (24-bit), and runs the the Linux host harness's analyze on it.
 Stops at the first failed check. Output: ~/motu-test/runs/<UTC>-mac-<N>s/, printed last.
 """
 import datetime, os, subprocess, sys

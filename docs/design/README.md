@@ -1,12 +1,12 @@
 # Design docs: work not built yet
 
 `docs/design` holds designs for future work only: each page here describes a slice that is not built, with the
-owner's words that bind it, the problem, the design, what it changes in the built system, the decisions already taken
+maintainer's words that bind it, the problem, the design, what it changes in the built system, the decisions already taken
 and what is still open. How ear works today is in the library docs (`docs/architecture.md`, `docs/engine.md`,
 `docs/writing-a-node-type.md`, `docs/node-types.md`, `docs/graph-file.md`, `docs/control-port.md`,
 `docs/output-records.md`, `docs/editor.md`), which these pages cite rather than repeat. When a slice is built, its page is deleted in
 the same change, and whatever of it lasts (how the thing works, why it was built that way) moves into the library docs.
-The owner's words keep the R, Q and G numbers of the register the framework's design used. A page cites only a number
+The maintainer's words keep the R, Q and G numbers of the register the framework's design used. A page cites only a number
 its own tables define; what a retired page defined is said in place or pointed at in the library docs. Commits cite
 the numbers too, and git keeps the pages they were on.
 
@@ -25,7 +25,7 @@ Slice 3c is built but for the three pieces `slice-3c-remainder.md` keeps, none o
 |---|---|---|---|
 | [`slice-3c-remainder.md`](slice-3c-remainder.md) | 3c | What slice 3c left unbuilt: the `sendspin` library's log lines attributed to their node by a carried patch (S3c.7), the converter companion's set and tracked modes (T5), and dropping the carried starved-floor patch | designed; S3c.7 waits on priorities, T5 on a first user, the patch's drop on evidence from both burst shapes; the rest of slice 3c is built and in the library docs |
 | [`control-plane.md`](control-plane.md) | 5 | What slice 5 left: sendspin's first action (forgetting one pairing), status coalesced in a client's queue, and what is reserved | slice 5 is built and in the library docs but for that action, which waits on its library |
-| [`live-follow-ons.md`](live-follow-ons.md) | 6 | What slice 6 left: `file`'s `path` and `card`'s `card` changed in place (the owner's O6), values a node learns itself as live rows (O12) | designed in outline; slice 6 is built and in the library docs |
+| [`live-follow-ons.md`](live-follow-ons.md) | 6 | What slice 6 left: `file`'s `path` and `card`'s `card` changed in place (the maintainer's O6), values a node learns itself as live rows (O12) | designed in outline; slice 6 is built and in the library docs |
 | [`recovery.md`](recovery.md) | 8 | Failed nodes trying again by themselves with a backoff; `recovering` on the wire; status a companion writes | designed |
 | [`cards-and-clock.md`](cards-and-clock.md) | later | The follower watchdog and a wedged card, sound cards opened off the main loop, a clock anchored to one card, latency reported while running, the hardware checks owed | partly designed |
 

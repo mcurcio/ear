@@ -1,6 +1,6 @@
 # MOTU USB dext (07fd:0005): what it does on the USB bus
 
-Everything below comes from static reading of the x86_64 slice. Disassembly was done with `otool -tV | c++filt`, which marks string literals. Both slices carry the same symbols. My working copies are in `/Volumes/Dock/motu-mac-driver/scratch/`. Two kinds of evidence carry most of the claims:
+Everything below comes from static reading of the x86_64 slice. Disassembly was done with `otool -tV | c++filt`, which marks string literals. Both slices carry the same symbols. My working copies are in `/path/to/motu-mac-driver/scratch/`. Two kinds of evidence carry most of the claims:
 - the driver logs the source text of its own failed calls and assertions, so those strings quote MOTU's code;
 - the instruction constants quoted below.
 

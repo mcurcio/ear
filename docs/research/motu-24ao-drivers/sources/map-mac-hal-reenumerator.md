@@ -1,6 +1,6 @@
 # MOTU Mac driver map: HAL plug-in and re-enumerator (static analysis)
 
-Binaries read (arm64 slices, disassembled in `/Volumes/Dock/motu-mac-driver/scratch/`: `plugin_arm64.s`, `reenum_arm64.s`, `*_strings.txt`, `startaudio.txt`):
+Binaries read (arm64 slices, disassembled in `/path/to/motu-mac-driver/scratch/`: `plugin_arm64.s`, `reenum_arm64.s`, `*_strings.txt`, `startaudio.txt`):
 - HAL plug-in: `.../HAL/MOTUProAudioServerPlugin.driver/.../MOTUProAudioServerPlugin`, built from `IntegratedDrivers/AVB/Mac/Driver/User/Plug-In/SA_DeviceUSB.cpp`.
 - Re-enumerator: `.../com.motu.driver.proaudio.reenumerator.xpc/.../com.motu.driver.proaudio.reenumerator`.
 

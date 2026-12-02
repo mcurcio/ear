@@ -1,5 +1,5 @@
 #!/bin/sh
-# Heartbeat for the MOTU 24Ao on copernicus (owner, 2026-11-02: "The heartbeat idea makes sense").
+# Heartbeat for the MOTU 24Ao on the Mac (maintainer, 2026-11-02: "The heartbeat idea makes sense").
 # Every INTERVAL seconds, one read-only GET of the device's API version through MOTU's own local
 # web server (it goes to the device over USB, as MOTU's web app does). Logs each answer with a UTC
 # time to heartbeat.log; the FIRST failure writes DEAD and exits. Never clears DEAD.

@@ -1,8 +1,8 @@
-# Inferences from fourier's USB descriptors (2026-11-01)
+# Inferences from the Talos node's USB descriptors (2026-11-01)
 
-INFERRED. Each item names the observations it rests on: `../hardware/observations-fourier.md`
+INFERRED. Each item names the observations it rests on: `../hardware/observations-talos-node.md`
 (HW), the Mac observation files (D*, H*) and the Linux kernel 6.18.48 source kept at
-`/Volumes/Dock/iac-ear-run/motu-research/linux-6.18.48/drivers/usb/core/config.c` (KC).
+`/path/to/motu-research/linux-6.18.48/drivers/usb/core/config.c` (KC).
 
 - **HI1. MOTU's vendor streaming interfaces are offered in the device's current mode.** Interfaces 4 and 5
   are class ff/04/02, the class the dext asks for first (GetInterfacesAndIsocPipes(0xff,4,2), see
@@ -16,7 +16,7 @@ INFERRED. Each item names the observations it rests on: `../hardware/observation
   time. Rests on: HW interface table.
 - **HI3. Linux's USB core removes the vendor interfaces' endpoints.** Kernel 6.18.48 skips an endpoint whose
   address another interface already uses (KC:259-285, :349-354, the "duplicate endpoint ... skipping" notice) and
-  does not count it in bNumEndpoints (KC:366-367). fourier's log shows this for interface 4 alt 1 (0x09) and
+  does not count it in bNumEndpoints (KC:366-367). The Talos node's log shows this for interface 4 alt 1 (0x09) and
   interface 5 alt 1 (0x87). So, as parsed by Linux, interfaces 4 and 5 have no endpoints in any alt setting. A Linux
   driver that wants MOTU's vendor streaming path cannot just select interface 4/5 alt 1 and submit to 0x09/0x87:
   the host controller is configured from the parsed alt setting, which has no endpoint (the host-controller part is

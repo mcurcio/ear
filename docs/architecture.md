@@ -18,7 +18,7 @@ and what a node's life looks like. The details live on their own pages:
 - **The graph always runs.** Every port block processes every cycle whether it is routed or
   not, and nothing is suspended. A node starting, stopping, failing or being reconfigured
   changes only that node's own audio; its block, its ports and its wires stay, and a peer wired
-  to a silent node reads zeros. *Why:* the owner's rule, "in a general purpose
+  to a silent node reads zeros. *Why:* the maintainer's rule, "in a general purpose
   sources-and-sinks graph, its always just 'running'".
 - **One clock, ear's own.** The graph is always driven by ear's internal clock (PipeWire's dummy
   driver, tracking `CLOCK_MONOTONIC_RAW`). Sound cards, RTP receivers and network nodes follow
@@ -43,7 +43,7 @@ and what a node's life looks like. The details live on their own pages:
   can be a type, it is one rather than a guard reading source text: a rate is a `SampleRate`, a
   PipeWire property key a `PropertyKey` of its home ([engine.md](engine.md#properties-ear-sets)),
   a C callback a `Guarded` value ([below](#the-callback-boundary)), a test's sleep a role call
-  ([testing.md](testing.md#sleeps-by-role)). *Why:* the owner's rule (2026-11-09), "always patch
+  ([testing.md](testing.md#sleeps-by-role)). *Why:* the maintainer's rule (2026-11-09), "always patch
   the root class of a bug, not the bug itself. Clusters of issues are a smell that signals an
   architecture problem": slice 3's reviews found the same bug fixed in two places (the block and
   the harness), one callback at a time, one sleep at a time, and each class was closed by giving
@@ -93,7 +93,7 @@ types, so PipeWire's headers stay private to it.
 
 ## Threads
 
-*Why so many:* the owner's rule, "the control port shouldn't run in the PipeWire context,
+*Why so many:* the maintainer's rule, "the control port shouldn't run in the PipeWire context,
 because it will not be real time". The realtime thread does only audio; the main loop holds all
 graph state; everything that can block (sockets, disk, libraries) runs elsewhere and crosses to
 the main loop by posting.
@@ -274,7 +274,7 @@ boundary is ear's own bug, never a type's.
 
 ### Faults by owner
 
-ear's own bugs are split by who owns the state the bug may have left half-changed (the owner's
+ear's own bugs are split by who owns the state the bug may have left half-changed (the maintainer's
 answer, 2026-11-09: "split by owner", over ending the process for every bug or failing only a
 node for every bug). *Why:* an
 adapter's state dies with its node, so failing only that node is clean and the rest of the graph
@@ -439,7 +439,7 @@ A node reports what it observes as **status** (fields with a current value) and 
 (things that happened), declared in its spec
 ([writing-a-node-type.md](writing-a-node-type.md#status-and-events)) and written off the realtime
 thread through `Report<spec>` ([writing-a-node-type.md](writing-a-node-type.md#report)). *Why:* the
-owner's rule, "Nodes should not have direct access to stdout or stderr. The core framework should
+maintainer's rule, "Nodes should not have direct access to stdout or stderr. The core framework should
 expose the necessary primitives for events, diagnostics, and logging", and status is "view +
 change record": a live view on the wire, coalesced, and every change on standard output, paced so
 each field's last record is its value.
@@ -496,7 +496,7 @@ A node diagnostic of these is the node's, kept per code and subject as the frame
 
 A node's code reports from `process` through `Io`
 ([writing-a-node-type.md](writing-a-node-type.md#reporting-from-the-code)), into channels its
-configuration owns (`ear/core/realtime_channels.hpp`). *Why:* the owner's rule that the
+configuration owns (`ear/core/realtime_channels.hpp`). *Why:* the maintainer's rule that the
 framework's primitives for events, diagnostics and logging "should be real-time safe for any audio
 loops that need them", and that the audio threads only read inputs and write outputs, so the code
 never touches a queue, a lock or a clock of its own.
@@ -594,13 +594,13 @@ live row) has none.
 ## Companions
 
 A type's realtime code reads its input banks and writes its output banks, and nothing else. *Why:*
-the owner's rule, "The node audio threads should be concerned with reading inputs and writing
+the maintainer's rule, "The node audio threads should be concerned with reading inputs and writing
 outputs. The framework should provide the necessary primitives to connect inputs/outputs across
 nodes AND anytime a node needs to cross inputs/outputs to non-realtime code". So when audio must
 leave the realtime thread (to a file, a network library, a device) or come onto it from an
 ordinary thread (a decoder, a library's thread), the type declares an inside bank and asks in
 `configure` for a **companion** on it, and its code passes audio between its public and inside
-banks: it never touches a ring, a wake or a device. The shape is the owner's too: "crossing to a
+banks: it never touches a ring, a wake or a device. The shape is the maintainer's too: "crossing to a
 non-rat [non-realtime] thread could be managed by allowing a node to internally pipe its
 inputs/outputs to a hidden node, to maintain the integrity and consistency of the processing
 graph".
@@ -624,7 +624,7 @@ new one is a change of the framework, never a type's own.
 - **One per inside bank,** of any kind. *Why:* the block sizes its storage for bindings when it is
   made (one source per inside input bank, one sink per inside output bank), so nothing allocates on
   the data loop.
-- **Its failure is its node's alone** (the owner's per-node rule: "Some node
+- **Its failure is its node's alone** (the maintainer's per-node rule: "Some node
   stopping/reconfiguring/failing does not effect the graph globally"). An engine companion lost or
   not ready by its deadline fails its node `engine-refused`; a sink whose consumer does not begin
   in time fails it `start-failed`, since `begin` is the type's code
@@ -632,7 +632,7 @@ new one is a change of the framework, never a type's own.
 
 **Why a sink or a source is served by its block, not an engine node of its own.** Asked whether a
 sink or a source should be its own hidden PipeWire node or a helper its node's block serves in its
-own cycle, the owner answered "Served by the node". Cards and RTP and pipe receivers stay engine nodes:
+own cycle, the maintainer answered "Served by the node". Cards and RTP and pipe receivers stay engine nodes:
 the device, the module's socket and the module's FIFO are PipeWire's. The reasons:
 
 - **It is exact by construction.** A ring companion is bound and unbound by the drive's own invoke
@@ -650,15 +650,15 @@ the device, the module's socket and the module's FIFO are PipeWire's. The reason
   one engine node.
 - **Nobody outside ear's code sees the difference.** ear runs PipeWire in-process with no outside
   tools; the type's call (`cx.attach`), the wire's entries and the editor's badges
-  are the same either way, and the owner's aim holds: the type's code reads and writes only its
+  are the same either way, and the maintainer's aim holds: the type's code reads and writes only its
   banks, and the crossing is the framework's.
 
 ## The timing model
 
 ear's audio runs on one tick at one rate, and every other clock belongs to the node at the
-graph's edge that brings it in. *Why:* the owner's model, after `sendspin` showed that time the
+graph's edge that brings it in. *Why:* the maintainer's model, after `sendspin` showed that time the
 framework keeps for a node is kept again by whatever the node talks to, and the two correct the
-same lost time. It reversed the owner's earlier answer (2026-11-10) that what a source reports as
+same lost time. It reversed the maintainer's earlier answer (2026-11-10) that what a source reports as
 played keep in step with the clock across a stall longer than its buffer: the framework's played
 count that kept it is deleted, and a source with a clock of its own keeps its time itself.
 
@@ -859,7 +859,7 @@ through `LiveTarget` (NodeHost), and never the file.
 
 Why it is built this way:
 
-- **`ear.conf` is written once, at the end** (the owner: "commit at gesture end"). Ticks move only
+- **`ear.conf` is written once, at the end** (the maintainer: "commit at gesture end"). Ticks move only
   slots, and never pass through the keeper, which may be writing: a knob behind a write would lag.
   Values stay in the row's unit on the wire, never a normalised 0..1, since `ear.conf` and a script
   hold the unit and the editor maps travel to it.
@@ -867,7 +867,7 @@ Why it is built this way:
   thread (which has none) nor by TCP keepalive: keepalive would change every connection's lifetime,
   could reset a slow but live reader that the queue rule should close with 1008, and sees only a
   proxy, never the browser behind it. A frozen tab or a dropped proxy falls silent just the same.
-- **A release keeps the last accepted value** (the owner's choice, "keep last value"): it is what
+- **A release keeps the last accepted value** (the maintainer's choice, "keep last value"): it is what
   the audio plays, so what the person last heard; a refused tick was never heard.
 - **ear chooses the id**: ids chosen by clients across sessions would need a collision rule, and a
   begin answered on the main loop is fast enough.
@@ -1216,8 +1216,8 @@ same, nor inside or around each other. `ear` reads `engine.conf` from beside its
 
 ### The container image
 
-The run image (`docker/Dockerfile`'s `run` target, published as `ghcr.io/mcurcio/ear`, amd64 only
-until the Talos nodes' CPU is known; anonymous pulls work) is `debian:trixie-slim` with only the
+The run image (`docker/Dockerfile`'s `run` target, published as `ghcr.io/mcurcio/ear`, amd64 only;
+anonymous pulls work) is `debian:trixie-slim` with only the
 run-time libraries: no compiler and no knobly (it is compiled in). It holds `/opt/ear/ear`,
 `engine.conf`, `web/` and `licenses/` (the licences of the fetched code compiled in: knobly and
 what the `sendspin` node links; and shairport-sync's, under `licenses/shairport-sync/`), and

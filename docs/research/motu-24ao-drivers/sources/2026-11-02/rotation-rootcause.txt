@@ -24,7 +24,7 @@ Run 2 (stock, no quirk flags) tripped the safety watcher. Following the rule, al
 - **Placement:** OUT placement was correct. IN was zeros until 18:27:52.640, then identity (source N in slot N). Analysing the recording on the Mac agrees: 13.16 s silent, then identity.
 - **Mapping summary:** one start of each driver mode, with different results. *Inference:* the device was probably still running at 192 kHz while IN overflowed, and the order it returns slots in seems to depend on how its clock start went. One run of each is too few to say which condition decides it.
 
-**State left on euclid:**
+**State left on the Linux host:**
 - DEAD file present; motu-watch failed (it exits when it trips); heartbeat and usbmon still active.
 - snd_usb_audio still loaded and card D24Ao present; aplay and arecord finished on their own.
 - After the failure I ran one extra `sudo motu-alive` at about 18:28 (it answered ALIVE). That was beyond the "touch nothing more" rule.
@@ -35,11 +35,11 @@ Run 2 (stock, no quirk flags) tripped the safety watcher. Following the rule, al
 - The second stock run.
 - Run 2's unload.
 - A check that Ethernet was unplugged.
-- Kernel source citations are to the 6.18.48 tree, not checked against euclid's 7.0.
+- Kernel source citations are to the 6.18.48 tree, not checked against the Linux host's 7.0.
 
 Restarting the watcher, clearing DEAD and unloading the module are yours to decide.
 
-Everything is in /Volumes/Dock/motu-mac-driver/rotation/:
+Everything is in /path/to/motu-mac-driver/rotation/:
 - traces.md
 - pcap/run1-stock-quirk_run2-stock-start.usb.pcap00 (run 1 and the start of run 2)
 - pcap/run2-stock-failed.usb.pcap01 (rest of run 2)
@@ -51,12 +51,12 @@ Everything is in /Volumes/Dock/motu-mac-driver/rotation/:
 
 ===== agent 2 =====
 
-I wrote `/Volumes/Dock/motu-mac-driver/rotation/code.md`. This was source reading only: no device step was run, and the pcaps in `rotation/pcap/` were not opened.
+I wrote `/path/to/motu-mac-driver/rotation/code.md`. This was source reading only: no device step was run, and the pcaps in `rotation/pcap/` were not opened.
 
 **Sources**
-- Mainline v7.0 `sound/usb` is in `/Volumes/Dock/motu-mac-driver/rotation/src/v7.0/`, fetched from kernel.org.
-- Ubuntu's `Ubuntu-7.0.0-42.42` `sound/usb` is in `/Volumes/Dock/motu-mac-driver/rotation/src/ubuntu-7.0.0-42.42/`, fetched from the launchpad resolute git. Its `quirks.h` failed to download; it holds only prototypes.
-- Ubuntu 7.0.0-42 has the same streaming code as 6.18.48: the implicit-feedback clamps, the `packsize` order fix and the `prepare_inbound_urb` bound. Its only additions are cosmetic and the Behringer-only `IFB_SILENCE_ON_EMPTY` flag. So euclid and Talos run the same host algorithm.
+- Mainline v7.0 `sound/usb` is in `/path/to/motu-mac-driver/rotation/src/v7.0/`, fetched from kernel.org.
+- Ubuntu's `Ubuntu-7.0.0-42.42` `sound/usb` is in `/path/to/motu-mac-driver/rotation/src/ubuntu-7.0.0-42.42/`, fetched from the launchpad resolute git. Its `quirks.h` failed to download; it holds only prototypes.
+- Ubuntu 7.0.0-42 has the same streaming code as 6.18.48: the implicit-feedback clamps, the `packsize` order fix and the `prepare_inbound_urb` bound. Its only additions are cosmetic and the Behringer-only `IFB_SILENCE_ON_EMPTY` flag. So the Linux host and Talos run the same host algorithm.
 - None of the three trees has the mainline clock-wait quirk for 07fd:0005 (commit 320e557: this model reports its clock invalid for over 2 s after a rate switch).
 
 **Main finding: snd-usb-audio cannot create a 24-byte or 8-channel offset for this device.**
@@ -85,7 +85,7 @@ I wrote `/Volumes/Dock/motu-mac-driver/rotation/code.md`. This was source readin
    - `validate_rates` walks every rate at probe (format.c:556-592); it is on by default for MOTU (quirks.c:2434).
    - Without `skip_iface_setup`, probe sets the highest rate and the alternate setting (stream.c:1261-1269).
    - At start, `SET_CUR` is sent only if the rate differs (clock.c:621-623).
-   - With euclid's flags this explains the 1.8 s loss only if the lossy starts show a `SET_CUR` (0x21/0x01, wValue 0x0100, wIndex 0x0100) or a CLOCK_VALID read answering 0. It cannot explain +8.
+   - With the Linux host's flags this explains the 1.8 s loss only if the lossy starts show a `SET_CUR` (0x21/0x01, wValue 0x0100, wIndex 0x0100) or a CLOCK_VALID read answering 0. It cannot explain +8.
 5. **Per-packet truncation of IN and the floor in OUT sizing.** A malformed IN packet (length not a multiple of 72) causes a glitch inside that packet, never a lasting offset.
 6. **Ruled out:**
    - The fixed offset adjustments and the 4-byte length header (`TX_LENGTH`) are not set for MOTU.
@@ -102,18 +102,18 @@ I wrote `/Volumes/Dock/motu-mac-driver/rotation/code.md`. This was source readin
 
 ===== agent 3 =====
 
-The traces settle where the shift happens but cannot say which direction slips. Linux sends every channel in the right place; the MOTU slips by one 8-channel group when its playback path starts, and the slip then holds for the whole stream. The harness refused to let me write `/Volumes/Dock/motu-mac-driver/rotation/analysis.md` (subagents may not write report files), so the full analysis is below instead.
+The traces settle where the shift happens but cannot say which direction slips. Linux sends every channel in the right place; the MOTU slips by one 8-channel group when its playback path starts, and the slip then holds for the whole stream. The harness refused to let me write `/path/to/motu-mac-driver/rotation/analysis.md` (subagents may not write report files), so the full analysis is below instead.
 
-No device step was run. I re-decoded every fact used here from the two pcaps in `/Volumes/Dock/motu-mac-driver/rotation/pcap/`. The scripts are in `/Volumes/Dock/motu-mac-driver/rotation/tools/analysis/`, and the extracted events are in `/Volumes/Dock/motu-mac-driver/scratch/analysis/run1.pkl` and `run2.pkl`. Times are Pacific with UTC in brackets. "pcap00 #n" is the record number in `run1-stock-quirk_run2-stock-start.usb.pcap00`. Run 1 is stock-quirk (+8); run 2 is stock (identity).
+No device step was run. I re-decoded every fact used here from the two pcaps in `/path/to/motu-mac-driver/rotation/pcap/`. The scripts are in `/path/to/motu-mac-driver/rotation/tools/analysis/`, and the extracted events are in `/path/to/motu-mac-driver/scratch/analysis/run1.pkl` and `run2.pkl`. Times are Pacific with UTC in brackets. "pcap00 #n" is the record number in `run1-stock-quirk_run2-stock-start.usb.pcap00`. Run 1 is stock-quirk (+8); run 2 is stock (identity).
 
 ## Verdict
 
 1. **Linux is right.** In both runs, every frame Linux sends on OUT 0x09 has source k in slot k (bytes 3(k-1) of each 72-byte frame). The rotation is already in the bytes the MOTU returns on IN 0x87, from the first non-zero sample.
 2. **The MOTU slips by one 24-byte group (8 channels × 3 bytes), latched when its path starts.** It is not an ongoing framing fault. In run 2, single-microframe gaps in the OUT stream during steady streaming did not move the map.
 3. **Which side: probably OUT, not proven.**
-   - A loopback only measures the OUT slip plus the IN slip, so euclid's traces cannot split them.
-   - The only direct evidence is from Talos: ear's `playback_1` was heard on output 17, i.e. From Computer j = host slot j+8. That is an OUT-side slip of the same size and direction as euclid's.
-   - An IN-side slip with clean OUT fits euclid's data just as well. A one-route loopback test (section 4) separates the two.
+   - A loopback only measures the OUT slip plus the IN slip, so the Linux host's traces cannot split them.
+   - The only direct evidence is from Talos: ear's `playback_1` was heard on output 17, i.e. From Computer j = host slot j+8. That is an OUT-side slip of the same size and direction as the Linux host's.
+   - An IN-side slip with clean OUT fits the Linux host's data just as well. A one-route loopback test (section 4) separates the two.
 4. **When: inside the device's playback-path start, at or after `SET_INTERFACE(1,1)`.** Two Linux start conditions are left, and these traces cannot separate them:
    - **T1:** interface 1 is switched to alt 1 while interface 2 is already streaming (capture first).
    - **T2:** the OUT stream starts paced by IN, with only about one 1 ms URB queued.
@@ -151,14 +151,14 @@ No device step was run. I re-decoded every fact used here from the two pcaps in 
 - Call the OUT slip a: From Computer j = host OUT slot j+a.
 - Call the IN slip b: host capture slot i = To Computer i+b.
 - The routing sets To Computer j = From Computer j, so capture slot i carries source i+a+b.
-- Euclid measures only a+b = 8 (mod 24).
+- The Linux host measures only a+b = 8 (mod 24).
 
 **For an OUT-side slip (a = 8, b = 0):**
 - On Talos, From Computer 17 = host slot 1, which gives a = +8.
 - That was a different host (Intel controller, kernel 6.18.48), with ear's start order and Ethernet plugged in.
 - One playback-side slip explains both sites.
 
-**For an IN-side slip (a = 0, b = 8):** nothing beyond the fact that it also fits euclid's sum.
+**For an IN-side slip (a = 0, b = 8):** nothing beyond the fact that it also fits the Linux host's sum.
 
 **When it happens:**
 - The rotation is complete at the first non-zero IN sample (10:26:57.061807) and unchanged in every check through 10:27:13.
@@ -266,16 +266,16 @@ A start quirk for 07fd:0005 in `sound/usb/endpoint.c` and `pcm.c` that reproduce
 ## 6. NOT RUN and limits
 
 - No device step was run. Every test in sections 4 and 5 is a proposal, including the single-route loopback that decides between A and B.
-- Euclid's traces cannot tell OUT from IN; the OUT-side preference rests on the Talos observation from another start.
+- The Linux host's traces cannot tell OUT from IN; the OUT-side preference rests on the Talos observation from another start.
 - OUT gaps on the bus are inferred from completion timing, not seen on the wire. Whether the AMD controller supports contiguous frame IDs was not read; HCCPARAMS1 bit 11 in debugfs would settle it.
 - These pcaps hold only one start of each driver mode. The 9-of-9 and 2-clean-start figures come from the brief and were not re-decoded.
 - Apple's class driver was not traced (no usbmon on joule), so its order and OUT queue depth are unknown.
 - ear's start order on Talos was not recorded.
-- Kernel citations: `endpoint.c` lines are Ubuntu 7.0.0-42 (`/Volumes/Dock/motu-mac-driver/rotation/src/ubuntu-7.0.0-42.42/`). `xhci-ring.c` lines are 6.18.48 and were not checked against 7.0.
+- Kernel citations: `endpoint.c` lines are Ubuntu 7.0.0-42 (`/path/to/motu-mac-driver/rotation/src/ubuntu-7.0.0-42.42/`). `xhci-ring.c` lines are 6.18.48 and were not checked against 7.0.
 
 ===== agent 4 =====
 
-None of the four candidates ran, because euclid failed the safety check before the first device step. I did not touch the MOTU: no motu-alive call from me, no module load or unload, no audio stream opened, and no change to the harness.
+None of the four candidates ran, because the Linux host failed the safety check before the first device step. I did not touch the MOTU: no motu-alive call from me, no module load or unload, no audio stream opened, and no change to the harness.
 
 **Why it stopped.** The rule requires no DEAD file and all three units active before any device step. Neither held:
 - **DEAD file:** `/var/lib/motu-test/DEAD` exists, written at 10:27:39 Pacific [18:27:39 UTC]. It holds `xhci_hcd 0000:00:10.0: WARN: buffer overrun event for slot 1 ep 14 on endpoint`.
@@ -307,16 +307,16 @@ Candidates 1, 3 and 4 also need aplay started before arecord. That goes beyond t
 | 3 | !validate_rates\|skip_iface_setup | aplay first | 0/3 | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
 | 4 | !validate_rates\|skip_iface_setup\|playback_first\|iface_delay | aplay first | 0/3 | NOT RUN | NOT RUN | NOT RUN | NOT RUN |
 
-The euclid harness matches the copy in `/Volumes/Dock/motu-mac-driver/euclid/harness/`. Because nothing ran, I made no change to it and copied nothing back.
+The the Linux host harness matches the copy in `/path/to/motu-mac-driver/linux-host/harness/`. Because nothing ran, I made no change to it and copied nothing back.
 
-Files are in /Volumes/Dock/motu-mac-driver/rotation:
+Files are in /path/to/motu-mac-driver/rotation:
 - tests.md
 
 ===== agent 5 =====
 
-I re-derived the analysis from the pcaps, the kernel sources and the run folders on euclid. The wire-level facts hold, but the timing story does not. Recordings already on euclid show the channel map changing while audio streams. No run started cleanly. Three claims about when and how the MOTU slips need to be corrected.
+I re-derived the analysis from the pcaps, the kernel sources and the run folders on the Linux host. The wire-level facts hold, but the timing story does not. Recordings already on the Linux host show the channel map changing while audio streams. No run started cleanly. Three claims about when and how the MOTU slips need to be corrected.
 
-**What I did.** I did not touch the MOTU: no motu-alive, no driver load or unload, no PCM opened. On euclid I only read files and ran `systemctl is-active`. I wrote my own pcap decoder rather than reusing the earlier tools or pickles. I copied four recordings (`rec.wav`) from earlier runs to `/Volumes/Dock/motu-mac-driver/scratch/review/`, and my scripts are in `/private/tmp/claude-501/-Volumes-Dock-Home-Code-ear--claude-worktrees-init-80158b/a5a5bf0a-2ee9-4f5a-b4d6-2e7ba070cceb/scratchpad/rev/`.
+**What I did.** I did not touch the MOTU: no motu-alive, no driver load or unload, no PCM opened. On the Linux host I only read files and ran `systemctl is-active`. I wrote my own pcap decoder rather than reusing the earlier tools or pickles. I copied four recordings (`rec.wav`) from earlier runs to `/path/to/motu-mac-driver/scratch/review/`, and my scripts are in `/private/tmp/claude-501/-Volumes-Dock-Home-Code-ear--claude-worktrees-init-80158b/a5a5bf0a-2ee9-4f5a-b4d6-2e7ba070cceb/scratchpad/rev/`.
 
 ## New evidence
 
@@ -412,7 +412,7 @@ The one-microframe phase steps also match: 1099 → 1225 µs near 10:26:55.57-55
 **"Apple's class driver also avoids the start pattern". UNSUPPORTED.** Its start order and queue depth are unknown.
 
 ## Still unknown
-- **OUT or IN side on euclid.** The single-route loopback test settles it.
+- **OUT or IN side on the Linux host.** The single-route loopback test settles it.
 - **What triggers each state.** Whether host OUT gaps or timing line up with the transitions is untested. The old ring `/var/lib/motu-test/usbmon/usb-b.pcap06` (18:02:38-18:05:35 UTC, covering 180405) and `usb-b.pcap07` (from 18:05:35, covering 180549) are snaplen 256. They hold headers, packet descriptors and only the first 64 bytes of data, so packet timing can be checked against the transition but not full frames. 180549's transition at about 2.69 s of its recording is the best target.
 - **Which packet frames are shifted.** In the mixed state, which frame within each USB packet is shifted is not known; it needs a full-payload pcap of a mixed start.
 - **The start-up gap.** Whether the fixed ~2.09 s gap is commit 320e557's clock-invalid period was not tested.

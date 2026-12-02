@@ -10,9 +10,9 @@ reports while it runs (3.5), and the checks still owed on real hardware (4). It 
 
 [V] = verified, [U] = unverified, each with what settles it.
 
-## 1. The owner's words
+## 1. The maintainer's words
 
-| # | The owner's words | Date | What it means here |
+| # | The maintainer's words | Date | What it means here |
 |---|---|---|---|
 | R7 | Outputs on different devices stay aligned, for "seperate zones" | 2026-10-29 | Latency and clock facts belong to the audio contract; the anchor (3.4) is for a zone that must be bit-perfect |
 | R8 | "Do we need to specify a hardware device for the clock? Can we drive it via an internal clock running under the raw monotonic clock, and just use a PLL (if necessary) to track against a hardware device anchor?" | 2026-11-07 | Built: the internal clock. Its second half, tracking a hardware anchor, is 3.4 |
@@ -95,7 +95,7 @@ on the node handle, carried by the framework on the next cycle, as an in-place c
 - [U] Drift tracking of a following card, and follower resyncs at a 256-frame quantum: USB cards report their pointer
   at URB granularity, so the follower's "delay too big" resync can fire and click; `api.alsa.headroom` and the period
   size are the knobs.
-- [U] CPU for 24 resampled channels on the Talos nodes' CPU.
+- [U] CPU for 24 resampled channels on a small x86 host's CPU.
 - [U] Whether a card's playback and capture, two ALSA adapters each following with its own rate match, drift apart
   (round trips and echo cancellation across them are out either way).
 - [U] What `/proc/asound/.../status` shows for a wedged USB card (3.1); whether a USB unplug reaches the adapter's ERROR
@@ -115,7 +115,7 @@ on the node handle, carried by the framework on the next cycle, as an in-place c
   PCM is not exclusive, so only the hardware shows it. If it does, a card's device becomes a claim its shape holds
   (`claimsOf(SoundCardShape)`, `docs/writing-a-node-type.md#claims`), so the new node waits for the old one's last
   step.
-- [U] The strand pool's sizes (`docs/architecture.md#threads`) on the Talos nodes' CPU. Nothing shipped runs on a
+- [U] The strand pool's sizes (`docs/architecture.md#threads`) on a small x86 host's CPU. Nothing shipped runs on a
   strand yet.
 - [U] Following a host clock slewed at chrony's worst case (83,333 ppm) through the dummy's 1 ms-a-cycle clamp.
 - A pause of the data thread of tens of seconds or more still slews the graph off the raw clock for minutes (built
