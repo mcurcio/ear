@@ -1239,6 +1239,20 @@ volumes owned by `ear`. Arguments given to the container replace both, so pass t
   container is given `SYS_NICE` (`docker run --cap-add SYS_NICE`) and plain elsewhere; ear prints
   which, and `graph.get` says it ([engine.md](engine.md#realtime-priority)).
 
+**The nqptp image** (`docker/Dockerfile`'s `run-nqptp` target, published as `ghcr.io/mcurcio/ear-nqptp`
+under exactly the run image's tags, amd64 only) is what an operator runs beside ear for AirPlay 2: on
+`debian:trixie-slim`, `/usr/local/bin/nqptp` (the dev image's, at the stage's pinned commit, whose
+shared-memory version is the one the same release's shairport-sync reads, so take the two images at one
+tag) as its entrypoint, and its licence under `/opt/ear/licenses/nqptp/`. It runs as uid 10001 (ear's,
+so both own the channels in the `/dev/shm` they share) and binds UDP 319 and 320, below 1024: nqptp
+carries `CAP_NET_BIND_SERVICE` as an effective file capability, since a capability a container is given
+never reaches a non-root process by itself, so the container must keep `NET_BIND_SERVICE` (Docker's and
+Kubernetes' defaults do; one that drops all capabilities must add it back, or nqptp fails to start with
+`operation not permitted`). `scripts/nqptp-image-smoke.sh` is CI's check of it: the user, the licence,
+`nqptp -V` naming `smi11`, and nqptp up with every capability but that one dropped and low ports
+privileged, holding 319 and 320. Where it runs and what it shares with ear:
+[node-types.md](node-types.md#airplay-2-and-nqptp).
+
 Running it on Talos with the MOTU 24Ao is the `ear-on-talos` skill's.
 
 ### Boot

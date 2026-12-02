@@ -8,7 +8,8 @@
 # - format: in the same image, clang-format's check of every C++ file (make format-check) and the
 #   check that every link into the docs resolves (make docs-check).
 # - image: builds the run image (target run, what publish pushes) and checks it with
-#   scripts/image-smoke.sh; first, scripts/version-tags.sh's own check.
+#   scripts/image-smoke.sh, and the nqptp image (target run-nqptp) and checks it with
+#   scripts/nqptp-image-smoke.sh; first, scripts/version-tags.sh's own check.
 # Then, on a push to master only, once all four pass (AGENTS.md#commits-ci-and-releases):
 # - release: semantic-release (.releaserc.json, the root package.json) reads the Conventional
 #   Commits since the last v* tag and, when one calls for a bump, appends the release notes to
@@ -16,7 +17,9 @@
 #   v<version> and makes its GitHub Release.
 # - publish: builds the run target from the release's tag (the merged commit when there is no
 #   release) and pushes it to ghcr.io/mcurcio/ear tagged master and sha-<merged commit>, plus one
-#   tag per v* tag on what it built (scripts/version-tags.sh). A release made with GITHUB_TOKEN
+#   tag per v* tag on what it built (scripts/version-tags.sh); and the run-nqptp target to
+#   ghcr.io/mcurcio/ear-nqptp under the same tags, so one release's two images go together
+#   (nqptp's shared-memory version is the one that release's shairport-sync reads). A release made with GITHUB_TOKEN
 #   starts no other workflow, so the versioned push happens here.
 name: test
 
@@ -207,6 +210,19 @@ jobs:
 
       - run: scripts/image-smoke.sh ear:ci
 
+      # The nqptp image, beside the run image (its own small stages; its own cache scope).
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: run-nqptp
+          tags: ear-nqptp:ci
+          load: true
+          cache-from: type=gha,scope=nqptp
+          cache-to: type=gha,scope=nqptp,mode=max
+
+      - run: scripts/nqptp-image-smoke.sh ear-nqptp:ci
+
   release:
     needs: [test, web, format, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
@@ -276,16 +292,21 @@ jobs:
             echo 'tags<<EOF'
             scripts/version-tags.sh
             echo EOF
+            echo 'nqptp<<EOF'
+            scripts/version-tags.sh ghcr.io/mcurcio/ear-nqptp
+            echo EOF
           } >> "$GITHUB_OUTPUT"
 
       - name: Report the release
         env:
           VERSION: ${{ needs.release.outputs.version }}
           VERSION_TAGS: ${{ steps.versions.outputs.tags }}
+          NQPTP_TAGS: ${{ steps.versions.outputs.nqptp }}
         run: |
           {
             echo "release made by this run: ${VERSION:-none}"
             echo "version tags pushed: ${VERSION_TAGS:-none}"
+            echo "nqptp version tags pushed: ${NQPTP_TAGS:-none}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - id: meta
@@ -318,3 +339,27 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=image
           cache-to: type=gha,scope=image,mode=max
+
+      # The nqptp image under the same tags as ear's (its own metadata: the same tag rules, its
+      # own image name).
+      - id: meta-nqptp
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/mcurcio/ear-nqptp
+          tags: |
+            type=raw,value=master
+            type=sha,prefix=sha-
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: run-nqptp
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.meta-nqptp.outputs.tags }}
+            ${{ steps.versions.outputs.nqptp }}
+          labels: ${{ steps.meta-nqptp.outputs.labels }}
+          cache-from: type=gha,scope=nqptp
+          cache-to: type=gha,scope=nqptp,mode=max

@@ -207,22 +207,26 @@ appears in a public header.
   cache, restores the fetched trees and ccache, runs `scripts/dev.sh make test` with
   `EAR_DEV_IMAGE=ear-dev`, and uploads ctest's logs as `ctest-output` on failure), `web` (`make
   web-test`), `format` (`make format-check` and `make docs-check`) and `image` (checks `scripts/version-tags.sh`, builds
-  the run image and runs `scripts/image-smoke.sh` on it). On a push to `master`, once all four
+  the run image and runs `scripts/image-smoke.sh` on it, then the nqptp image and
+  `scripts/nqptp-image-smoke.sh`). On a push to `master`, once all four
   pass, `release` and then `publish` run: `publish` pushes the run image to
   `ghcr.io/mcurcio/ear`, built from the release's tag (else the merged commit) and tagged
-  `master`, `sha-<merged commit>` and one version per `v*` tag on it (`scripts/version-tags.sh`).
+  `master`, `sha-<merged commit>` and one version per `v*` tag on it (`scripts/version-tags.sh`), and the
+  nqptp image to `ghcr.io/mcurcio/ear-nqptp` under the same tags.
   A newer push cancels a pull request's run, never a `master` run. The workflow's comments give
   the reasons for each step and cache.
-- **The images.** `docker/Dockerfile` has three targets, `dev` (the build and test image),
-  `build` (`make release` and the editor's build) and `run` (what ships:
-  [`docs/architecture.md#the-container-image`](docs/architecture.md#the-container-image)), and a
-  throwaway stages, `shairport-sync` and `nqptp` (AirPlay 2's timing service, which the operator runs
-  beside ear: copied into `dev` alone, for the tests, so `build` inherits it and `run` never has it).
-  To check the run image locally:
+- **The images.** `docker/Dockerfile` has four targets, `dev` (the build and test image),
+  `build` (`make release` and the editor's build), `run` (what ships) and `run-nqptp` (nqptp alone,
+  AirPlay 2's timing service, which the operator runs beside ear and which ships beside `run` at the
+  same tags: both [`docs/architecture.md#the-container-image`](docs/architecture.md#the-container-image)),
+  and two throwaway stages, `shairport-sync` and `nqptp` (copied into `dev`, for the tests, so `build`
+  inherits it, and into `run-nqptp`; `run` never has it). To check the images locally:
 
   ```bash
   docker build --target run --tag ear:local --file docker/Dockerfile .
   scripts/image-smoke.sh ear:local   # what CI checks: user, no compiler, files, ear.conf, graph.get, graphFile.get, types.get
+  docker build --target run-nqptp --tag ear-nqptp:local --file docker/Dockerfile .
+  scripts/nqptp-image-smoke.sh ear-nqptp:local   # user, licence, nqptp -V says smi11, 319 and 320 bound
   ```
 
 ### Vendored and fetched code

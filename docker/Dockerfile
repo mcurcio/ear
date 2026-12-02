@@ -1,12 +1,15 @@
-# EAR's images, one file, three targets (AGENTS.md#commits-ci-and-releases):
+# EAR's images, one file, four targets (AGENTS.md#commits-ci-and-releases):
 #
 # - dev: the build and test image, for development (scripts/dev.sh) and CI
 #   (.github/workflows/test.yml). Debian 13 (trixie): PipeWire 1.4, GCC 14 (C++23), Node.js 24.
 # - shairport-sync (throwaway): the AirPlay receiver the airplay node runs, built from a pinned commit.
-# - nqptp (throwaway): AirPlay 2's timing service, built from a pinned commit, for the airplay node's tests only.
+# - nqptp (throwaway): AirPlay 2's timing service, built from a pinned commit, for the airplay node's tests and
+#   run-nqptp.
 # - build: dev plus this checkout, built: "make release" and the graph editor's "npm run build".
 # - run: what ships (test.yml's publish job): the ear binary, its engine.conf, the built editor
 #   and the fetched dependencies' licences on debian:trixie-slim with the libraries they load at run time, no compiler.
+# - run-nqptp: what ships beside run (the publish job, as ghcr.io/mcurcio/ear-nqptp under run's tags): nqptp alone,
+#   which an AirPlay 2 node needs and the operator runs beside ear.
 #
 # Every base is pinned by the digest of its multi-platform index, so the same base serves
 # linux/amd64 (CI, the published image) and linux/arm64 (Docker on Apple Silicon). Bump one by
@@ -73,10 +76,11 @@ RUN git init --quiet . \
 	&& ./shairport-sync -V | grep -q AirPlay2 \
 	&& ./shairport-sync -h | sed -n '/mDNS backends/,$p' | grep -qw metadata
 
-# nqptp, AirPlay 2's timing service (docs/node-types.md#airplay), which the operator runs beside ear and ear never
-# starts: built here only so the airplay node's tests can run one (test/system/nqptp.hpp). Copied into dev alone, so
-# build inherits it and run never has it (scripts/image-smoke.sh checks). Its pin must speak the shared-memory version
-# the pinned shairport-sync reads (11).
+# nqptp, AirPlay 2's timing service (docs/node-types.md#airplay-2-and-nqptp), which the operator runs beside ear and
+# ear never starts: built here so the airplay node's tests can run one (test/system/nqptp.hpp) and run-nqptp ships the
+# same binary. Copied into dev, so build inherits it, and never into run (scripts/image-smoke.sh checks). Its pin must
+# speak the shared-memory version the pinned shairport-sync reads (11), which is why one release's run and run-nqptp
+# images go together.
 # - autoconf, automake, g++, make: its autotools build.
 # - git, ca-certificates: the clone over HTTPS.
 FROM debian:trixie@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1 AS nqptp
@@ -194,6 +198,27 @@ RUN --mount=type=cache,target=/src/.cache/deps \
 	CCACHE_DIR=/ccache make release
 RUN --mount=type=cache,target=/root/.npm \
 	cd web && npm ci && npm run build
+
+# nqptp on its own (docs/node-types.md#airplay-2-and-nqptp), the image an operator runs beside run's: the binary of the
+# nqptp stage, which loads only glibc, and its licence. It runs as uid 10001, ear's, so the shared memory it makes
+# in a /dev/shm the two share is the same user's as shairport-sync's.
+# nqptp binds UDP 319 and 320 (PTP), below 1024. A capability a pod adds does not reach a non-root process (execve
+# drops it without file or ambient capabilities), so the binary carries CAP_NET_BIND_SERVICE as a file capability,
+# effective ("=ep") since nqptp never raises one itself: it starts wherever the container keeps NET_BIND_SERVICE in its
+# bounding set (Docker's default and Kubernetes' do; a container that drops ALL adds it back) and fails with EPERM
+# where it does not. setcap's package is installed and purged in this one step, so it is in no layer.
+FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS run-nqptp
+COPY --from=nqptp /src/nqptp/nqptp /usr/local/bin/nqptp
+COPY --from=nqptp /src/nqptp/LICENSE /opt/ear/licenses/nqptp/LICENSE
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends libcap2-bin \
+	&& setcap cap_net_bind_service=ep /usr/local/bin/nqptp \
+	&& apt-get purge -y --auto-remove libcap2-bin \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin nqptp
+USER 10001:10001
+EXPOSE 319/udp 320/udp
+ENTRYPOINT ["/usr/local/bin/nqptp"]
 
 FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS run
 

@@ -1,6 +1,6 @@
 ---
 name: ear-on-talos
-description: Running EAR's run image on a Talos Linux Kubernetes node with a USB sound card (for example a MOTU 24Ao): the usb-audio-drivers extension and loading snd_usb_audio, Pod Security and SYS_NICE, /dev/snd and containerd's device ownership, CAP_SYS_NICE for realtime priority, the writable graph file volume and seeding ear.conf, setting the MOTU's rate and channel count, its Linux quirks (quirk flags, the playback channels rotated by 8, freezes), finding the card id, the checks to run on the hardware, getting FPP's RTP audio into the pod (a UDP Service for unicast, hostNetwork for multicast, PipeWire's module-rtp-sink as the sender), a sendspin node in the pod (its key file under fsGroup, dialling, listening and mDNS), and an airplay node in the pod (hostNetwork, and for AirPlay 2 an nqptp container sharing a memory emptyDir at /dev/shm with NET_BIND_SERVICE). Use when deploying EAR to a Talos cluster, when a card node fails on the hardware, when graph.get says "realtime": false in the pod, when an rtp node in the pod is silent, stays starting (configuring) or fails "never ran", or when a sendspin node in the pod is not found or loses its pairing, or when upgrading the volume's ear.conf past the graph { } and rate-unit change (the pod runs no nodes, or exits on --graph-frequency).
+description: Running EAR's run image on a Talos Linux Kubernetes node with a USB sound card (for example a MOTU 24Ao): the usb-audio-drivers extension and loading snd_usb_audio, Pod Security and SYS_NICE, /dev/snd and containerd's device ownership, CAP_SYS_NICE for realtime priority, the writable graph file volume and seeding ear.conf, setting the MOTU's rate and channel count, its Linux quirks (quirk flags, the playback channels rotated by 8, freezes), finding the card id, the checks to run on the hardware, getting FPP's RTP audio into the pod (a UDP Service for unicast, hostNetwork for multicast, PipeWire's module-rtp-sink as the sender), a sendspin node in the pod (its key file under fsGroup, dialling, listening and mDNS), and an airplay node in the pod (a Multus leg on the senders' network named with --mdns-interface, or hostNetwork; for AirPlay 2 the ghcr.io/mcurcio/ear-nqptp container at ear's tag, sharing a memory emptyDir at /dev/shm, keeping NET_BIND_SERVICE). Use when deploying EAR to a Talos cluster, when a card node fails on the hardware, when graph.get says "realtime": false in the pod, when an rtp node in the pod is silent, stays starting (configuring) or fails "never ran", or when a sendspin node in the pod is not found or loses its pairing, or when upgrading the volume's ear.conf past the graph { } and rate-unit change (the pod runs no nodes, or exits on --graph-frequency).
 ---
 
 # EAR on Talos with a MOTU 24Ao
@@ -9,9 +9,11 @@ EAR has run on a Talos node with a MOTU 24Ao since 2026-10-31; the rest is what 
 `docs/engine.md#realtime-priority`) and the sources below say the node and pod must give. Each step marked
 **[check]** is still to be confirmed on the cluster; correct this skill when it is.
 
-The image targets Talos 1.13.x or newer. It is published for amd64 only (`ghcr.io/mcurcio/ear`;
-`docs/architecture.md#the-container-image`). The package is public: anonymous pulls work, so the cluster needs no pull
-secret.
+The image targets Talos 1.13.x or newer. It is published for amd64 only (`ghcr.io/mcurcio/ear`, and
+`ghcr.io/mcurcio/ear-nqptp` beside it for AirPlay 2, section 8; `docs/architecture.md#the-container-image`). `ear`'s
+package is public: anonymous pulls work, so the cluster needs no pull secret. GitHub makes a new package private, so
+`ear-nqptp`'s is private until its owner makes it public in the package's settings once, after its first publish;
+until then pulling it needs a pull secret.
 
 ## 1. The node: the USB audio driver
 
@@ -434,17 +436,19 @@ Music Assistant's audio (`sendspin` skill). All **[check]**: not run in a pod ye
   only needs the pod to reach that address. A host name is looked up from inside the pod.
 - **Listening** needs the server to reach the pod's port, 8928 by default (the image exposes it).
   **A pod on an overlay network cannot advertise**: mDNS goes no further than its own network, so
-  Music Assistant will not find it. Either give the pod `hostNetwork: true` (as for multicast RTP,
-  section 6: the policy of section 4 must allow it), or give Music Assistant the URL by hand,
-  `ws://<address>:<port>/sendspin`. The `advertise-failed` event means no mDNS socket opened; no
+  Music Assistant will not find it. Either give the pod a leg on the senders' network and name it
+  with `--mdns-interface` (section 8's **Discovery**), or give the pod `hostNetwork: true` (as for
+  multicast RTP, section 6: the policy of section 4 must allow it), or give Music Assistant the URL
+  by hand, `ws://<address>:<port>/sendspin`. The `advertise-failed` event means no mDNS socket opened; no
   such event does not mean anybody heard it.
 - **With `hostNetwork`:** 7777, 8928 and mDNS's 5353 (UDP, shared, `SO_REUSEPORT`) are the node's own, on
   every one of its interfaces, since a listening node has no address setting: filter 8928 and 5353 to the
   network Music Assistant is on. A peer on 8928 can still hold the node from an unpaired server by finishing the published handshake, though no longer with silent sockets, and a flood can keep servers out while it lasts (`sendspin` skill), so
   on a network you do not trust, dial instead of listening.
-  The node advertises on one interface, the one the kernel routes 224.0.0.251 through, and the
-  address of that interface, read once when the sendspin node starts, so on a machine with several
-  networks check that route, and restart the sendspin node if the address changes. Music Assistant
+  The node advertises on one interface, the one `--mdns-interface` names, else the one the kernel
+  routes 224.0.0.251 through, and the address of that interface, read once when the sendspin node
+  starts, so on a machine with several networks name the interface (or check that route), and
+  restart the sendspin node if the address changes. Music Assistant
   has to be on that same network segment to hear it: on an overlay itself it hears nothing, and
   needs the URL by hand. A rolling update's new pod would find these ports held by the old one, so
   use the `Recreate` strategy.
@@ -465,24 +469,47 @@ Phones' and Macs' AirPlay into the graph (`docs/node-types.md#airplay`). All **[
 pod yet. ear knows nothing of the cluster; what follows is how the host terms of
 `docs/node-types.md#airplay-2-and-nqptp` map onto a pod.
 
-- **Discovery needs `hostNetwork: true`** **[check]**, already needed for multicast RTP (section 6) and a
-  listening `sendspin` node (section 7): senders find the speaker by mDNS on their own network segment,
-  and shairport-sync's audio, control and timing ports are UDP ports the kernel picks, which no Service
-  can name. Each `airplay` node also holds a TCP port ear picks for its RTSP. Use the `Recreate`
-  strategy, as for `sendspin`.
+- **Discovery needs the pod on the senders' network** **[check]**: senders find the speaker by mDNS on
+  their own network segment, and shairport-sync's audio, control and timing ports are UDP ports the
+  kernel picks, which no Service can name. Each `airplay` node also holds a TCP port ear picks for its
+  RTSP. Use the `Recreate` strategy, as for `sendspin`. Two ways:
+  - **A second leg, named with `--mdns-interface`** (where Pod Security or a policy forbids
+    `hostNetwork`): a Multus `NetworkAttachmentDefinition` (a `macvlan` on the node's interface or VLAN
+    sub-interface, in `bridge` mode, with a fixed address from `static` IPAM, so firewall rules can name
+    it) and the pod annotation `k8s.v1.cni.cncf.io/networks`; Multus names the leg `net1` in the pod.
+    Pass `--mdns-interface net1` (container arguments replace the image's defaults, so pass
+    `--config-dir` and `--recordings-dir` again). Every listing then announces the leg's address and
+    answers only what arrived on the leg; senders reach shairport-sync's and sendspin's ports at that
+    address directly, since the pod's network namespace is the leg's too. A boot with a leg that is
+    missing or has no IPv4 address exits 1 naming it (`ear: --mdns-interface: no interface is named
+    net1`): check the annotation and the attachment's namespace. If the senders are on another VLAN,
+    the router must relay mDNS between the two (an mDNS reflector or proxy), and its firewall must let
+    the leg's address reach the senders' network (replies, and the sender's control and timing
+    flows, run both ways). macvlan legs cannot talk to the node's own address on the same parent
+    interface; nothing here needs that.
+  - **`hostNetwork: true`**, already needed for multicast RTP (section 6): the node's interfaces are
+    the pod's, and the routed one is used unless `--mdns-interface` names another.
 - **AirPlay 1** (no `airplay2` setting) needs nothing more: shairport-sync is in the image.
 - **AirPlay 2** (`airplay2 true`) needs nqptp beside ear, which ear never starts and the run image does
   not hold:
-  - **An `nqptp` container in ear's pod** **[check]**, its image built from nqptp at the commit
-    `docker/Dockerfile`'s `nqptp` stage pins (`NQPTP_COMMIT`), the way that stage builds it
-    (`autoreconf -fi`, `./configure`, `make`; `nqptp -V` says `smi11`). A sidecar shares the pod's
-    network namespace (with `hostNetwork`, the node's), so shairport-sync reaches its localhost UDP 9000.
+  - **An `nqptp` container in ear's pod** **[check]**, image `ghcr.io/mcurcio/ear-nqptp` at exactly the
+    tag of ear's image (`ghcr.io/mcurcio/ear-nqptp:<version>` beside `ghcr.io/mcurcio/ear:<version>`; one
+    release publishes both, its nqptp at the commit `docker/Dockerfile`'s `nqptp` stage pins, which
+    speaks the shared-memory version that release's shairport-sync reads; `nqptp -V` says `smi11`).
+    Its entrypoint is nqptp itself, with no arguments needed. It runs as uid 10001, as
+    ear's does. A sidecar shares the pod's network namespace (the leg's or, with `hostNetwork`, the
+    node's), so shairport-sync reaches its localhost UDP 9000, and senders reach its 319 and 320 at the
+    address ear announces.
   - **One `/dev/shm` for both** **[check]**: an `emptyDir` with `medium: Memory`, mounted at `/dev/shm`
     in the ear container and the nqptp container. Containers do not share `/dev/shm` otherwise, and the
     channels nqptp makes (`/dev/shm/ear-<node>`) must be ear's to see.
-  - **Ports 319 and 320** **[check]**: nqptp binds them (PTP), below 1024, so its container needs
-    `NET_BIND_SERVICE` (`securityContext.capabilities.add`), or to run as root; the policy of section 4
-    must allow it. With `hostNetwork` they are the node's own, so nothing else on the node may hold them.
+  - **Ports 319 and 320** **[check]**: nqptp binds them (PTP), below 1024. The image's nqptp is not root
+    and carries `CAP_NET_BIND_SERVICE` as an effective file capability (a capability a pod adds never
+    reaches a non-root process by itself), so its container must keep `NET_BIND_SERVICE` in its bounding
+    set: with `capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}` (what Pod Security's `restricted`
+    allows), or Kubernetes' default set. Dropped, the container fails at once: `exec
+    /usr/local/bin/nqptp: operation not permitted`. The policy of section 4 must allow the add. With
+    `hostNetwork` they are the node's own, so nothing else on the node may hold them.
   - **Start order** **[check]**: nqptp must be up before ear starts an AirPlay 2 node, or the node fails
     `start-failed` (`The NQPTP service can not be found`). A native sidecar (an init container with
     `restartPolicy: Always`) starts first; otherwise `node.restart` the AirPlay 2 nodes once it runs.

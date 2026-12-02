@@ -1558,10 +1558,13 @@ each speaker its timing through a shared-memory channel. ear never starts nqptp,
 ships in does not hold it: you run it beside ear.
 
 - **Which nqptp:** the commit `docker/Dockerfile`'s `nqptp` stage pins (its `NQPTP_COMMIT`; tag 1.2.9,
-  shared-memory version 11, the one the pinned shairport-sync reads). Build it the way that stage does
+  shared-memory version 11, the one the pinned shairport-sync reads). Each release publishes it as
+  `ghcr.io/mcurcio/ear-nqptp` at the run image's tag ([architecture.md](architecture.md#the-container-image)):
+  run that tag beside the same tag of ear. Elsewhere, build it the way that stage does
   (`autoreconf -fi`, `./configure`, `make`); `nqptp -V` must say `smi11`.
 - **Where:** on ear's machine, sharing ear's `/dev/shm` (where its channels are) and its network
-  namespace (it talks to shairport-sync over localhost).
+  namespace (it talks to shairport-sync over localhost, and senders reach its 319 and 320 at the address
+  ear's listing announces: the `--mdns-interface` one, [above](#mdns), when it is named).
 - **What it needs:** UDP ports 319 and 320 on the senders' network, which are below 1024, so root or
   `CAP_NET_BIND_SERVICE`; and localhost UDP 9000, its control port. No `rtp` node may name any of them.
 - **Start it before ear.** An AirPlay 2 node started without it fails `start-failed` in
