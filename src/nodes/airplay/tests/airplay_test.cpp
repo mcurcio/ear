@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -277,8 +278,8 @@ TEST_CASE("The host label is ear- and the node's name, each underscore a dash, c
 }
 
 TEST_CASE("The program is shairport-sync with its config, the speaker name and the granted port, and the config names "
-          "the FIFO, the feed, AirPlay 1 outright and its format, ignores the sender's volume and lets the kernel pick "
-          "UDP ports",
+          "the FIFO, the feed, AirPlay 1 outright and its format, applies the sender's volume over the default 50 dB "
+          "range and lets the kernel pick UDP ports",
           "[airplay][program]") {
 	Harness h({.node = "kitchen"});
 	running(h, {{"name", "Kitchen"}});
@@ -291,7 +292,7 @@ TEST_CASE("The program is shairport-sync with its config, the speaker name and t
 	CHECK(
 		launch.files[0].second ==
 		"general = { mdns_backend = \"metadata\"; output_backend = \"pipe\"; service_type = \"classic\"; "
-		"ignore_volume_control = \"yes\"; udp_port_base = 0; };\n"
+		"ignore_volume_control = \"no\"; volume_range_db = 50; udp_port_base = 0; };\n"
 		"metadata = { enabled = \"yes\"; include_cover_art = \"no\"; pipe_name = \"/ear-runtime/kitchen.1.feed\"; };\n"
 		"pipe = { name = \"/ear-runtime/kitchen.1.from_airplay.fifo\"; output_format = \"S16_LE\"; "
 		"output_rate = 44100; };\n");
@@ -309,7 +310,7 @@ TEST_CASE("With airplay2 the config sets AirPlay 2 outright with the node's devi
 	REQUIRE(launch.files.size() == 1);
 	CHECK(launch.files[0].second ==
 	      "general = { mdns_backend = \"metadata\"; output_backend = \"pipe\"; service_type = \"airplay2\"; "
-	      "ignore_volume_control = \"yes\"; udp_port_base = 0; airplay_device_id = " +
+	      "ignore_volume_control = \"no\"; volume_range_db = 50; udp_port_base = 0; airplay_device_id = " +
 	          deviceId +
 	          "; nqptp_shared_memory_interface_name = \"/ear-kitchen\"; };\n"
 	          "metadata = { enabled = \"yes\"; include_cover_art = \"no\"; pipe_name = "
@@ -319,6 +320,25 @@ TEST_CASE("With airplay2 the config sets AirPlay 2 outright with the node's devi
 	CHECK(launch.needs == std::vector<std::string>{"/ear-kitchen"});
 	CHECK(launch.argv == std::vector<std::string>{"shairport-sync", "-c", "/ear-runtime/kitchen.1.config", "--name",
 	                                              "Kitchen", "--port", "49152"});
+}
+
+TEST_CASE("volumeRangeDb is the range shairport-sync applies the sender's volume over, a whole number of dB from 30 "
+          "to 150",
+          "[airplay][program][settings]") {
+	for (const std::uint32_t range : {30U, 75U, 150U}) {
+		Harness h({.node = "kitchen"});
+		running(h, {{"volumeRangeDb", range}});
+		const ear::ProgramLaunch& launch = h.programs().at(0).launch;
+		REQUIRE(launch.files.size() == 1);
+		INFO(launch.files[0].second);
+		CHECK(launch.files[0].second.find("ignore_volume_control = \"no\"; volume_range_db = " + std::to_string(range) +
+		                                  "; ") != std::string::npos);
+	}
+	Harness h;
+	const std::optional<std::string> refused("volumeRangeDb: must be a whole number of dB, 30-150");
+	CHECK(h.parse({{"volumeRangeDb", 29}}) == refused);
+	CHECK(h.parse({{"volumeRangeDb", 151}}) == refused);
+	CHECK(h.parse({{"volumeRangeDb", 50.5}}) == refused);
 }
 
 TEST_CASE("With airplay2 the pipe receiver reads s32le at 48 kHz", "[airplay][program][airplay2]") {

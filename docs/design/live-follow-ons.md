@@ -34,7 +34,8 @@ Low cost right after slice 6, and nothing else waits for it.
 ## Values a node learns itself
 
 A `sendspin` server's volume and an AirPlay sender's volume are values the node hears from its peer, not from
-`ear.conf`. As live rows they would let the editor's fader show and move them, but they need a second writer of a
+`ear.conf` (today shairport-sync applies an AirPlay sender's volume itself and ear never learns it:
+[node-types.md](../node-types.md#airplay)). As live rows they would let the editor's fader show and move them, but they need a second writer of a
 node's live values: today the main loop is the one writer ([architecture.md](../architecture.md#live-values)), and a
 gesture or a retune settles the slots to the committed config. The design to come must say which writer wins (the
 hand, `ear.conf` or the peer), whether a learned value is written back into `ear.conf`, and how a peer's change is

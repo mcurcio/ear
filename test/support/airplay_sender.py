@@ -10,8 +10,8 @@ that instance goes. It runs until SIGTERM or SIGINT.
 
 --play <wav> --address A --port P --txt JSON [--speaker S] [--volume V]: pyatv streams the file to that speaker as
 AirPlay 1 (RAOP), given the listing's address, port and TXT records as found, so pyatv does no discovery of its own. It
-sets the sender's volume first, as a phone's slider: V from 0 to 100 (default 100, the top). The airplay node tells
-shairport-sync to ignore it, so a test sends a low one to prove that. It emits {"event":"started"} once connected and
+sets the sender's volume first, as a phone's slider: V from 0 to 100 (default 100, the top), which pyatv sends as
+AirPlay's -30 to 0 dB before the audio and shairport-sync applies, so a test judges the level it gives. It emits {"event":"started"} once connected and
 {"event":"finished"} once the file has been sent, then exits 0; any failure is {"event":"failed","why":...} and exit 1.
 """
 
