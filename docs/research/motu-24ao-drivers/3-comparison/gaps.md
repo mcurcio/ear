@@ -31,7 +31,7 @@ Status rule: **survived** = neither verifier refuted it; **disputed** = one did;
 
 **Linux behaviour.** No mode switch and no vendor interface. It streams on interface 2 alt 1 (capture) and interface 1 alt 1 (playback), the UAC2 layout, and uses UAC2-style interrupt messages on interface 0. Linux dmesg shows the 24Ao's config 1 has interfaces 4 and 5 with altsetting 1 reusing endpoints 0x09 and 0x87 ("duplicate endpoint"). That fits a second, vendor-mode pair of streaming interfaces on the same endpoints (INFERRED; no lsusb -v).
 
-**Linux evidence.** motu-usb-audio.c:601-602 (usb_set_interface(2,1), (1,1)); :662-663 alt 1 endpoint[0]; :1163-1194 claims only interfaces 1 and 2; no set_configuration or mode request anywhere (CONFIRMED by absence). The dmesg lines in /Volumes/Dock/iac-ear-run/motu-quirks/*.log: "config 1 interface 4 altsetting 1 has a duplicate endpoint with address 0x9" and "interface 5 ... 0x87".
+**Linux evidence.** motu-usb-audio.c:601-602 (usb_set_interface(2,1), (1,1)); :662-663 alt 1 endpoint[0]; :1163-1194 claims only interfaces 1 and 2; no set_configuration or mode request anywhere (CONFIRMED by absence). The dmesg lines in the reporter's kernel logs: "config 1 interface 4 altsetting 1 has a duplicate endpoint with address 0x9" and "interface 5 ... 0x87".
 
 **Symptom link.** Possibly S1 and S4. MOTU's known-good path never exercises the device's UAC streaming firmware, and the stock driver's rotation and freezes happened in UAC mode. snd-usb-motu stays on that same UAC firmware path, so any firmware fault specific to UAC mode stays in reach. S2 and S3 belong to the UAC clock entities, which vendor mode would not use.
 
@@ -267,10 +267,10 @@ Status rule: **survived** = neither verifier refuted it; **disputed** = one did;
 - The bulk command opcodes the HAL uses for datastore get and set (SendBusCommandSync cmd byte and the 0x81 HTTP-proxy framing), needed to set host/mode or read the rate from Linux.
 - The real ISO_ASAP start latency on the Talos xHCI against snd-usb-motu's assumed 1024-microframe playback lag.
 
-## Update from fourier's descriptors (2026-11-01, added after the run)
+## Update from the Talos node's descriptors (2026-11-01, added after the run)
 
-COMPARISON, by the orchestrating session after reading the MOTU's USB descriptors on fourier
-(`../hardware/observations-fourier.md`; inferences HI1 to HI6 in `../2-inferences/hardware.md`). The
+COMPARISON, by the orchestrating session after reading the MOTU's USB descriptors on the Talos node
+(`../hardware/observations-talos-node.md`; inferences HI1 to HI6 in `../2-inferences/hardware.md`). The
 verifiers above did not see this.
 
 - **G1: the descriptor question is answered.** verify-linux-side refuted G1 partly because "nobody has

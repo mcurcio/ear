@@ -1,6 +1,6 @@
 # Observations: snd-usb-motu (`motu-usb-audio.c`)
 
-Source tree: `/Volumes/Dock/motu-mac-driver/snd-usb-motu`, commit d36612237c5b (provenance in `../README.md`),
+Source tree: `/path/to/motu-mac-driver/snd-usb-motu`, commit d36612237c5b (provenance in `../README.md`),
 `motu-usb-audio.c` 1295 lines, plus `readme.md`, `Makefile`, `build_and_load.sh`. Source of these bullets:
 `../sources/map-linux-snd-usb-motu.md` (all 1295 lines read). Citations are `:<line>` in `motu-usb-audio.c`
 unless another file is named. Interpretations are in `../2-inferences/linux.md`.

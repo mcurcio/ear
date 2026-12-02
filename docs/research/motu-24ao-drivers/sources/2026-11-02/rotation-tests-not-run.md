@@ -1,4 +1,4 @@
-# Quirk-flag candidate tests on euclid: NOT RUN (safety pre-condition failed)
+# Quirk-flag candidate tests on the Linux host: NOT RUN (safety pre-condition failed)
 
 Checked 2026-11-02 10:55 PST [18:55 UTC]. No device step was taken: no motu-alive by me, no
 module load or unload, no PCM opened, the harness not changed.
@@ -19,9 +19,9 @@ The binding rule says: before every device step, no DEAD, all three units active
   - Kernel log before the trip: `usb 5-1: clock source 1 is not valid, cannot use` at 18:27:37.684
     and 18:27:38.579 UTC (probe without `!validate_rates|skip_iface_setup`).
 - The MOTU is on the bus at 5-1, 480 Mb/s (enumerated 18:24:54.978 UTC as device 9). enp1s0 is UP:
-  that is euclid's own NIC; the MOTU's Ethernet state was not checked (not visible from the host).
+  that is the Linux host's own NIC; the MOTU's Ethernet state was not checked (not visible from the host).
 
-## What it needs before any candidate runs (the owner's call)
+## What it needs before any candidate runs (a decision for the tester)
 
 1. Decide the DEAD trip is understood (the expected 192 kHz/no-quirk IN overflow of the `stock`
    run, rotation analysis section 5(a)) and clear it: remove `/var/lib/motu-test/DEAD`.

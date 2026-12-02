@@ -1,3 +1,5 @@
+<img src="assets/logo-icon.svg" alt="" width="112" align="right">
+
 # EAR documentation
 
 EAR ("Einstein Audio Router") is a C++23 program for Linux that runs PipeWire's audio engine inside
@@ -27,10 +29,10 @@ These pages describe ear as it is built. Building, testing, CI and releases are 
 | Change the engine side, or understand the clock, latency and PipeWire's behaviour | [engine.md](engine.md) |
 | Know what the tests prove and the rules they follow | [testing.md](testing.md) |
 
-Working guides for specific jobs are the repository's skills in `.claude/skills/`: `pipewire-engine`
-(changing `src/pipewire/`), `control-port` (talking to port 7777), `sendspin` (pairing and operating
-a `sendspin` node) and `ear-on-talos` (running the image on Talos with the MOTU 24Ao, FPP's RTP
-stream and a `sendspin` node in a pod). Research notes are in [`research/`](research/).
+The repository also ships optional guides for coding agents (such as Claude Code) in
+`.claude/skills/`; they are plain Markdown a person can read too: `pipewire-engine` (changing `src/pipewire/`),
+`control-port` (talking to port 7777), `sendspin` (pairing and operating a `sendspin` node) and `ear-on-talos`
+(running the image on Talos with a USB sound card, FPP's RTP stream and `sendspin` and `airplay` nodes in a pod). Research notes are in [`research/`](research/).
 
 ## A first run
 

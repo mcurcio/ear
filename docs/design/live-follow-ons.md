@@ -5,11 +5,11 @@ the `gain` type, gestures and the editor's faders) is built and in the library d
 ([writing-a-node-type.md](../writing-a-node-type.md#change-marks), [#live-rows](../writing-a-node-type.md#live-rows),
 [architecture.md](../architecture.md#retunes), [#gestures](../architecture.md#gestures),
 [control-port.md](../control-port.md#gestures), [editor.md](../editor.md#live-numbers-faders-and-knobs)). This page
-keeps the two things it left, each decided by the owner on 2026-11-26 ("ill take the recommendations").
+keeps the two things it left, each decided by the maintainer on 2026-11-26 ("ill take the recommendations").
 
-## The owner's words that bind it
+## The maintainer's words that bind it
 
-| # | The owner's words | Date | What it means here |
+| # | The maintainer's words | Date | What it means here |
 |---|---|---|---|
 | M3 | "Ideally all adjustments are live. Node restarts should be justified." | 2026-11-25 | A row restarts only with a true reason; the two below are the built rows whose reason is "has no change in place yet" |
 | O6 | The recommendation taken: "has no change in place yet" is a true restart reason for `file`'s `path` and `card`'s `card`; a small follow-on slice makes both in place | 2026-11-26 | Below, [`file` and `card` in place](#file-and-card-in-place) |

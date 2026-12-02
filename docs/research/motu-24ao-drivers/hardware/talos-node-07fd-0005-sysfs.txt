@@ -14,7 +14,7 @@ version= 2.00
   bInterfaceSubClass=01
   bInterfaceProtocol=20
   bNumEndpoints=01
-  driver: 10.0.0.6   Lrwxrwxrwx   0     0     0         Nov  1 13:14:17   system_u:object_r:sysfs_t:s0   driver -> ../../../../../../bus/usb/drivers/snd-usb-audio
+  driver: 192.0.2.6   Lrwxrwxrwx   0     0     0         Nov  1 13:14:17   system_u:object_r:sysfs_t:s0   driver -> ../../../../../../bus/usb/drivers/snd-usb-audio
 == 1-5:1.1
   bInterfaceNumber=01
   bAlternateSetting= 0
@@ -22,7 +22,7 @@ version= 2.00
   bInterfaceSubClass=02
   bInterfaceProtocol=20
   bNumEndpoints=00
-  driver: 10.0.0.6   Lrwxrwxrwx   0     0     0         Nov  1 13:14:17   system_u:object_r:sysfs_t:s0   driver -> ../../../../../../bus/usb/drivers/snd-usb-audio
+  driver: 192.0.2.6   Lrwxrwxrwx   0     0     0         Nov  1 13:14:17   system_u:object_r:sysfs_t:s0   driver -> ../../../../../../bus/usb/drivers/snd-usb-audio
 == 1-5:1.2
   bInterfaceNumber=02
   bAlternateSetting= 0
@@ -30,7 +30,7 @@ version= 2.00
   bInterfaceSubClass=02
   bInterfaceProtocol=20
   bNumEndpoints=00
-  driver: 10.0.0.6   Lrwxrwxrwx   0     0     0         Nov  1 13:14:18   system_u:object_r:sysfs_t:s0   driver -> ../../../../../../bus/usb/drivers/snd-usb-audio
+  driver: 192.0.2.6   Lrwxrwxrwx   0     0     0         Nov  1 13:14:18   system_u:object_r:sysfs_t:s0   driver -> ../../../../../../bus/usb/drivers/snd-usb-audio
 == 1-5:1.3
   bInterfaceNumber=03
   bAlternateSetting= 0

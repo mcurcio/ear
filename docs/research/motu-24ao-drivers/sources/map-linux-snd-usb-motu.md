@@ -177,4 +177,4 @@ ALSA start and stop do not start or stop the USB streams. A trigger only sets `e
 7. Whether the device needs its clock locked before enumeration (readme:29) or only before streaming starts.
 8. Whether the double count in `count_sample_frames` (:254) is intended.
 
-No scratch files were written; `/Volumes/Dock/motu-mac-driver/scratch/` exists but is empty.
+No scratch files were written; `/path/to/motu-mac-driver/scratch/` exists but is empty.

@@ -1,16 +1,15 @@
 ---
 name: ear-on-talos
-description: Running EAR's run image on a Talos Linux Kubernetes node with a USB sound card (the owner's MOTU 24Ao): the usb-audio-drivers extension and loading snd_usb_audio, Pod Security and SYS_NICE, /dev/snd and containerd's device ownership, CAP_SYS_NICE for realtime priority, the writable graph file volume and seeding ear.conf, setting the MOTU's rate and channel count, its Linux quirks (quirk flags, the playback channels rotated by 8, freezes), finding the card id, the checks to run on the hardware, getting FPP's RTP audio into the pod (a UDP Service for unicast, hostNetwork for multicast, PipeWire's module-rtp-sink as the sender), a sendspin node in the pod (its key file under fsGroup, dialling, listening and mDNS), and an airplay node in the pod (hostNetwork, and for AirPlay 2 an nqptp container sharing a memory emptyDir at /dev/shm with NET_BIND_SERVICE). Use when deploying EAR to the cluster, when a card node fails on the hardware, when graph.get says "realtime": false in the pod, when an rtp node in the pod is silent, stays starting (configuring) or fails "never ran", or when a sendspin node in the pod is not found or loses its pairing, or when upgrading the volume's ear.conf past the graph { } and rate-unit change (the pod runs no nodes, or exits on --graph-frequency).
+description: Running EAR's run image on a Talos Linux Kubernetes node with a USB sound card (for example a MOTU 24Ao): the usb-audio-drivers extension and loading snd_usb_audio, Pod Security and SYS_NICE, /dev/snd and containerd's device ownership, CAP_SYS_NICE for realtime priority, the writable graph file volume and seeding ear.conf, setting the MOTU's rate and channel count, its Linux quirks (quirk flags, the playback channels rotated by 8, freezes), finding the card id, the checks to run on the hardware, getting FPP's RTP audio into the pod (a UDP Service for unicast, hostNetwork for multicast, PipeWire's module-rtp-sink as the sender), a sendspin node in the pod (its key file under fsGroup, dialling, listening and mDNS), and an airplay node in the pod (hostNetwork, and for AirPlay 2 an nqptp container sharing a memory emptyDir at /dev/shm with NET_BIND_SERVICE). Use when deploying EAR to a Talos cluster, when a card node fails on the hardware, when graph.get says "realtime": false in the pod, when an rtp node in the pod is silent, stays starting (configuring) or fails "never ran", or when a sendspin node in the pod is not found or loses its pairing, or when upgrading the volume's ear.conf past the graph { } and rate-unit change (the pod runs no nodes, or exits on --graph-frequency).
 ---
 
 # EAR on Talos with a MOTU 24Ao
 
-EAR has run on the owner's node (hawking) since 2026-10-31; the rest is what the docs (`docs/engine.md#sound-cards`,
+EAR has run on a Talos node with a MOTU 24Ao since 2026-10-31; the rest is what the docs (`docs/engine.md#sound-cards`,
 `docs/engine.md#realtime-priority`) and the sources below say the node and pod must give. Each step marked
 **[check]** is still to be confirmed on the cluster; correct this skill when it is.
 
-The owner (2026-10-30): "Motu 24ao. Talos 1.13.x I think maybe 1.14.x". The Talos nodes' CPU is
-not known yet, so the image is published for amd64 only (`ghcr.io/mcurcio/ear`;
+The image targets Talos 1.13.x or newer. It is published for amd64 only (`ghcr.io/mcurcio/ear`;
 `docs/architecture.md#the-container-image`). The package is public: anonymous pulls work, so the cluster needs no pull
 secret.
 
@@ -46,7 +45,7 @@ asks a device plugin for it stays Pending.
 A `card` node names its card only by its ALSA card id: the name in brackets in
 `/proc/asound/cards` (letters, digits, `-` and `_`, at most 15 characters; `CardId` in
 `src/core/sound_card.cpp`), never an index or an ALSA device string. EAR opens
-`hw:CARD=<id>,DEV=0`. The MOTU 24Ao's id is `D24Ao` (seen on the owner's node 2026-10-31:
+`hw:CARD=<id>,DEV=0`. The MOTU 24Ao's id is `D24Ao` (seen on a Talos node 2026-10-31:
 `MOTU 24Ao at usb-0000:00:14.0-7, high speed`, 24 channels each way, 44.1 to 192 kHz).
 From the pod, `soundCards.get` on the control port lists the same ids with `reachable`: `false` means the kernel
 lists the card but the container's `/dev/snd` lacks its nodes (it came on after the pod started), so restart the pod
@@ -79,13 +78,13 @@ always the graph frequency (`graph { rate 48khz; ... }` in `ear.conf`), never a 
   rate after every power-cycle. With the quirk flags below it stays at the rate set (48 kHz seen,
   2026-11-01).
 - Quirk flags: `snd_usb_audio` parameter
-  `quirk_flags=07fd:0005:!validate_rates|skip_iface_setup|playback_first` (the owner's iac repo
-  sets it; `playback_first` added 2026-11-02, mcurcio/iac PR 343). The first two removed the
+  `quirk_flags=07fd:0005:!validate_rates|skip_iface_setup|playback_first` (set it in the node's machine
+  configuration; `playback_first` was added 2026-11-02). The first two removed the
   kernel's "clock source 1 is not valid" at connect; `playback_first` stops the 8-channel shift
   (below).
   The kernel reads the flags only when it probes the card, so they take effect after a MOTU
   power-cycle or re-plug; a MOTU already attached when the node boots did not get them (seen on
-  hawking, kernel 6.18.48, MOTU firmware 1.4.8+102192). The mainline fix that waits for a valid
+  a Talos node, kernel 6.18.48, MOTU firmware 1.4.8+102192). The mainline fix that waits for a valid
   clock on 07fd:0005 (commit 320e55722ca4) is not in 6.18.y.
 - Class-compliant mode offers 24 channels per direction (the kernel's `stream0` for the card,
   2026-10-31), through one playback altsetting only (interface 1 alt 1, 24 channels
@@ -115,7 +114,7 @@ always the graph frequency (`graph { rate 48khz; ... }` in `ear.conf`), never a 
   baseline's allowed capabilities). Pod Security never sees device-plugin devices, so SYS_NICE is
   the only gap. An admission policy can only refuse, never admit, so the namespace must enforce
   `privileged`; on its own that lets anything that can patch a deployment there get root on the
-  node. The narrower way (what the owner's iac repo does) is `privileged` enforced, `baseline`
+  node. The narrower way (one way to do it) is `privileged` enforced, `baseline`
   audited and warned, and a ValidatingAdmissionPolicy on the namespace that re-imposes baseline
   plus SYS_NICE; it holds only while the policy and its binding exist. Port 7777 has no login.
 - `/dev/snd` reaches the container through a device plugin such as squat/generic-device-plugin
@@ -123,9 +122,9 @@ always the graph frequency (`graph { rate 48khz; ... }` in `ear.conf`), never a 
   privileged container. Do not make the pod request the card's own USB device (a USB group for
   07fd:0005): the plugin advertises it only while the MOTU is on, so with it off the pod stays
   Pending and a deploy waiting on it fails. Every node that loads `snd_usb_audio` has `/dev/snd`
-  (`snd-timer` makes `/dev/snd/timer` with no card), so the owner's iac repo puts the pod on the
-  MOTU's node by a node label (`nodeSelector` `node.iac/device.motu-24ao: "true"`; its node
-  inventory sets the label on the node the card is attached to) and requests only the `/dev/snd`
+  (`snd-timer` makes `/dev/snd/timer` with no card), so put the pod on the
+  MOTU's node by a node label (a `nodeSelector` such as `example.com/motu-24ao: "true"`, set on the
+  node the card is attached to) and requests only the `/dev/snd`
   group. With the MOTU off, EAR still starts: the card node is `failed engine-refused` and the
   control port answers. A container sees only the device files present when it starts, so after
   the MOTU comes on, restart the pod (`kubectl rollout restart -n audio deploy/ear`); no `node.update`
@@ -133,17 +132,17 @@ always the graph frequency (`graph { rate 48khz; ... }` in `ear.conf`), never a 
   (the MOTU switched off for a season), Disable its node (`node.disable`, or `disabled true;` in its
   braces in `ear.conf`): a disabled node opens nothing and fails nothing at boot. `node.stop` is
   silence for now only: it keeps the card open and is forgotten when the pod restarts.
-- Out of the box `/dev/snd/*` is `root:root 0600` on the node (seen on the owner's node
+- Out of the box `/dev/snd/*` is `root:root 0600` on the node (seen on a Talos node
   2026-10-31): the kernel gives sound devices no mode. Talos runs udevd with
   `--resolve-names=never`, so systemd's stock `SUBSYSTEM=="sound", GROUP="audio"` rule (a named
   group) does nothing, and so does a numeric one: Talos has no `/etc/group`, udevd fails to
   resolve even `GROUP="2029"` (its log: `Failed to resolve group '2029', ignoring: Unknown
-  group`) and drops the whole rule line, `MODE` included (seen on the owner's node 2026-10-31).
+  group`) and drops the whole rule line, `MODE` included (seen on a Talos node 2026-10-31).
   No udev group rule can work on Talos; only a world-open `MODE="0666"` would, so do not use
   udev. Instead turn on
   containerd's CRI option `device_ownership_from_security_context` on every node: a device a
   device plugin gives a container is then created in it owned by the container's `runAsUser`
-  and `runAsGroup` (each only when set and non-zero), with the host's mode, so the owner's `rw`
+  and `runAsGroup` (each only when set and non-zero), with the host's mode, so the file owner's `rw`
   is enough. On Talos it is one `machine.files` entry, applied only on a reboot:
 
 ```yaml
@@ -293,14 +292,14 @@ args change.
    After the node reboots, the MOTU may fail USB enumeration (`-71` in the kernel log) until it
    is power-cycled; nothing in the node's roll notices the card is missing.
 4. The MOTU freezes on Linux (2026-10-31 to 2026-11-01, cause unknown): front panel and web
-   app (http://10.0.40.1) dead, only a power-cycle recovers it. Seen with EAR playing; with USB
+   app (http://192.0.2.40) dead, only a power-cycle recovers it. Seen with EAR playing; with USB
    connected and idle, no EAR, after 35 s to 2.5 min; and with USB unplugged (power and network
    only) after about 12 min, 18 min at 48 kHz, 2 min at 44.1 kHz under heavy polling of its web
-   app, and 32 min with only pings. The owner ran it on a Mac on the same network "for months at
-   a time without issue"; the next test is the Mac over USB for about an hour. To notice a
+   app, and 32 min with only pings. It is reported to run on a Mac on the same network "for months at
+   a time without issue"; a useful next test is the Mac over USB for about an hour. To notice a
    freeze, run a watcher that pings the MOTU and exits after 2 missed pings (EAR does not notice:
    check 2).
-5. Latency (the owner: "under 10ms is obviously ideal"): one cycle is `block_size /
+5. Latency (the goal is under 10 ms): one cycle is `block_size /
    rate` (256 at 48 kHz is 5.3 ms). One way to measure the round trip: a loopback
    cable from a MOTU output to an input it captures (the 24Ao is mostly outputs, so which input
    is **[check]**), a capture card node and a `file` node recording both; EAR has no latency
@@ -334,7 +333,7 @@ args change.
      headroom is one period, half the block for blocks up to 1024) by more than half of that target, at least 256 frames
      (`max_resync`, PipeWire 1.4.2 `alsa-pcm.c`). Each one can click. Count them over an hour of
      playback; a healthy follower resyncs at its start, if at all, and then rarely.
-     **Before the fix** (2026-11-30, ear 5.5.0 and 5.5.1, block 512 at 48 kHz, hawking): from boot
+     **Before the fix** (2026-11-30, ear 5.5.0 and 5.5.1, block 512 at 48 kHz, one Talos node): from boot
      about 4 a second (~2400 in 10 minutes), every one low (`delay:304..383 target:768 thr:512`,
      silence added, never a rewind), the delays in 16-frame steps ~24 cycles apart while the graph
      ran at 48.0 kHz (control-port counters: no stalls, cut cycles or overruns). Cause: the quantum
@@ -342,7 +341,7 @@ args change.
      resampler dropped about 16 frames a cycle and the ALSA node padded the drained buffer with
      silence (`docs/engine.md#the-quantum-guard`; reproduced on the test card with matching on: 538
      dropped runs at the block size, none at 8192).
-     **After the fix** (2026-12-01, ear 5.5.2, mcurcio/ear PR 43, deployed by mcurcio/iac PR 517):
+     **After the fix** (2026-12-01, ear 5.5.2, mcurcio/ear PR 43):
      0 resyncs in the first 10 minutes from boot, graph counters clean (no cut cycles, stalls,
      missed cycles or overruns). The graph was the MOTU alone, so the card played silence; the
      follower and its rate match run the same either way. Count again over an hour of real playback.
@@ -375,7 +374,7 @@ args change.
 
 ## 6. FPP's audio over RTP
 
-The owner runs FPP (Falcon Player) in the same cluster and wants its audio as a source; what FPP
+FPP (Falcon Player) can run in the same cluster, and its audio can be a source; what FPP
 sends (format, rate, channels, address) is not known yet (`docs/node-types.md#rtp`), so
 everything here is **[check]**. An `rtp` node (`docs/node-types.md#rtp`) receives one stream:
 
@@ -385,8 +384,7 @@ node rtp fpp { address "0.0.0.0"; port 5004; format "L16"; channels 2; }
 
 `address` is `0.0.0.0` (any sender, unicast) or an IPv4 multicast group; a unicast address is
 refused (`pipewire-engine` skill, "RTP receivers"). `rate` defaults to the graph frequency and a
-sender at another rate is resampled; about 100 ms of latency is accepted for this source (the
-owner, 2026-10-30: "If 100ms is the best rep can do, then so be it").
+sender at another rate is resampled; about 100 ms of latency is accepted for this source.
 
 - **Unicast (the simple way).** Use `address "0.0.0.0";`, declare the port in the pod
   (`containerPort: 5004, protocol: UDP`) and put a Service in front of it with a UDP port whose

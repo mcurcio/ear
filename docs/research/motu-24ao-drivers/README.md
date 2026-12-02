@@ -40,7 +40,7 @@ The notes keep three kinds of statement apart:
   - snd-usb-motu (`sources/map-linux-snd-usb-motu.md`): read all 1295 lines of `motu-usb-audio.c`, plus
     `readme.md`, `Makefile` and `build_and_load.sh`.
   The Mac mappers' working copies (disassembly, strings; for the HAL map `plugin_arm64.s`, `reenum_arm64.s`,
-  `*_strings.txt`, `startaudio.txt`) are in `/Volumes/Dock/motu-mac-driver/scratch/`; the
+  `*_strings.txt`, `startaudio.txt`) are in `/path/to/motu-mac-driver/scratch/`; the
   Linux mapper wrote none (it found that folder empty at the time).
 - One comparer (`sources/compare-gaps.json`) listed gaps G1-G8, matches and unresolved points.
 - Two verifiers, one per side (`sources/verify-linux-side.json`, `sources/verify-mac-side.json`), each tried to
@@ -56,20 +56,19 @@ Computed by the editor on 2026-11-01 (`shasum -a 256`, `PlistBuddy`, `git log`).
 
 | Item | Value |
 |---|---|
-| Installer | `/Users/matt/Downloads/MOTU Pro Audio Installer (Dext b72db03fb).pkg`, sha256 `939740ab77bef014a76b11a2ae1018d2a10097ef1e6ffed8371b98728b4948bb` |
-| Expanded payload | `/Volumes/Dock/motu-mac-driver/pkg/MOTU_Pro_Audio_Drivers.pkg/Payload/` |
+| Installer | `~/Downloads/MOTU Pro Audio Installer (Dext b72db03fb).pkg`, sha256 `939740ab77bef014a76b11a2ae1018d2a10097ef1e6ffed8371b98728b4948bb` |
+| Expanded payload | `/path/to/motu-mac-driver/pkg/MOTU_Pro_Audio_Drivers.pkg/Payload/` |
 | dext | `Applications/MOTU Pro Audio System Extension.app/Contents/Library/SystemExtensions/com.motu.driver.pro.audio.dext.dext/com.motu.driver.pro.audio.dext`; universal (x86_64, arm64); sha256 `8ce4f43b0e3b72b4279bf8be4b17a3b767fab31095bdc39b57583327b94c1b6d`; bundle `com.motu.driver.pro.audio.dext`, CFBundleShortVersionString `2.0.2 b72db03fb`, CFBundleVersion `2.0.2 b72db03fb` |
 | HAL plug-in | `Library/Audio/Plug-Ins/HAL/MOTUProAudioServerPlugin.driver/Contents/MacOS/MOTUProAudioServerPlugin`; universal (x86_64, arm64); sha256 `2f2874d742d01672e9baf92a2417070666c3d3cf766802eaee80d2b060b11ab6`; bundle `com.motu.proaudio.audioServerPlugin`, CFBundleShortVersionString `2.0.2+b72db03fb`, CFBundleVersion `2.0.2+b72db03fb` |
 | Re-enumerator | `Library/Application Support/MOTU/ProAudio/com.motu.driver.proaudio.reenumerator.xpc/Contents/MacOS/com.motu.driver.proaudio.reenumerator`; universal (x86_64, arm64); sha256 `0711a05a70e0227c69288fea8a9487aa140f1fefea1f77aba9b679fc8c2cf635`; bundle `com.motu.driver.proaudio.reenumerator`, CFBundleShortVersionString `1.0`, CFBundleVersion `1` |
-| snd-usb-motu | `/Volumes/Dock/motu-mac-driver/snd-usb-motu`, origin `https://github.com/dylan-motu/snd-usb-motu.git`, HEAD `d36612237c5bf057f3832bc65ca1c25d01059ade` ("Update readme.md"), author and commit date 2026-09-30 13:50:23 -0400, clean working tree; `motu-usb-audio.c` 1295 lines |
+| snd-usb-motu | `/path/to/motu-mac-driver/snd-usb-motu`, origin `https://github.com/dylan-motu/snd-usb-motu.git`, HEAD `d36612237c5bf057f3832bc65ca1c25d01059ade` ("Update readme.md"), author and commit date 2026-09-30 13:50:23 -0400, clean working tree; `motu-usb-audio.c` 1295 lines |
 | llvm-objdump | `/Library/Developer/CommandLineTools/usr/bin/llvm-objdump --version`: "Apple LLVM version 21.0.0, Optimized build" (otool: cctools-1040) |
 
 The sha256 values are of the universal files; the mappers read single slices of them.
 
-## The owner's observed symptoms
+## The reporter's observed symptoms
 
-The owner's observations on 2026-10-31, from the "The problem" paragraph of
-`/Volumes/Dock/iac-ear-run/BRIEF-motu-quirks.md`. EAR ran on Talos node `hawking` with the 24Ao (ALSA card
+The reporter's observations on 2026-10-31, from a bug brief kept outside this repository. EAR ran on a Talos node with the 24Ao (ALSA card
 `D24Ao`). The brief lists them unnumbered; S1-S4 are the labels the maps and the comparison use.
 
 - **S1** "the 24-channel playback frame rotated by 8 (EAR port N on MOTU output N-8 mod 24, confirmed with port 1
@@ -92,14 +91,14 @@ snd-usb-audio, not snd-usb-motu (verify-linux G1, verify-mac G1 and G2).
 | `1-observations/linux-snd-usb-motu.md` | OBSERVED: snd-usb-motu (L0.1-L8.8) |
 | `2-inferences/mac.md` | INFERRED, Mac: MI-D*, MI-H*, MI-R*, cross-driver remarks MC-*, the two Mac maps' open questions |
 | `2-inferences/linux.md` | INFERRED, Linux: LI1-LI30 and the Linux map's open questions |
-| `hardware/observations-fourier.md` | OBSERVED: the MOTU's USB descriptors, interfaces and kernel log read from the Talos node fourier on 2026-11-01, with the raw files beside it |
+| `hardware/observations-talos-node.md` | OBSERVED: the MOTU's USB descriptors, interfaces and kernel log read from a Talos node on 2026-11-01, with the raw files beside it |
 | `2-inferences/hardware.md` | INFERRED from those descriptors (HI1-HI6) |
 | `3-comparison/gaps.md` | COMPARISON: G1-G8 with both verdicts verbatim and a status each; matches; unresolved |
 | `sources/` | The run's raw output, unedited |
 | `hardware/observations-2026-11-02.md` | OBSERVED, 2026-11-02: every freeze and safe run, the loopback mappings per host, driver and quirk flags, and the USB trace facts |
 | `2-inferences/usb-tests-2026-11-02.md` | INFERRED from those tests (UI1-UI7): Ethernet and the freezes, why the shift happens, why `playback_first` fixes it, the start-up silence |
 | `sources/2026-11-02/` | The agents' reports from those tests (baselines, trace decoding, kernel-source reading), the 30-start repeat log, and the settings diff across the factory reset |
-| `tools/` | The test tools: `harness/` (tone file, analyzer and self-test, the guarded `run-step`), `euclid/` (liveness check, heartbeat, kernel-log watcher), `copernicus/` (CoreAudio watcher, heartbeat over MOTU's web server, Mac runner, failure waiter, network poller), and the usbmon decoders |
+| `tools/` | The test tools: `harness/` (tone file, analyzer and self-test, the guarded `run-step`), `linux-host/` (liveness check, heartbeat, kernel-log watcher), `mac-host/` (CoreAudio watcher, heartbeat over MOTU's web server, Mac runner, failure waiter, network poller), and the usbmon decoders |
 
 Gap status (`3-comparison/gaps.md`): G1 disputed (verify-linux refuted it); G2 refuted (both); G3-G8 survived.
 

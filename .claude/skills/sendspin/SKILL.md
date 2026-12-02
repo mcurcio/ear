@@ -25,7 +25,7 @@ operate it, and what bites.
 - **The code is status, on the wire and on standard output alike** (`docs/node-types.md#status-and-events`): the editor
   shows it, and `rpc-call.mjs --follow` prints `node.statusChanged`. Status belongs to the configuration: a restart resets it
   (`node <n> status reset`), a stop, a start and a change in place keep it.
-- **No action yet** (the owner, 2026-11-26): forgetting one server's pairing needs a per-server forget the pinned library
+- **No action yet** (the maintainer, 2026-11-26): forgetting one server's pairing needs a per-server forget the pinned library
   lacks, and no open-pairing-window call is offered (it would open pairing to any control-port client).
 - **What Music Assistant does** (read in its `providers/sendspin/{provider,player}.py`, never run): `start_pin_pairing` for a
   client that `is_connected`, whichever side dialled, and a dynamic code when digits are offered. So a node must be connected
@@ -80,7 +80,7 @@ gives its two dedicated loops their states (`Worker`, `Notifier`, nothing armed)
 node is configured), names the worker's `ToServer` as the consumer of the sink on `to_server`
 (`cx.attach(toServer, shape, worker, &Worker::toServer)`) and uses the framework's pass-through (`from_server` to `from`, `to` to
 `to_server`). It has no `start()` or `stop()`: the
-client is the configuration's. What that means to an operator (the owner's answer: a stopped node stays connected):
+client is the configuration's. What that means to an operator (the maintainer's answer: a stopped node stays connected):
 
 - **A stop keeps the connection.** `node.stop` fades and silences the node's code, and nothing else: the worker, the
   connection, the pairing and the library keep running, so Music Assistant still lists the player with its roles. Its
@@ -238,7 +238,7 @@ Thrown away; its numbers are in `docs/node-types.md#library-facts-and-carried-pa
   20 rounds. The peer sees 101, then the close, as IXWebSocket has no earlier hook. It also makes an unproved connection give way
   in the nursery, its own address's first, and lengthens the listen queue, whose 5 dropped a server's SYN under a burst.
 - **Worker's `server_max_connections` is 32,** the room those two need to turn over in; it was the library's 4.
-- `cmake/sendspin-starved-floor.patch` is carried (the owner's decision when the earlier wrapper was built, b8e359689e, kept by the timing model with
+- `cmake/sendspin-starved-floor.patch` is carried (the maintainer's decision when the earlier wrapper was built, b8e359689e, kept by the timing model with
   the deferral): `starved_playtime_floor` moved the playtime up to now whenever it trailed now by more than 5 ms, taking
   that for an underrun, but it also trails now with frames still buffered: while ear tells nothing through a catch-up's
   burst the library keeps its playtime open loop (the last finish plus what it wrote since), behind now by the graph's
@@ -318,7 +318,7 @@ Thrown away; its numbers are in `docs/node-types.md#library-facts-and-carried-pa
   judge whichever shape they get, each by its own rule, and record it (`sendspin stall judged: ...` in
   `out/Testing/sendspin-stall-shapes.txt`); CI's `test` job prints that file, pass or fail. **The uncut shape runs only
   on a GitHub runner**: read the lines there after a change to the clock.
-- **Draft upstream report** (not filed; the owner sends it):
+- **Draft upstream report** (not filed; the maintainer sends it):
 
   > **Title:** After a sink's catch-up, the sync task floors a playtime that is only behind, and skips whole chunks past
   > the timeline
@@ -341,7 +341,7 @@ Thrown away; its numbers are in `docs/node-types.md#library-facts-and-carried-pa
   > skipping undecoded when its start is late by more than the longest chunk, would keep the old cost for those.
   > Measured with the real `aiosendspin` server behind a sink that stalled 200 ms: before, two corrections or silence
   > in 11 runs of 14 (a sink that reported through the catch-up, dated behind now: the same floor fired).
-- **Draft upstream report for the listener patch** (not filed; the owner sends it):
+- **Draft upstream report for the listener patch** (not filed; the maintainer sends it):
 
   > **Title:** The host server accepts an upgrade carrying `Origin`, and a full nursery of unproved peers keeps every
   > server out
@@ -366,7 +366,7 @@ Thrown away; its numbers are in `docs/node-types.md#library-facts-and-carried-pa
   the library's `cmake/host.cmake` for new dependencies. A patch that will not apply stops configure, and a tree without all of it (asked with
   `git apply --reverse --check`, `cmake/CarriedPatch.cmake`) stops it too, so a probe left in a patched line stops the next configure. The pin holds the patch's SHA-256, so a changed patch fetches the tree again. To file upstream, not yet done: the
   `Origin` refusal and the nursery's displacement (drafted above); connection-lost and dial-failed events, which would delete the watch's timers. The IXWebSocket limits are not
-  reported either, the owner's decision (2026-11-06: "Don't report for now").
+  reported either, the maintainer's decision (2026-11-06: "Don't report for now").
 
 ## Trying it without Music Assistant
 

@@ -1,10 +1,10 @@
-# MOTU 24Ao on euclid: Linux snd-usb-audio traces, driver load to steady streaming (2026-11-02)
+# MOTU 24Ao on the Linux host: Linux snd-usb-audio traces, driver load to steady streaming (2026-11-02)
 
 Observations only. Anything marked **Inference** is not directly seen in a trace.
 Times are UTC with US Pacific (PST, UTC-8 on this date) in brackets where it matters.
 Device: 07fd:0005 at usb 5-1 (bus 5, device 9), high speed, AMD xHCI 0000:00:10.0, Ubuntu 26.04 kernel
 7.0.0-42-generic. Ethernet stated unplugged (not checked by this step). Kernel source citations are
-to the 6.18.48 tree at `/Volumes/Dock/iac-ear-run/motu-research/linux-6.18.48/` (euclid runs 7.0.0;
+to the 6.18.48 tree at `/path/to/motu-research/linux-6.18.48/` (the Linux host runs 7.0.0;
 the cited lines were not re-checked against 7.0).
 
 ## Runs
@@ -15,7 +15,7 @@ the cited lines were not re-checked against 7.0).
 | 2 | `run-step stock 15` (no quirk flags) | `runs/20261102T182732Z-stock-15s/` | **FAILED**: motu-watch tripped on `xhci_hcd 0000:00:10.0: WARN: buffer overrun event for slot 1 ep 14 on endpoint` at 18:27:39.395351 [10:27:39.395]; analyze (run offline on the Mac afterwards): **identity**, but all channels silent for the first 13.16 s of the recording |
 | 2b | second `run-step stock 15` | — | **NOT RUN**: run 2 failed, so the binding rule stopped all device work |
 
-State left on euclid after run 2 (nothing touched after the failure, per the rule): `/var/lib/motu-test/DEAD`
+State left on the Linux host after run 2 (nothing touched after the failure, per the rule): `/var/lib/motu-test/DEAD`
 present, `motu-watch` failed (exited on the trip), `motu-heartbeat` and `motu-usbmon` active,
 `snd_usb_audio` still loaded, card D24Ao still present. aplay and arecord ran to completion on their own
 (OUT stopped 18:27:58.35, IN 18:28:00.04). One `sudo motu-alive` was run by this step at about 18:28:10
@@ -152,4 +152,4 @@ not by Linux's buffer handling; one run of each is too few to say which conditio
   `/var/lib/motu-test/usbmon-full/usb.pcapNN`; both runs' files name a stale `usbmon/usb-b.pcap07` (18:25:13).
 - The ring is 20 x 200 MB and each 15 s run writes about 185 MB, so the ring holds about 21 runs.
 - Run 2's IN overflow is in the first 0.2 s of a stock (no-quirk) start; the watcher treats it as a failure,
-  so a second stock run needs the owner's decision.
+  so a second stock run needs the tester's decision.

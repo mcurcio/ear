@@ -772,7 +772,7 @@ node card mic  { card USB2; capture 1; }
   inside the kernel can block every node and the control port's graph requests until ear restarts.
   The main-loop watchdog reports it.
 - **A MOTU (or any card that validates rates)** fails at open when the graph frequency is not the
-  rate set on the card; that fails the card node only. The owner's MOTU 24Ao and its Linux quirks
+  rate set on the card; that fails the card node only. The MOTU 24Ao and its Linux quirks
   are the `ear-on-talos` skill's (`.claude/skills/ear-on-talos/SKILL.md`).
 
 ## `rtp`
@@ -871,7 +871,7 @@ Music Assistant's audio in and out, over the Sendspin protocol. Its outputs play
 Assistant sends; what is routed to its inputs is sent to Music Assistant.
 
 ```conf
-node sendspin kitchen { server "ws://192.168.1.10:8927/sendspin"; name "Kitchen"; }   # dials
+node sendspin kitchen { server "ws://192.0.2.10:8927/sendspin"; name "Kitchen"; }   # dials
 node sendspin porch { port 8928; name "Porch"; }                                      # listens, advertises
 node sendspin study;                                                                  # listens on 8928, named "study"
 ```
@@ -989,7 +989,7 @@ touched. The node writes no `note` records.
 
 ### Stop, restart, disable
 
-**A stopped `sendspin` node stays connected to Music Assistant** (the owner's decision): a stop
+**A stopped `sendspin` node stays connected to Music Assistant** (the maintainer's decision): a stop
 silences its audio and keeps its connection, pairing and library running, so Music Assistant still
 lists the player with its roles, and `node.start` plays again at once, with no code asked. The
 client lives as long as the node's configuration, not its run: a node restarted while stopped
@@ -1106,7 +1106,7 @@ instead, or filter both, if that matters. What a peer can and cannot do:
   connection that proved a long-term pairing never gives way.
 - **A sustained flood keeps servers out for as long as it lasts** (measured on loopback: about 16k
   connects a second from 4 addresses, or 9.6k from the server's own; slower floods cost a server a
-  few seconds), and only stopping it lets them in. The owner accepted this cost.
+  few seconds), and only stopping it lets them in. The maintainer accepted this cost.
 - **A peer that finishes the published Sentinel handshake and activates nothing** holds the node
   from an unpaired server, and from a paired one that has never played (the spec's rule). The owner
   accepted this cost too.
@@ -1276,7 +1276,7 @@ instead, or filter both, if that matters. What a peer can and cannot do:
   (the ring and the rest of its chunk) plays late by that much, and ear's own silence after the
   burst is at most a block, while the library refills the ring. *Why not pay it locally:* a node
   that owed the rest kept a model of the library to know when it could, and the library corrected
-  the same time again whenever the model was wrong. The trade, accepted by the owner: up to about a
+  the same time again whenever the model was wrong. The trade, accepted by the maintainer: up to about a
   chunk played late where the old wrapper played ear's silence. A stall the ring holds (a missed
   cycle or two) is skipped exactly and the library corrects nothing. A burst that runs every cycle
   loses nothing, so it needs no correction and plays no silence. The clock tests prove each on the
@@ -1585,7 +1585,7 @@ listings (`raopInstance` and `airplayInstance`) under one device id, the same af
 missing fails `start-failed`, nqptp stopping fails `lost`. AirPlay 2's sound from a real sender is
 checked by hand ([testing.md](testing.md#what-ci-does-not-prove)).
 
-**Why it is built this way** (the owner's answers of 2026-11-14, all general guidance, not requirements):
+**Why it is built this way** (the maintainer's answers of 2026-11-14, all general guidance, not requirements):
 
 - *Independent clocks.* "different Airplay nodes in ear have no requirement to align with one another.
   they will maintain their own independent clocks, as all nodes do". So the receiver keeps its own
@@ -1595,7 +1595,7 @@ checked by hand ([testing.md](testing.md#what-ci-does-not-prove)).
   subprocess, and nqptp, which cannot be one (it is one per machine, shared by every room, and needs
   low ports), is the operator's, run from the written instructions above; ear only reads whether its
   channel exists. AirPlay 2 is therefore a setting on the same node, not a second type.
-- *The join is PipeWire's pipe module* (the owner picked it over ear's own tracked converter): ear
+- *The join is PipeWire's pipe module* (the maintainer picked it over ear's own tracked converter): ear
   already tests it, and it keeps the receiver's clock tracking. It costs a fixed delay, about 0.19 s
   a speaker ([above](#airplay)), uncompensated and adjustable only by a converter of ear's own, which
   waits for another first user ([design/slice-3c-remainder.md](design/slice-3c-remainder.md)).

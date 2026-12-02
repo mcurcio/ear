@@ -1,24 +1,24 @@
-# Hardware observations: the MOTU 24Ao on fourier (2026-11-01)
+# Hardware observations: the MOTU 24Ao on the Talos node (2026-11-01)
 
-OBSERVED only. Read from the Talos node fourier (10.0.0.6, Talos v1.13.10, kernel 6.18.48-talos) with
+OBSERVED only. Read from the Talos node the Talos node (192.0.2.6, Talos v1.13.10, kernel 6.18.48-talos) with
 `talosctl read` (read-only), at about 21:14 UTC. Inferences from these facts are in
 `../2-inferences/hardware.md`; what they change in the comparison is in `../3-comparison/gaps.md`
-(section "Update from fourier's descriptors").
+(section "Update from the Talos node's descriptors").
 
 Files in this folder:
 
 | File | What |
 |---|---|
-| `fourier-07fd-0005-descriptors.bin` | raw bytes of `/sys/bus/usb/devices/1-5/descriptors` (309 bytes: device + configuration descriptors) |
-| `fourier-07fd-0005-descriptors-decoded.txt` | the same, decoded by a small Python script (field offsets per the USB 2.0 spec) |
-| `fourier-07fd-0005-sysfs.txt` | sysfs attributes of the device and of each interface's current alternate setting, and the bound driver |
-| `fourier-asound-cards.txt` | `/proc/asound/cards` |
-| `fourier-dmesg-usb.txt` | kernel log lines about USB audio, the MOTU and duplicate endpoints |
-| `fourier-usb-devices-ls.txt` | `ls /sys/bus/usb/devices` (truncated by talosctl's column format) |
+| `talos-node-07fd-0005-descriptors.bin` | raw bytes of `/sys/bus/usb/devices/1-5/descriptors` (309 bytes: device + configuration descriptors) |
+| `talos-node-07fd-0005-descriptors-decoded.txt` | the same, decoded by a small Python script (field offsets per the USB 2.0 spec) |
+| `talos-node-07fd-0005-sysfs.txt` | sysfs attributes of the device and of each interface's current alternate setting, and the bound driver |
+| `talos-node-asound-cards.txt` | `/proc/asound/cards` |
+| `talos-node-dmesg-usb.txt` | kernel log lines about USB audio, the MOTU and duplicate endpoints |
+| `talos-node-usb-devices-ls.txt` | `ls /sys/bus/usb/devices` (truncated by talosctl's column format) |
 
 ## Device
 
-- USB port `1-5` on fourier, high speed (480 Mb/s). idVendor 07fd, idProduct 0005, bcdDevice 0200,
+- USB port `1-5` on the Talos node, high speed (480 Mb/s). idVendor 07fd, idProduct 0005, bcdDevice 0200,
   manufacturer "MOTU", product "24Ao", bcdUSB 0200, device class ef/02/01 (interface association).
 - One configuration (value 1), six interfaces (0 to 5), self-powered (attributes 0x40).
 - ALSA card 0 is `D24Ao`, "USB-Audio - 24Ao", driven by `snd-usb-audio`.

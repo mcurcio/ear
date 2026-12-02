@@ -1,5 +1,5 @@
 #!/bin/sh
-# USB heartbeat for the MOTU 24Ao on euclid (owner, 2026-11-02: "The heartbeat idea makes sense").
+# USB heartbeat for the MOTU 24Ao on the Linux host (maintainer, 2026-11-02: "The heartbeat idea makes sense").
 # Every INTERVAL seconds runs motu-alive once (GET_STATUS + GET_DESCRIPTOR on endpoint 0); logs each
 # result with UTC time to heartbeat.log; the FIRST failure writes DEAD and exits. Never clears DEAD.
 D=/var/lib/motu-test; INTERVAL=${1:-10}
