@@ -54,6 +54,7 @@
 #include "ear/core/rate_text.hpp"
 #include "ear/core/reconciler.hpp"
 #include "ear/folder/confined_folder.hpp"
+#include "ear/mdns/advertiser.hpp"
 #include "ear/output/descriptor_capture.hpp"
 #include "ear/output/output_writer.hpp"
 #include "ear/output/stall_watch.hpp"
@@ -254,7 +255,10 @@ int main(int argc, char** argv) {
 		"relative to it")(
 		"runtime-dir", po::value<std::string>(),
 		"the folder in which ear makes its runtime folder for programs' and pipe receivers' files (FIFOs, configs): a "
-		"fresh ear-XXXXXX, removed at stop; default: $TMPDIR or /tmp");
+		"fresh ear-XXXXXX, removed at stop; default: $TMPDIR or /tmp")(
+		"mdns-interface", po::value<std::string>(),
+		"the network interface every mDNS listing (sendspin and airplay nodes) announces on and answers from, by name "
+		"(it must have an IPv4 address); default: the one the kernel routes 224.0.0.251 through");
 
 	// For the system tests only, so not in --help: how long a gesture's owner may stay silent before ear releases it
 	// (docs/architecture.md#gestures).
@@ -309,6 +313,13 @@ int main(int argc, char** argv) {
 	if (!flagBlock) {
 		std::cerr << "ear: --block-size must be a whole number above 0\n";
 		return 1;
+	}
+	// Before any node can open a listing (docs/node-types.md#mdns): a name that cannot be announced on stops the boot.
+	if (arguments.count("mdns-interface")) {
+		if (const auto taken = ear::mdns::announceOn(arguments["mdns-interface"].as<std::string>()); !taken) {
+			std::cerr << "ear: --mdns-interface: " << taken.error() << '\n';
+			return 1;
+		}
 	}
 
 	// ear reaps its descendants (docs/architecture.md#boot-and-stop): SIGCHLD blocked here, before any thread, so every

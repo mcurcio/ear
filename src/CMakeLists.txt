@@ -22,10 +22,10 @@ add_subdirectory(server)
 
 add_executable(ear main.cpp)
 # The packages and the generated list of node types; ear_folder because main.cpp opens the folders; ear_output because
-# it captures the descriptors and starts the output thread; ear_runtime because it makes the I/O thread; program_options
-# parses the command line.
-target_link_libraries(ear PRIVATE ear_config ear_control ear_folder ear_output ear_all_node_types ear_pipewire ear_runtime
-	ear_server Boost::program_options)
+# it captures the descriptors and starts the output thread; ear_runtime because it makes the I/O thread; ear_mdns because
+# it names the interface every listing announces on (--mdns-interface); program_options parses the command line.
+target_link_libraries(ear PRIVATE ear_config ear_control ear_folder ear_mdns ear_output ear_all_node_types ear_pipewire
+	ear_runtime ear_server Boost::program_options)
 
 # The binary is also copied to out/ear, the path the docs and CI run.
 add_custom_command(TARGET ear POST_BUILD

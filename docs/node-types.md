@@ -1392,7 +1392,7 @@ takes up to 3 s.
 Not built: actions (forgetting one server's pairing waits on the protocol library, which has no
 way to forget one pairing: [control-plane.md](design/control-plane.md#sendspins-first-action)),
 volume and mute, line sense, IPv6, `wss://`,
-several servers at once, choosing the advertised interface, RFC 6762 probing, more than stereo; a
+several servers at once, more than stereo; a
 pairing hold that survives a restart (the 20 rounds are counted in the library's memory, so any
 restart, a crash a peer caused included, gives another 20 guesses at the 6-digit code). Not
 planned: Opus, the protocol's other roles.
@@ -1633,13 +1633,20 @@ none of the loop's timers. Its descriptor is an epoll over its socket and a time
 (`CLOCK_MONOTONIC`), which holds probing's and announcing's waits. *Why a timer:* those waits are RFC 6762's
 protocol time; no event says "nobody objected".
 
-- One socket per node on port 5353 (shared with `SO_REUSEPORT`), one interface: the one the kernel
-  routes 224.0.0.251 through, its address read once at the node's start. A container on an overlay network
-  cannot advertise.
+- One socket per listing on port 5353 (shared with `SO_REUSEPORT`), one interface: the one
+  `--mdns-interface` names ([architecture.md](architecture.md#running-it)), else the one the kernel routes
+  224.0.0.251 through, its IPv4 address read once at the listing's start (the A record's). The group is
+  joined on that interface and every multicast goes out through it (`IP_MULTICAST_IF`). A named interface
+  that has gone or lost its address since boot fails the listing (`advertise-failed`, in the same words as
+  the boot's refusal). A container whose routed interface is an overlay network cannot advertise unless an
+  interface on the senders' network is named.
 - Answers go by multicast whatever a question's unicast bit; only a querier on another port than
   5353 gets a unicast answer. *Why:* the kernel hands a unicast datagram to one socket of a shared
   port, so it could reach a neighbour's.
-- Limits, so it reflects nothing: queries only (a response is only ever heard for a clash), from this link only, each answer
+- Limits, so it reflects nothing: queries only (a response is only ever heard for a clash), from this link only
+  (from its interface's subnet or this host; with an interface named, also only what arrived on it, read from
+  `IP_PKTINFO`, since a socket on port 5353 is handed the group's datagrams from every interface anything on the
+  host joined it on), each answer
   once per datagram, by multicast at most once a second, by unicast at most 16 a second. A querier
   that asks again within the second is answered the next time it asks.
 - **Probing** (RFC 6762 section 8): before anything is announced, the unique records (the SRV and TXT
