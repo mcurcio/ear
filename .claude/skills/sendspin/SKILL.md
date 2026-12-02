@@ -122,8 +122,9 @@ client is the configuration's. What that means to an operator (the maintainer's 
 - The instance is `ear-<first 50 bytes of node>-<first 8 of client id>`, a DNS label's 63 at most, stable, and unique wherever
   client ids are. It is probed before it is announced (about 0.5 to 1 s after `listening`), and renamed if another responder
   holds it (the `renamed` event, `instance` the published name; docs/node-types.md#mdns). Music Assistant shows `name`, from the hello.
-- One interface, the one the kernel routes 224.0.0.251 through, and its address is read once at the node's start. A pod on an
-  overlay network cannot advertise (`ear-on-talos`).
+- One interface, the one ear's `--mdns-interface` names, else the one the kernel routes 224.0.0.251 through, and its address
+  is read once at the node's start. A pod on an overlay network cannot advertise unless a second interface on the senders'
+  network is named (`ear-on-talos`).
 - Goodbye goes out when the worker's state is destroyed (a restart, a disable, a removal; never a stop). A crash leaves
   the record until its TTL.
 

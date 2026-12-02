@@ -546,6 +546,15 @@ TEST_CASE("A --rate ear.conf would refuse, or a --block-size that is not a whole
 	}
 }
 
+TEST_CASE("An --mdns-interface no interface has exits 1 naming it", "[system][graph-file]") {
+	TempDirectory directory;
+	ChildProcess ear(EAR_BINARY, earArguments(directory, {"--mdns-interface", "ear-none0"}));
+	const auto exitStatus = ear.waitForExit(deadline);
+	INFO("ear printed:\n" << ear.output());
+	CHECK(exitStatus == 1);
+	CHECK(ear.output().find("ear: --mdns-interface: no interface is named ear-none0") != std::string::npos);
+}
+
 TEST_CASE("The old --graph-frequency flag is gone: it exits 1 saying to write --rate", "[system][graph-file]") {
 	TempDirectory directory;
 	ChildProcess ear(EAR_BINARY, earArguments(directory, {"--graph-frequency", "48000"}));

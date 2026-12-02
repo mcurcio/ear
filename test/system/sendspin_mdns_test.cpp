@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include <arpa/inet.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -71,6 +72,15 @@ public:
 	~MdnsSocket() { ::close(fd_); }
 	MdnsSocket(const MdnsSocket&) = delete;
 	MdnsSocket& operator=(const MdnsSocket&) = delete;
+
+	/// From now on, what it sends to a group goes out on the interface named `name`, from `from` (IP_MULTICAST_IF).
+	void sendThrough(const char* name, std::string_view from) {
+		ip_mreqn through{};
+		through.imr_ifindex = static_cast<int>(::if_nametoindex(name));
+		REQUIRE(through.imr_ifindex != 0);
+		REQUIRE(::inet_pton(AF_INET, std::string(from).c_str(), &through.imr_address) == 1);
+		REQUIRE(::setsockopt(fd_, IPPROTO_IP, IP_MULTICAST_IF, &through, sizeof through) == 0);
+	}
 
 	void sendTo(std::string_view address, const std::string& packet) {
 		sockaddr_in to{};
@@ -322,6 +332,28 @@ TEST_CASE("A burst of multicast queries gets at most an answer a second", "[syst
 	INFO(answers << " answers in " << seconds << " s");
 	CHECK(answers >= 1);
 	CHECK(static_cast<double>(answers) <= seconds + 2.0); // one at each whole second, the announcement among them
+	ear.signal(SIGTERM);
+	CHECK(waitForStop(ear) == 0);
+}
+
+TEST_CASE("With --mdns-interface lo, a listening node lists 127.0.0.1 as its address, answering a querier on lo",
+          "[system][sendspin]") {
+	const std::uint16_t port = freeTcpPort();
+	TempDirectory directory;
+	writeGraphFile(directory, listenToRec(port));
+	ChildProcess ear(EAR_BINARY, earArguments(directory, {"--mdns-interface", "lo"}));
+	const std::string instance = waitForInstance(ear, "ma", port);
+	CHECK(countEvents(ear, "advertise-failed") == 0);
+
+	// A one-shot querier on lo: the node's socket joined the group there, so lo takes the question, and the answer is
+	// unicast back to this socket's port, whoever else shares 5353.
+	MdnsSocket querier(false);
+	querier.sendThrough("lo", "127.0.0.1");
+	querier.sendTo(mdnsGroup, mdnsQuery(1, 0, 0x10C0));
+	const auto answer = querier.nextResponse(instance, deadline);
+	REQUIRE_SEEN(ear, answer);
+	// Its A record: class IN with the cache-flush bit, TTL, then 4 bytes of rdata, 127.0.0.1.
+	CHECK(answer->find(std::string("\x00\x04\x7f\x00\x00\x01", 6)) != std::string::npos);
 	ear.signal(SIGTERM);
 	CHECK(waitForStop(ear) == 0);
 }

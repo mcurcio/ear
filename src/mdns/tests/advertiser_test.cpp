@@ -1,6 +1,7 @@
 // A node's mDNS listing (docs/node-types.md#mdns), over real sockets on the address the kernel routes the mDNS group
 // through: its probes and announcements, the renames a clash makes, what a one-shot querier is answered, what a TXT
-// question gets after an update, and the goodbye a browser hears. Each case lists a service of its own, so cases side by
+// question gets after an update, and the goodbye a browser hears; and with an interface named (announceOn), on lo,
+// the one interface besides the routed one that a container is sure to have. Each case lists a service of its own, so cases side by
 // side, and sendspin's system tests, clash only where they mean to. Answers are read with mjansson/mdns, as a browser
 // built on it would. Every advertiser is turned whenever its descriptor is readable, as its owner's loop turns it.
 #include <algorithm>
@@ -17,7 +18,9 @@
 #include <vector>
 
 #include <arpa/inet.h>
+#include <ifaddrs.h>
 #include <mdns.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -136,6 +139,14 @@ public:
 	MdnsSocket(const MdnsSocket&) = delete;
 	MdnsSocket& operator=(const MdnsSocket&) = delete;
 	int fd() const noexcept { return fd_; }
+
+	/// From now on, what it sends to the group goes out on interface `index`, from `from` (IP_MULTICAST_IF).
+	void sendThrough(in_addr from, unsigned index) {
+		ip_mreqn through{};
+		through.imr_address = from;
+		through.imr_ifindex = static_cast<int>(index);
+		REQUIRE(::setsockopt(fd_, IPPROTO_IP, IP_MULTICAST_IF, &through, sizeof through) == 0);
+	}
 
 	/// `packet` to the group, as any responder or prober on the link sends it.
 	void send(const std::string& packet) {
@@ -261,6 +272,73 @@ bool turnUntil(const std::vector<Served*>& served, const std::function<bool()>& 
 		if (socket >= 0 && (ready.back().revents & POLLIN) != 0) onSocket();
 	}
 }
+
+/// The interface the kernel routes the mDNS group through, by name and index. The tests of a named interface need it
+/// not to be lo, the other one they use.
+struct Interface {
+	std::string name;
+	unsigned index = 0;
+	in_addr address{};
+};
+Interface routedInterface() {
+	const in_addr routed = addressTowardsGroup();
+	ifaddrs* interfaces = nullptr;
+	REQUIRE(::getifaddrs(&interfaces) == 0);
+	Interface found;
+	for (const ifaddrs* each = interfaces; each != nullptr; each = each->ifa_next) {
+		if (each->ifa_addr == nullptr || each->ifa_addr->sa_family != AF_INET) continue;
+		if (reinterpret_cast<const sockaddr_in*>(each->ifa_addr)->sin_addr.s_addr != routed.s_addr) continue;
+		found.name = each->ifa_name;
+		break;
+	}
+	::freeifaddrs(interfaces);
+	INFO("no interface holds the address the kernel routes 224.0.0.251 from");
+	REQUIRE_FALSE(found.name.empty());
+	if (found.name == "lo")
+		FAIL("the kernel routes 224.0.0.251 through lo, so naming lo shows nothing: run the tests where an interface "
+		     "besides lo has a route (a container on a network)");
+	found.index = ::if_nametoindex(found.name.c_str());
+	found.address = routed;
+	return found;
+}
+
+Interface loopback() {
+	Interface lo{.name = "lo", .index = ::if_nametoindex("lo"), .address = {}};
+	REQUIRE(lo.index != 0);
+	lo.address.s_addr = address("127.0.0.1");
+	return lo;
+}
+
+/// Every advertiser opened while it lives announces on `name`; the routed interface again after.
+struct AnnouncingOn {
+	explicit AnnouncingOn(const std::string& name) {
+		const auto taken = ear::mdns::announceOn(name);
+		INFO(name << ": " << (taken ? "" : taken.error()));
+		REQUIRE(taken);
+	}
+	~AnnouncingOn() { (void)ear::mdns::announceOn(std::nullopt); }
+	AnnouncingOn(const AnnouncingOn&) = delete;
+	AnnouncingOn& operator=(const AnnouncingOn&) = delete;
+};
+
+/// The group joined on interface `index` while it lives: the kernel takes the group's datagrams on an interface only
+/// where something joined it.
+class Membership {
+public:
+	explicit Membership(unsigned index) : fd_(::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) {
+		REQUIRE(fd_ >= 0);
+		ip_mreqn group{};
+		group.imr_multiaddr.s_addr = address("224.0.0.251");
+		group.imr_ifindex = static_cast<int>(index);
+		REQUIRE(::setsockopt(fd_, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof group) == 0);
+	}
+	~Membership() { ::close(fd_); }
+	Membership(const Membership&) = delete;
+	Membership& operator=(const Membership&) = delete;
+
+private:
+	int fd_;
+};
 
 /// Turns `served` until its first announcement.
 void announce(Served& served) {
@@ -735,4 +813,53 @@ TEST_CASE("An advertiser destroyed before it announced says no goodbye", "[mdns]
 			}
 		}));
 	CHECK(heardOfIt == 0);
+}
+
+TEST_CASE("With an interface named, the advertiser announces that interface's address and answers a querier on it",
+          "[mdns][advertiser][interface]") {
+	(void)routedInterface(); // lo, named below, is not the routed one
+	const Interface lo = loopback();
+	const AnnouncingOn on(lo.name);
+	const Listing listing = listingFor("_ear-named._tcp");
+	Served served(listing);
+	announce(served);
+
+	MdnsSocket querier(false);
+	querier.sendThrough(lo.address, lo.index);
+	const std::uint16_t id = querier.ask(MDNS_RECORDTYPE_PTR, listing.service + ".local.");
+	const auto answer = querier.nextResponse(id, anyAnswer, served.advertiser.get());
+	REQUIRE(answer);
+	const Record* pointer = find(*answer, MDNS_RECORDTYPE_PTR, listing.service + ".local.");
+	REQUIRE(pointer != nullptr);
+	CHECK(pointer->target == qualified(listing));
+	const Record* host = find(*answer, MDNS_RECORDTYPE_A, listing.host + ".local.");
+	REQUIRE(host != nullptr);
+	CHECK(host->address.s_addr == lo.address.s_addr);
+}
+
+TEST_CASE("With an interface named, a query that arrived on another interface is not answered",
+          "[mdns][advertiser][interface]") {
+	const Interface routed = routedInterface();
+	const Interface lo = loopback();
+	const AnnouncingOn on(routed.name);
+	const Listing listing = listingFor("_ear-arrival._tcp");
+	Served served(listing);
+	announce(served);
+
+	// The same question twice: first on lo, from 127.0.0.1 (on any link: from this host itself), then on the named
+	// interface. The advertiser reads them in that order, so an answer to the first would come before the second's.
+	const Membership onLo(lo.index);
+	MdnsSocket elsewhere(false);
+	elsewhere.sendThrough(lo.address, lo.index);
+	MdnsSocket named(false);
+	named.sendThrough(routed.address, routed.index);
+	const std::uint16_t unanswered = elsewhere.ask(MDNS_RECORDTYPE_PTR, listing.service + ".local.");
+	const std::uint16_t id = named.ask(MDNS_RECORDTYPE_PTR, listing.service + ".local.");
+	const auto answer = named.nextResponse(id, anyAnswer, served.advertiser.get());
+	REQUIRE(answer);
+	const Record* host = find(*answer, MDNS_RECORDTYPE_A, listing.host + ".local.");
+	REQUIRE(host != nullptr);
+	CHECK(host->address.s_addr == routed.address.s_addr);
+	INFO("the question on lo, id " << unanswered);
+	CHECK_FALSE(elsewhere.read());
 }

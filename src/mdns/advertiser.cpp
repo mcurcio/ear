@@ -1,8 +1,10 @@
-// The one user of mjansson/mdns (docs/node-types.md#mdns): no daemon, one address (the one the kernel routes the mDNS
-// group through), and RFC 6762's probing and renaming (sections 8 and 9) written here over the library's record
-// writers, since it has no probe of its own. The pure parts (names, keys, the tiebreak, the pace) are probing.hpp's.
+// The one user of mjansson/mdns (docs/node-types.md#mdns): no daemon, one link (link.hpp: the interface named, else
+// the one the kernel routes the mDNS group through), and RFC 6762's probing and renaming (sections 8 and 9) written
+// here over the library's record writers, since it has no probe of its own. The pure parts (names, keys, the tiebreak,
+// the pace) are probing.hpp's.
 #include "ear/mdns/advertiser.hpp"
 
+#include "link.hpp"
 #include "probing.hpp"
 
 #include <algorithm>
@@ -20,7 +22,6 @@
 #include <vector>
 
 #include <arpa/inet.h>
-#include <ifaddrs.h>
 #include <mdns.h>
 #include <netinet/in.h>
 #include <sys/epoll.h>
@@ -133,38 +134,44 @@ std::optional<std::string> txtRefused(const std::vector<std::string>& txt) {
 	return std::nullopt;
 }
 
-/// The address the kernel would send to the mDNS group from: a connected datagram socket sends nothing.
-std::expected<in_addr, std::string> addressTowardsGroup() {
-	const int probe = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-	if (probe < 0) return std::unexpected("cannot open a socket: " + lastError());
-	sockaddr_in group{};
-	group.sin_family = AF_INET;
-	group.sin_port = htons(MDNS_PORT);
-	::inet_pton(AF_INET, mdnsGroup, &group.sin_addr);
-	sockaddr_in local{};
-	socklen_t length = sizeof local;
-	const bool found = ::connect(probe, reinterpret_cast<const sockaddr*>(&group), sizeof group) == 0 &&
-	                   ::getsockname(probe, reinterpret_cast<sockaddr*>(&local), &length) == 0;
-	const std::string why = found ? "" : lastError();
-	::close(probe);
-	if (!found) return std::unexpected(std::string("no route to ") + mdnsGroup + ": " + why);
-	return local.sin_addr;
+/// Readies `socket` for `link`: port 5353 shared (SO_REUSEADDR and SO_REUSEPORT, bound to any address, as a multicast
+/// listener must be), 224.0.0.251 joined on its interface, every send to the group through it from its address, TTL 1
+/// and looped back (as mjansson/mdns sets them), and when an interface is named, each datagram's arrival interface
+/// told (IP_PKTINFO). False with errno set.
+bool joinOn(int socket, const Link& link) noexcept {
+	const int enable = 1;
+	const unsigned char ttl = 1;
+	const unsigned char loop = 1;
+	ip_mreqn group{};
+	::inet_pton(AF_INET, mdnsGroup, &group.imr_multiaddr);
+	group.imr_address = link.address;
+	group.imr_ifindex = static_cast<int>(link.index);
+	ip_mreqn sending{};
+	sending.imr_address = link.address;
+	sending.imr_ifindex = static_cast<int>(link.index);
+	sockaddr_in bound{};
+	bound.sin_family = AF_INET;
+	bound.sin_port = htons(MDNS_PORT);
+	bound.sin_addr.s_addr = htonl(INADDR_ANY);
+	return ::setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &enable, sizeof enable) == 0 &&
+	       ::setsockopt(socket, SOL_SOCKET, SO_REUSEPORT, &enable, sizeof enable) == 0 &&
+	       ::setsockopt(socket, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof ttl) == 0 &&
+	       ::setsockopt(socket, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof loop) == 0 &&
+	       ::setsockopt(socket, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof group) == 0 &&
+	       ::setsockopt(socket, IPPROTO_IP, IP_MULTICAST_IF, &sending, sizeof sending) == 0 &&
+	       (link.index == 0 || ::setsockopt(socket, IPPROTO_IP, IP_PKTINFO, &enable, sizeof enable) == 0) &&
+	       ::bind(socket, reinterpret_cast<const sockaddr*>(&bound), sizeof bound) == 0;
 }
 
-/// The netmask of the interface holding `address`; a host's own /32 when none says.
-in_addr netmaskOf(in_addr address) noexcept {
-	in_addr mask{};
-	mask.s_addr = INADDR_NONE;
-	ifaddrs* interfaces = nullptr;
-	if (::getifaddrs(&interfaces) != 0) return mask;
-	for (const ifaddrs* each = interfaces; each != nullptr; each = each->ifa_next) {
-		if (each->ifa_addr == nullptr || each->ifa_netmask == nullptr || each->ifa_addr->sa_family != AF_INET) continue;
-		if (reinterpret_cast<const sockaddr_in*>(each->ifa_addr)->sin_addr.s_addr != address.s_addr) continue;
-		mask = reinterpret_cast<const sockaddr_in*>(each->ifa_netmask)->sin_addr;
-		break;
+/// The interface a datagram arrived on, from its IP_PKTINFO; 0 when it says none.
+unsigned arrivedOn(msghdr& header) noexcept {
+	for (cmsghdr* each = CMSG_FIRSTHDR(&header); each != nullptr; each = CMSG_NXTHDR(&header, each)) {
+		if (each->cmsg_level != IPPROTO_IP || each->cmsg_type != IP_PKTINFO) continue;
+		in_pktinfo info{};
+		std::memcpy(&info, CMSG_DATA(each), sizeof info);
+		return static_cast<unsigned>(info.ipi_ifindex);
 	}
-	::freeifaddrs(interfaces);
-	return mask;
+	return 0;
 }
 
 std::uint16_t readShort(const char* at) noexcept {
@@ -241,9 +248,8 @@ struct Advertiser::State {
 		std::uint16_t type = 0;
 	};
 
-	State(Listing from, in_addr address, in_addr netmask)
-		: listing(std::move(from)), askedInstance(listing.instance), askedHost(listing.host), local(address),
-		  mask(netmask) {
+	State(Listing from, Link on)
+		: listing(std::move(from)), askedInstance(listing.instance), askedHost(listing.host), link(on) {
 		buildRecords();
 	}
 	State(const State&) = delete;
@@ -274,7 +280,7 @@ struct Advertiser::State {
 		hostAddress.name = text(hostName);
 		hostAddress.type = MDNS_RECORDTYPE_A;
 		hostAddress.data.a.addr.sin_family = AF_INET;
-		hostAddress.data.a.addr.sin_addr = local;
+		hostAddress.data.a.addr.sin_addr = link.address;
 		buildTxt();
 	}
 
@@ -306,7 +312,7 @@ struct Advertiser::State {
 			keys.push_back(probing::srvKey(listing.port, hostName));
 			if (!listing.txt.empty()) keys.push_back(probing::txtKey(listing.txt));
 		}
-		if (sameName(name, hostName)) keys.push_back(probing::addressKey(local.s_addr));
+		if (sameName(name, hostName)) keys.push_back(probing::addressKey(link.address.s_addr));
 		return keys;
 	}
 
@@ -414,8 +420,7 @@ struct Advertiser::State {
 	std::string askedHost;
 	unsigned instanceNumber = 1; // the last "(n)" given; 1: none
 	unsigned hostNumber = 1;
-	in_addr local;
-	in_addr mask;
+	Link link; // its address the A record's
 	Phase phase = Phase::probing;
 	Step next = Step::none;
 	int probesSent = 0;
@@ -619,9 +624,13 @@ void onSimultaneousProbe(State& state, const Datagram& datagram) {
 	}
 }
 
-/// One datagram off the socket, heard by the phase it is in. Nothing is answered while probing.
-void hear(State& state, const char* packet, std::size_t size, const sockaddr_in& from) {
-	if (!onLink(from.sin_addr.s_addr, state.local.s_addr, state.mask.s_addr)) return;
+/// One datagram off the socket, which arrived on interface `arrived` (0: not told), heard by the phase it is in. Nothing
+/// is answered while probing. A datagram from off the link is not heard: from another subnet, or when an interface is
+/// named, arrived on another (a socket bound to port 5353 on any address is handed the group's datagrams from every
+/// interface where anything on this host joined it).
+void hear(State& state, const char* packet, std::size_t size, const sockaddr_in& from, unsigned arrived) {
+	if (state.link.index != 0 && arrived != state.link.index) return;
+	if (!onLink(from.sin_addr.s_addr, state.link.address.s_addr, state.link.netmask.s_addr)) return;
 	const auto datagram = parse(packet, size);
 	if (!datagram || (datagram->flags & opcodeOrRcode) != 0) return;
 	if ((datagram->flags & responseFlag) != 0) {
@@ -669,17 +678,13 @@ std::optional<std::string> step(State& state, std::optional<Listing>& announced)
 
 std::expected<std::unique_ptr<Advertiser>, std::string> Advertiser::open(Listing listing) {
 	if (auto why = listingRefused(listing)) return std::unexpected(std::move(*why));
-	const auto address = addressTowardsGroup();
-	if (!address) return std::unexpected(address.error());
-	auto state = std::make_unique<State>(std::move(listing), *address, netmaskOf(*address));
+	const auto link = readLink();
+	if (!link) return std::unexpected(link.error());
+	auto state = std::make_unique<State>(std::move(listing), *link);
 
-	state->socket = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	state->socket = ::socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
 	if (state->socket < 0) return std::unexpected("cannot open a socket: " + lastError());
-	sockaddr_in bound{};
-	bound.sin_family = AF_INET;
-	bound.sin_port = htons(MDNS_PORT);
-	bound.sin_addr = *address;
-	if (mdns_socket_setup_ipv4(state->socket, &bound) != 0) { // it leaves the socket non-blocking
+	if (!joinOn(state->socket, *link)) {
 		return std::unexpected("cannot join " + std::string(mdnsGroup) + " on port " + std::to_string(MDNS_PORT) +
 		                       ": " + lastError());
 	}
@@ -728,12 +733,19 @@ Advertiser::Turn Advertiser::turn() noexcept {
 	if (state.phase == State::Phase::failed) return turn;
 	for (int packets = 0; packets < maxPacketsPerTurn; ++packets) {
 		sockaddr_in from{};
-		socklen_t fromLength = sizeof from;
-		const auto got = ::recvfrom(state.socket, state.received.data(), state.received.size(), 0,
-		                            reinterpret_cast<sockaddr*>(&from), &fromLength);
+		iovec into{.iov_base = state.received.data(), .iov_len = state.received.size()};
+		alignas(cmsghdr) std::array<char, CMSG_SPACE(sizeof(in_pktinfo))> control{};
+		msghdr header{.msg_name = &from,
+		              .msg_namelen = sizeof from,
+		              .msg_iov = &into,
+		              .msg_iovlen = 1,
+		              .msg_control = control.data(),
+		              .msg_controllen = control.size(),
+		              .msg_flags = 0};
+		const auto got = ::recvmsg(state.socket, &header, 0);
 		if (got < 0) break; // nothing waits (or the socket failed, which the next send says)
 		try {
-			hear(state, state.received.data(), static_cast<std::size_t>(got), from);
+			hear(state, state.received.data(), static_cast<std::size_t>(got), from, arrivedOn(header));
 		} catch (const std::bad_alloc&) { // a name's string: this datagram goes unheard
 		}
 	}

@@ -1197,6 +1197,7 @@ again once the data loop is wedged.
 ./out/ear                                                   # ./config/ear.conf; file nodes write into ./recordings
 ./out/ear --config-dir ~/ear-config --web-root web/dist     # another graph file folder; the editor built by make web
 ./out/ear --runtime-dir /run/ear                            # ear's runtime folder made inside a folder of your own
+./out/ear --mdns-interface net1                             # sendspin and airplay nodes listed on net1, not the routed interface
 ```
 
 | Flag | Default | What |
@@ -1210,6 +1211,7 @@ again once the data loop is wedged.
 | `--web-root` | `<directory of ear>/web` | The editor's built files |
 | `--allowed-host` | none | A DNS name the Host header may carry (repeatable) |
 | `--runtime-dir` | `$TMPDIR`, else `/tmp` | The folder ear makes its runtime folder in. The runtime folder holds programs' and pipe receivers' runtime files: each configuration's FIFOs, a program's feed and its files, each named `<node>.<configuration>.<what>` (`runtimePath`). It is always a fresh `ear-XXXXXX` (`mkdtemp`: mode 0700, ear's own) made at boot inside the folder given, which must exist and be writable; it is removed at stop, and one not empty then (a leaked configuration's files) is a `log` record, `warn`: `the runtime folder <path> was not empty at exit`. *Why always made:* a pipe receiver's FIFO is open to every writer ([engine.md](engine.md#pipe-receivers)), so only a folder whose mode ear set keeps other users out whatever the given folder's owner or mode; and a run killed before its stop leaves files whose names (`<node>.1.config`) the next run would use. The folder's path (made absolute) may hold only letters, digits and `_ . / -`, as it is written into the pipe module's arguments and a program's config unescaped; any other exits 1: `runtime folder <path>: its path may hold only letters, digits and _ . / - (...)`. Every start needs it, whether or not the graph holds a program: in a container with a read-only root, mount a writable volume at `/tmp` or give `--runtime-dir` one |
+| `--mdns-interface` | the interface the kernel routes 224.0.0.251 through | The network interface, by name, that every mDNS listing (`sendspin` and `airplay` nodes) announces on and answers from ([node-types.md](node-types.md#mdns)). Read at boot: a name no interface has, or one with no IPv4 address, exits 1 (`ear: --mdns-interface: no interface is named <name>`, `... <name> has no IPv4 address`). *Why:* a pod's or container's routed interface is often a cluster network no sender is on; a second leg on the senders' network (a Multus macvlan, say) is named here |
 
 The four folders (graph file folder, recordings folder, web root, runtime folder) may not be the
 same, nor inside or around each other. `ear` reads `engine.conf` from beside its own binary.
@@ -1237,6 +1239,20 @@ volumes owned by `ear`. Arguments given to the container replace both, so pass t
   container is given `SYS_NICE` (`docker run --cap-add SYS_NICE`) and plain elsewhere; ear prints
   which, and `graph.get` says it ([engine.md](engine.md#realtime-priority)).
 
+**The nqptp image** (`docker/Dockerfile`'s `run-nqptp` target, published as `ghcr.io/mcurcio/ear-nqptp`
+under exactly the run image's tags, amd64 only) is what an operator runs beside ear for AirPlay 2: on
+`debian:trixie-slim`, `/usr/local/bin/nqptp` (the dev image's, at the stage's pinned commit, whose
+shared-memory version is the one the same release's shairport-sync reads, so take the two images at one
+tag) as its entrypoint, and its licence under `/opt/ear/licenses/nqptp/`. It runs as uid 10001 (ear's,
+so both own the channels in the `/dev/shm` they share) and binds UDP 319 and 320, below 1024: nqptp
+carries `CAP_NET_BIND_SERVICE` as an effective file capability, since a capability a container is given
+never reaches a non-root process by itself, so the container must keep `NET_BIND_SERVICE` (Docker's and
+Kubernetes' defaults do; one that drops all capabilities must add it back, or nqptp fails to start with
+`operation not permitted`). `scripts/nqptp-image-smoke.sh` is CI's check of it: the user, the licence,
+`nqptp -V` naming `smi11`, and nqptp up with every capability but that one dropped and low ports
+privileged, holding 319 and 320. Where it runs and what it shares with ear:
+[node-types.md](node-types.md#airplay-2-and-nqptp).
+
 Running it on Talos with the MOTU 24Ao is the `ear-on-talos` skill's.
 
 ### Boot
@@ -1260,7 +1276,7 @@ Running it on Talos with the MOTU 24Ao is the `ear-on-talos` skill's.
    up and the editor's pane shows why until the file is fixed.
 7. Open the control port (`control` record).
 
-Exit 1 comes only from bad flags, a folder it cannot make or open (a `--runtime-dir` that does
+Exit 1 comes only from bad flags (an `--mdns-interface` that cannot be announced on among them), a folder it cannot make or open (a `--runtime-dir` that does
 not exist, or whose path holds a character outside `[A-Za-z0-9_./-]`, among them), folders that overlap, node types
 the catalogue refuses (two of one name, or a name not 1 or more of `[a-z0-9]`), an
 engine that does not start, a folder watch it cannot arm, or a control port it cannot bind.
