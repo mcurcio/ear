@@ -1,3 +1,10 @@
+## [5.6.0](https://github.com/mcurcio/ear/compare/v5.5.3...v5.6.0) (2026-12-02)
+
+### Features
+
+* **image:** publish nqptp as ghcr.io/mcurcio/ear-nqptp beside ear ([f29b37c](https://github.com/mcurcio/ear/commit/f29b37c89772404a3ca9b3a53a5a1fae18a6db0c))
+* **mdns:** --mdns-interface names the interface ear announces on ([f44dd3c](https://github.com/mcurcio/ear/commit/f44dd3c9251c6aaf380d861955ae9dd327a99d48))
+
 ## [5.5.3](https://github.com/mcurcio/ear/compare/v5.5.2...v5.5.3) (2026-12-01)
 
 ### Bug Fixes
