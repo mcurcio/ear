@@ -1,13 +1,11 @@
-// The add-node form in knobly (docs/editor.md#adding-a-node): a type list that writes a template, the statement in the
-// pane's CodeEditor, its diagnostics under it in patchbay's DiagnosticList (a row's
-// press puts the caret there) and Add (node.addText). The logic is
-// addText.ts; ear judges every text. Add says Adding… while its request is on its way
-// (docs/editor.md#requests-in-flight).
+// The add-node form's text side, in knobly (docs/editor.md#adding-a-node): the chosen type's template, the statement in
+// the pane's CodeEditor, ear's diagnostics under it in patchbay's DiagnosticList once ear has placed any (a row's press
+// puts the caret there), any other refusal of the last Add beside it, and Add (node.addText). The logic is addText.ts;
+// ear judges every text. Add says Adding… while its request is on its way (docs/editor.md#requests-in-flight).
 import { Banner, CodeEditor, DiagnosticList } from "@mcurcio/patchbay/composites";
-import { Button, Field, SectionTitle, Select } from "@mcurcio/patchbay/primitives";
+import { Button } from "@mcurcio/patchbay/primitives";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { addFrom, addReduce, addRequest, canAdd } from "../addText";
-import { placedRefusal } from "../notices";
 import type { GraphFile, RpcErrorCode } from "../protocol";
 import { isAsking } from "../requests";
 import { RpcError } from "../rpc";
@@ -15,20 +13,20 @@ import { useEditor, useRequests } from "./hooks";
 import type { AddIntent } from "./Inspector";
 
 export function AddNodeText({
-  types,
+  type,
   names,
   file,
   intent,
 }: {
-  types: string[];
+  /** The type chosen above (AddNodePanel): its template follows it while the text is untouched. */
+  type: string;
   names: string[];
   file: GraphFile;
-  /** An Add command's type (docs/editor.md#the-palette): chosen, so its template follows, and the text focused. */
+  /** An Add command (docs/editor.md#the-palette): the text focused, once its type's template is drawn. */
   intent: AddIntent | null;
 }) {
   const editor = useEditor();
-  const [type, setType] = useState(intent?.type ?? "");
-  const chosenType = types.includes(type) ? type : (types[0] ?? "");
+  const chosenType = type;
   const [form, dispatch] = useReducer(addReduce, undefined, () => addFrom(chosenType, names));
   const adding = isAsking(useRequests(), "node.addText");
   const text = useRef<HTMLTextAreaElement>(null);
@@ -37,12 +35,11 @@ export function AddNodeText({
   // A type chosen, or the nodes changed (a name taken): the template follows while it is untouched.
   useEffect(() => dispatch({ kind: "type", type: chosenType, names }), [chosenType, namesKey]);
 
-  // An Add command: its type chosen (the template follows only while the text is untouched, so a typed draft is kept),
-  // then, once that text is drawn, the caret at the end of the first line, where the name is.
+  // An Add command: its type is chosen above (the template follows only while the text is untouched, so a typed draft
+  // is kept); once that text is drawn, the caret at the end of the first line, where the name is.
   const [focusFor, setFocusFor] = useState<number | null>(null);
   useEffect(() => {
     if (intent === null) return;
-    setType(intent.type);
     dispatch({ kind: "type", type: intent.type, names });
     setFocusFor(intent.nonce);
   }, [intent?.nonce]);
@@ -55,11 +52,11 @@ export function AddNodeText({
     area.setSelectionRange(at, at);
   }, [focusFor]);
 
-  // The form shows file-changed and invalid-text itself (the diagnostics, Add again); any other is a toast
-  // (docs/editor.md#toasts).
+  // The form shows every refusal itself (the diagnostics, Add again, or the refusal's words), so only a lost answer is
+  // a toast (docs/editor.md#where-a-refusal-lands).
   const add = () => {
     editor
-      .ask("node.addText", addRequest(form, file), { placed: placedRefusal })
+      .ask("node.addText", addRequest(form, file), { placed: (error) => error instanceof RpcError })
       .then(() => dispatch({ kind: "added", type: chosenType, names }))
       .catch((error: unknown) => {
         if (!(error instanceof RpcError)) return;
@@ -72,15 +69,7 @@ export function AddNodeText({
   const lines = Math.min(12, Math.max(3, form.text.split("\n").length + 1));
 
   return (
-    <section className="inspector-section node-text">
-      <SectionTitle level={2}>Add a node</SectionTitle>
-      <Field label="Type">
-        <Select font="code" value={chosenType} onChange={(event) => setType(event.target.value)}>
-          {types.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </Select>
-      </Field>
+    <div className="node-text">
       <label htmlFor="add-node-text">Its text in ear.conf</label>
       {form.raced && (
         <Banner tone="warn">ear.conf changed while adding; press Add again</Banner>
@@ -94,10 +83,16 @@ export function AddNodeText({
         onChange={(typed) => dispatch({ kind: "edit", text: typed })}
         diagnostics={form.errors}
       />
-      <DiagnosticList diagnostics={form.errors} editor={text} />
-      <Button busy={adding} busyLabel="Adding…" disabled={!adding && !canAdd(form)} onClick={add}>
+      {/* Only what ear found: before ear has read the text, an empty list would claim it has no problems. */}
+      {form.errors.length > 0 && <DiagnosticList diagnostics={form.errors} editor={text} />}
+      {form.refusal !== undefined && (
+        <p className="settings-problem" role="alert">
+          refused: {form.refusal.code} {form.refusal.detail}
+        </p>
+      )}
+      <Button tone="primary" busy={adding} busyLabel="Adding…" disabled={!adding && !canAdd(form)} onClick={add}>
         Add
       </Button>
-    </section>
+    </div>
   );
 }

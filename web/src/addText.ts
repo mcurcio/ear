@@ -2,6 +2,7 @@
 // the form takes a whole `node <type> <name> { ... }` statement, starting from a template for the chosen type, and Add
 // sends node.addText with the newest version of ear.conf the editor holds. The template is a string built here; the
 // browser never parses knobly, and ear places its diagnostics in the text sent.
+import { refusalWords } from "./addNode";
 import type { Diagnostic, GraphFile, RpcErrorObject } from "./protocol";
 
 /** `<type><n>` for the first n from 1 that no node holds, the type cut to a name's characters ([A-Za-z0-9_-]). */
@@ -24,6 +25,11 @@ export interface AddState {
   errors: Diagnostic[];
   /** ear.conf changed while the Add was on its way (file-changed): press Add again. */
   raced: boolean;
+  /**
+   * Any other refusal of the last Add (`invalid-settings`, `duplicate-node`, ...): its code and ear's words, shown with
+   * the text, since it has no place in it. Cleared by the next edit.
+   */
+  refusal?: { code: string; detail: string };
 }
 
 export type AddEvent =
@@ -45,16 +51,25 @@ export function addReduce(state: AddState, event: AddEvent): AddState {
       return state.text === state.template ? { ...state, text: template, template } : { ...state, template };
     }
     case "edit":
-      return { ...state, text: event.text, raced: false };
+      return { ...withoutRefusal(state), text: event.text, raced: false };
     case "refused": {
+      const rest = withoutRefusal(state);
       const data = event.error.data;
-      if (data?.code === "file-changed") return { ...state, raced: true };
-      if (data?.code === "invalid-text") return { ...state, errors: data.diagnostics ?? [], raced: false };
-      return state; // the caller shows it
+      if (data?.code === "file-changed") return { ...rest, raced: true };
+      if (data?.code === "invalid-text") return { ...rest, errors: data.diagnostics ?? [], raced: false };
+      // Every other refusal is shown with the text: a refusal only in a toast left the form saying nothing was wrong.
+      const code = data?.code ?? String(event.error.code);
+      return { ...rest, errors: [], raced: false, refusal: { code, detail: refusalWords(event.error, code) } };
     }
     case "added":
       return addFrom(event.type, event.names);
   }
+}
+
+function withoutRefusal(state: AddState): AddState {
+  const next = { ...state };
+  delete next.refusal;
+  return next;
 }
 
 /** Add is offered when there is a text. */

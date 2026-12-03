@@ -64,6 +64,20 @@
   padding-top: 0;
 }
 
+/* An area of the Graph subject (InspectorArea, docs/editor.md#the-inspector): the engine facts, ear's diagnostics,
+   the add-node form and the log, each a titled block set apart by a rule and space, so none runs into the next. */
+.inspector-area {
+  padding: var(--pb-space-4) 0 var(--pb-space-5);
+}
+
+.inspector-area + .inspector-area {
+  margin-top: var(--pb-space-2);
+}
+
+.inspector-area-title {
+  margin-bottom: var(--pb-space-2);
+}
+
 .inspector-body label:not(.pb-field-label) {
   display: block;
   margin-bottom: 6px;

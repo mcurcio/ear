@@ -1,23 +1,22 @@
 // The Graph subject's ear-wide diagnostics and ear's log (logs.ts, docs/editor.md#ears-log-and-diagnostics): every
 // diagnostic ear told that no node carries, with its count and when it last changed (patchbay's ConditionList), and
 // the log of this run of ear, its lines and the diagnostics told, newest first, filtered by severity and by node or
-// source (patchbay's EventLog, scrolling in a box of its own), each under patchbay's SectionTitle. Neither is drawn
+// source (patchbay's EventLog, scrolling in a box of its own), each its own InspectorArea. Neither is drawn
 // without its feature; the log says "No log lines" while it holds none.
 import { ConditionList, EventLog } from "@mcurcio/patchbay/composites";
-import { SectionTitle } from "@mcurcio/patchbay/primitives";
 import { useState } from "react";
 import { graphConditions } from "../logs";
 import { graphDiagnosticsFeature, logsFeature, type Graph } from "../protocol";
 import { useLog } from "./hooks";
+import { InspectorArea } from "./InspectorArea";
 
 export function EarDiagnostics({ graph }: { graph: Graph }) {
   if (!(graph.features ?? []).includes(graphDiagnosticsFeature)) return null;
   const conditions = graphConditions(graph);
   return (
-    <section className="ear-diagnostics">
-      <SectionTitle level={3}>ear's diagnostics</SectionTitle>
+    <InspectorArea title="ear's diagnostics" className="ear-diagnostics">
       <ConditionList conditions={conditions} labels={{ list: "ear's diagnostics", empty: "No diagnostics" }} />
-    </section>
+    </InspectorArea>
   );
 }
 
@@ -27,8 +26,7 @@ export function EarLog({ graph }: { graph: Graph }) {
   const [subject, setSubject] = useState("");
   if (!(graph.features ?? []).includes(logsFeature)) return null;
   return (
-    <section className="ear-log">
-      <SectionTitle level={3}>Log</SectionTitle>
+    <InspectorArea title="Log" className="ear-log">
       <EventLog
         maxBlockSize="24rem"
         severity={severity}
@@ -52,6 +50,6 @@ export function EarLog({ graph }: { graph: Graph }) {
           message: entry.message,
         }))}
       />
-    </section>
+    </InspectorArea>
   );
 }

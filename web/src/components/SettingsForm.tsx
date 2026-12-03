@@ -38,6 +38,7 @@ import { SoundCardPick } from "./SoundCardPick";
 
 function SettingField({
   field,
+  name,
   node,
   liveDisabled,
   cell = false,
@@ -46,7 +47,10 @@ function SettingField({
   onTakeEar,
 }: {
   field: FieldView;
-  node: GraphNode;
+  /** The node's name: a new node's in the add-node form, which has no node yet. */
+  name: string;
+  /** The node, when it exists; its live controls and "applies after this change" need it. */
+  node: GraphNode | undefined;
   /** Drawn in a family table's cell: its column's header says the key, unit and hints, so the cell says only its own. */
   cell?: boolean;
   /** Why the live controls are disabled now, if they are. */
@@ -55,13 +59,13 @@ function SettingField({
   onLive: (key: string, patch: JsonObject) => void;
   onTakeEar: () => void;
 }) {
-  const id = `setting-${node.name}-${field.key}`;
+  const id = `setting-${name}-${field.key}`;
   const isLive = field.atOnce === true || field.live !== undefined;
   const disabled = field.disabledBy !== undefined || (isLive && liveDisabled !== undefined);
   // A fader says why it is disabled itself; every other live control says it here.
   const liveWhy = isLive && field.live !== "fader" ? liveDisabled : undefined;
   const words = [...field.hints];
-  if (field.drafted && appliesAfter(node, field.key)) words.push("applies after this change");
+  if (field.drafted && node !== undefined && appliesAfter(node, field.key)) words.push("applies after this change");
   const label = (
     <>
       {field.key}
@@ -105,12 +109,12 @@ function SettingField({
           onChange={(event) => onChange(event.target.checked)}
         />
       );
-    if (field.live === "fader")
+    if (field.live === "fader" && node !== undefined)
       return <Fader id={id} {...cellAria} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
-    if (field.live === "enter")
+    if (field.live === "enter" && node !== undefined)
       return <LiveNumber id={id} {...cellAria} node={node} field={field} disabledReason={liveDisabled} onCommit={onLive} />;
     if (field.soundCards === true)
-      return <SoundCardPick id={id} field={field} node={node} disabled={disabled} onChange={onChange} />;
+      return <SoundCardPick id={id} field={field} self={name} disabled={disabled} onChange={onChange} />;
     switch (field.control) {
       case "flag":
         return (
@@ -203,7 +207,7 @@ function SettingField({
           </label>
         )}
         {control}
-        {field.drafted && appliesAfter(node, field.key) && <span className="settings-hint">applies after this change</span>}
+        {field.drafted && node !== undefined && appliesAfter(node, field.key) && <span className="settings-hint">applies after this change</span>}
         {field.problem !== undefined && (
           <p id={problemId} className="settings-problem" role="alert">
             {field.problem}
@@ -292,6 +296,68 @@ function FamilyTableView({
       rowHeader={table.by}
       muted={(row) => row.inactive}
     />
+  );
+}
+
+/**
+ * The fields in their groups (form.ts's groupsOf): each alone, a family's members as a list, families sharing a count
+ * row as one table, and above 8 members a strip behind a disclosure (docs/editor.md#the-settings-form). The node panel's
+ * settings form and the add-node form both draw them.
+ */
+export function SettingsFields({
+  fields,
+  name,
+  node,
+  liveDisabled,
+  onChange,
+  onLive,
+  onTakeEar,
+}: {
+  fields: FieldView[];
+  name: string;
+  /** The node, when it exists (the node panel); undefined in the add-node form, whose fields are all drafts. */
+  node: GraphNode | undefined;
+  liveDisabled: string | undefined;
+  onChange: (field: FieldView, value: string | boolean) => void;
+  onLive: (key: string, patch: JsonObject) => void;
+  onTakeEar: (key: string) => void;
+}) {
+  return (
+    <>
+      {groupsOf(fields).map((group) => {
+        const fieldOf = (field: FieldView, cell: boolean) => (
+          <SettingField
+            key={field.key}
+            field={field}
+            name={name}
+            node={node}
+            liveDisabled={liveDisabled}
+            cell={cell}
+            onChange={(value) => onChange(field, value)}
+            onLive={onLive}
+            onTakeEar={() => onTakeEar(field.key)}
+          />
+        );
+        const drawn =
+          group.table !== undefined ? (
+            <FamilyTableView
+              key={`table-${group.table.by}`}
+              table={group.table}
+              liveDisabled={liveDisabled}
+              cell={(field) => fieldOf(field, true)}
+            />
+          ) : (
+            group.fields.map((field) => fieldOf(field, false))
+          );
+        if (!group.strip) return drawn;
+        // Above 8 members a family is a compact strip behind a disclosure (docs/editor.md#the-settings-form).
+        return (
+          <Disclosure key={`strip-${group.family ?? group.table?.by ?? ""}`} className="settings-strip" title={stripSummary(group)}>
+            <div className="settings-strip-fields">{drawn}</div>
+          </Disclosure>
+        );
+      })}
+    </>
   );
 }
 
@@ -386,42 +452,19 @@ export function SettingsForm({
           {liveNotice}
         </p>
       )}
-      {groupsOf(fields).map((group) => {
-        const fieldOf = (field: FieldView, cell: boolean) => (
-          <SettingField
-            key={field.key}
-            field={field}
-            node={node}
-            liveDisabled={liveDisabled}
-            cell={cell}
-            onChange={(value) =>
-              field.atOnce === true
-                ? commitLive(field.key, value)
-                : setDrafts((now) => edit(schema, node.settings, now, field.key, value))
-            }
-            onLive={sendLive}
-            onTakeEar={() => setDrafts((now) => takeEar(now, field.key))}
-          />
-        );
-        const drawn =
-          group.table !== undefined ? (
-            <FamilyTableView
-              key={`table-${group.table.by}`}
-              table={group.table}
-              liveDisabled={liveDisabled}
-              cell={(field) => fieldOf(field, true)}
-            />
-          ) : (
-            group.fields.map((field) => fieldOf(field, false))
-          );
-        if (!group.strip) return drawn;
-        // Above 8 members a family is a compact strip behind a disclosure (docs/editor.md#the-settings-form).
-        return (
-          <Disclosure key={`strip-${group.family ?? group.table?.by ?? ""}`} className="settings-strip" title={stripSummary(group)}>
-            <div className="settings-strip-fields">{drawn}</div>
-          </Disclosure>
-        );
-      })}
+      <SettingsFields
+        fields={fields}
+        name={node.name}
+        node={node}
+        liveDisabled={liveDisabled}
+        onChange={(field, value) =>
+          field.atOnce === true
+            ? commitLive(field.key, value)
+            : setDrafts((now) => edit(schema, node.settings, now, field.key, value))
+        }
+        onLive={sendLive}
+        onTakeEar={(key) => setDrafts((now) => takeEar(now, key))}
+      />
       {step.kind === "confirm" ? (
         <Banner
           tone="warn"
