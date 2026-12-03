@@ -1,3 +1,9 @@
+## [5.7.0](https://github.com/mcurcio/ear/compare/v5.6.0...v5.7.0) (2026-12-03)
+
+### Features
+
+* **airplay:** shairport-sync follows the sender's volume ([47f3aa6](https://github.com/mcurcio/ear/commit/47f3aa6577a68914ad2863268ebf80a94dc4aaa2))
+
 ## [5.6.0](https://github.com/mcurcio/ear/compare/v5.5.3...v5.6.0) (2026-12-02)
 
 ### Features
