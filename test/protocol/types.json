@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:6634ae36547773e0\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:2c6abdcbae2e422d\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -43,7 +43,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:6634ae36547773e0",
+        "typeSchemaHash": "fnv1a64:2c6abdcbae2e422d",
         "types": [
           "airplay",
           "card",
@@ -69,7 +69,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:6634ae36547773e0",
+        "hash": "fnv1a64:2c6abdcbae2e422d",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -1174,6 +1174,217 @@
               }
             ],
             "status": []
+          },
+          {
+            "actions": [
+              {
+                "args": [],
+                "by": "type",
+                "help": "play the next track",
+                "name": "next",
+                "target": "loop"
+              },
+              {
+                "args": [],
+                "by": "type",
+                "help": "play the track before",
+                "name": "previous",
+                "target": "loop"
+              },
+              {
+                "args": [],
+                "by": "type",
+                "help": "pause where it is",
+                "name": "pause",
+                "target": "loop"
+              },
+              {
+                "args": [],
+                "by": "type",
+                "help": "play on from where it paused",
+                "name": "resume",
+                "target": "loop"
+              },
+              {
+                "args": [
+                  {
+                    "decimals": 3,
+                    "key": "seconds",
+                    "kind": "decimal",
+                    "max": 10000000,
+                    "min": 0,
+                    "required": true,
+                    "taper": "linear",
+                    "unit": "s"
+                  }
+                ],
+                "by": "type",
+                "help": "play the track from a time, in seconds",
+                "name": "seek",
+                "target": "loop"
+              }
+            ],
+            "events": [
+              {
+                "args": [
+                  {
+                    "kind": "text",
+                    "maxBytes": 1024,
+                    "name": "track"
+                  }
+                ],
+                "code": "track-started",
+                "sentence": "playing {track}",
+                "severity": "info"
+              },
+              {
+                "args": [
+                  {
+                    "kind": "text",
+                    "maxBytes": 1024,
+                    "name": "track"
+                  },
+                  {
+                    "kind": "text",
+                    "maxBytes": 256,
+                    "name": "reason"
+                  }
+                ],
+                "code": "track-skipped",
+                "sentence": "skipped {track}: {reason}",
+                "severity": "warn"
+              },
+              {
+                "args": [],
+                "code": "list-ended",
+                "sentence": "the list ended",
+                "severity": "info"
+              }
+            ],
+            "inputs": [],
+            "meters": [],
+            "name": "player",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "help": "a file, or a folder whose audio files play in name order, relative to the media folder",
+                "key": "path",
+                "kind": "text",
+                "mustBe": "a non-empty string",
+                "required": true
+              },
+              {
+                "change": "inPlace",
+                "default": false,
+                "help": "start the list again after its last track",
+                "key": "loop",
+                "kind": "flag",
+                "required": false
+              },
+              {
+                "change": "inPlace",
+                "decimals": 1,
+                "default": 0,
+                "help": "each change of track overlaps the next by this long; 0 is gapless",
+                "key": "crossfadeS",
+                "kind": "decimal",
+                "max": 10,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "s"
+              }
+            ],
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "ended: past the list's last track; empty: the path holds no audio file",
+                "initial": "ended",
+                "kind": "choice",
+                "name": "state",
+                "values": [
+                  "playing",
+                  "paused",
+                  "ended",
+                  "empty"
+                ]
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the track playing, its path in the media folder",
+                "initial": "",
+                "kind": "text",
+                "maxBytes": 1024,
+                "name": "track"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the track's place in the list, from 1; 0 between tracks",
+                "initial": 0,
+                "kind": "wholeNumber",
+                "max": 1048576,
+                "min": 0,
+                "name": "index"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "how many audio files the list holds",
+                "initial": 0,
+                "kind": "wholeNumber",
+                "max": 1048576,
+                "min": 0,
+                "name": "count"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the track's own rate, resampled to the graph's",
+                "initial": 0,
+                "kind": "wholeNumber",
+                "max": 4194304,
+                "min": 0,
+                "name": "rate",
+                "unit": "Hz"
+              },
+              {
+                "decimals": 1,
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "how far into the track the decoder is; what is heard trails it by the ring",
+                "initial": 0,
+                "kind": "decimal",
+                "max": 10000000,
+                "min": 0,
+                "name": "positionS",
+                "unit": "s"
+              }
+            ]
           },
           {
             "actions": [],
@@ -1752,7 +1963,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:6634ae36547773e0",
+        "hash": "fnv1a64:2c6abdcbae2e422d",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -2857,6 +3068,217 @@
               }
             ],
             "status": []
+          },
+          {
+            "actions": [
+              {
+                "args": [],
+                "by": "type",
+                "help": "play the next track",
+                "name": "next",
+                "target": "loop"
+              },
+              {
+                "args": [],
+                "by": "type",
+                "help": "play the track before",
+                "name": "previous",
+                "target": "loop"
+              },
+              {
+                "args": [],
+                "by": "type",
+                "help": "pause where it is",
+                "name": "pause",
+                "target": "loop"
+              },
+              {
+                "args": [],
+                "by": "type",
+                "help": "play on from where it paused",
+                "name": "resume",
+                "target": "loop"
+              },
+              {
+                "args": [
+                  {
+                    "decimals": 3,
+                    "key": "seconds",
+                    "kind": "decimal",
+                    "max": 10000000,
+                    "min": 0,
+                    "required": true,
+                    "taper": "linear",
+                    "unit": "s"
+                  }
+                ],
+                "by": "type",
+                "help": "play the track from a time, in seconds",
+                "name": "seek",
+                "target": "loop"
+              }
+            ],
+            "events": [
+              {
+                "args": [
+                  {
+                    "kind": "text",
+                    "maxBytes": 1024,
+                    "name": "track"
+                  }
+                ],
+                "code": "track-started",
+                "sentence": "playing {track}",
+                "severity": "info"
+              },
+              {
+                "args": [
+                  {
+                    "kind": "text",
+                    "maxBytes": 1024,
+                    "name": "track"
+                  },
+                  {
+                    "kind": "text",
+                    "maxBytes": 256,
+                    "name": "reason"
+                  }
+                ],
+                "code": "track-skipped",
+                "sentence": "skipped {track}: {reason}",
+                "severity": "warn"
+              },
+              {
+                "args": [],
+                "code": "list-ended",
+                "sentence": "the list ended",
+                "severity": "info"
+              }
+            ],
+            "inputs": [],
+            "meters": [],
+            "name": "player",
+            "outputs": [
+              "out"
+            ],
+            "reconfigureMs": 10000,
+            "settings": [
+              {
+                "change": "inPlace",
+                "help": "a file, or a folder whose audio files play in name order, relative to the media folder",
+                "key": "path",
+                "kind": "text",
+                "mustBe": "a non-empty string",
+                "required": true
+              },
+              {
+                "change": "inPlace",
+                "default": false,
+                "help": "start the list again after its last track",
+                "key": "loop",
+                "kind": "flag",
+                "required": false
+              },
+              {
+                "change": "inPlace",
+                "decimals": 1,
+                "default": 0,
+                "help": "each change of track overlaps the next by this long; 0 is gapless",
+                "key": "crossfadeS",
+                "kind": "decimal",
+                "max": 10,
+                "min": 0,
+                "required": false,
+                "taper": "linear",
+                "unit": "s"
+              }
+            ],
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "ended: past the list's last track; empty: the path holds no audio file",
+                "initial": "ended",
+                "kind": "choice",
+                "name": "state",
+                "values": [
+                  "playing",
+                  "paused",
+                  "ended",
+                  "empty"
+                ]
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the track playing, its path in the media folder",
+                "initial": "",
+                "kind": "text",
+                "maxBytes": 1024,
+                "name": "track"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the track's place in the list, from 1; 0 between tracks",
+                "initial": 0,
+                "kind": "wholeNumber",
+                "max": 1048576,
+                "min": 0,
+                "name": "index"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "how many audio files the list holds",
+                "initial": 0,
+                "kind": "wholeNumber",
+                "max": 1048576,
+                "min": 0,
+                "name": "count"
+              },
+              {
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "the track's own rate, resampled to the graph's",
+                "initial": 0,
+                "kind": "wholeNumber",
+                "max": 4194304,
+                "min": 0,
+                "name": "rate",
+                "unit": "Hz"
+              },
+              {
+                "decimals": 1,
+                "display": "panel",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "how far into the track the decoder is; what is heard trails it by the ring",
+                "initial": 0,
+                "kind": "decimal",
+                "max": 10000000,
+                "min": 0,
+                "name": "positionS",
+                "unit": "s"
+              }
+            ]
           },
           {
             "actions": [],
@@ -3436,7 +3858,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:6634ae36547773e0",
+        "hash": "fnv1a64:2c6abdcbae2e422d",
         "notModified": true
       }
     },
@@ -3484,7 +3906,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:6634ae36547773e0",
+    "typeSchemaHash": "fnv1a64:2c6abdcbae2e422d",
     "types": [
       "airplay",
       "card",

@@ -541,6 +541,7 @@ optional row read as a plain value does not compile.
 | `SourceWriter& w = cx.attach(bank, SourceShape{.frames = n}, clock)` | A source ([sources](#sources)): what the type's own thread writes, played into the bank before the code; `clock`, a `std::unique_ptr<SourceClock>`, its own clock ([a source's clock](#a-sources-clock)), left out for a source with none | Inside input banks only; `0 < n <= maxSourceFrames` (2^24) |
 | `SinkControl& c = cx.attach(bank, SinkShape{.frames = n}, std::make_unique<Consumer>(...))` | A sink with its one consumer ([sinks](#sinks)), returning its [pause](#pausing-a-sink); or `cx.attach(bank, shape, loop, &State::member)` / `cx.attach(bank, shape, loop)`, a consumer that is part of a [loop](#loops)'s state | Inside output banks only; a loop's form names a loop of the spec, declared with a state; the member is the state's own or one it inherits, and a `SinkConsumer`; a sink given no consumer does not compile (each at compile time); a null consumer fails the node |
 | `const Recording& r = cx.recording(RecordingRequest{path})` | A [recording](#recordings): a file beneath the recordings folder, claimed, then created or truncated off the main loop; give it to the sink's consumer, which reads `r.descriptor()` from `begin()` on | Nothing to answer: a refusal fails the node at its readiness step; one path asked for twice (however spelled) fails it `start-failed` |
+| `MediaFolder& m = cx.media()` | The [media folder](#the-media-folder), read-only, for a loop's state to keep: list a folder and open a file beneath it | Valid for ear's life; its calls block, so make them on a dedicated loop |
 | `cx.declareLatency(from, to, Latency{min, max})` | The code's own latency on the path from an input bank to an output bank, in frames: carried as a path through the block, so it counts in both banks' told latency ([latency](#latency)) | Once per path (a mixer declares each of its inputs' paths into one output); with a pass-through, one of its pairs; a plan that does not fit the ports fails the node `start-failed` |
 | `auto st = cx.state(handle, args...)` | A [loop](#loops)'s state, constructed here from `args` with no I/O and no threads, for the answer (a `LoopState`, move-only) | Only a loop of the spec declared with a state type (compile time) |
 | `Loop& l = cx.executor(handle)` | A loop as an executor, for a state to keep: `post`, timers and watches | Valid until the configuration is freed; what it is sent before the node is configured is staged |
@@ -582,8 +583,8 @@ Each call is served by the host's adapter of its kind (`ResourceAdapters`, one m
 adapter's refusal is: the node fails `start-failed: configure threw: no <kind> in this host`
 (`sinks`, `sources`, `sound cards`, `RTP receivers`, `pipe receivers`, `programs`, `loops`, `stores`), and a
 host with no runtime folder refuses a pipe receiver or a program the same way (`no runtime folder in this host`); a
-recording fails it `start-failed: cannot open <path>: no recordings folder`. A host with no port probe judges a port
-[claim](#claims) between its nodes only.
+recording fails it `start-failed: cannot open <path>: no recordings folder`, and `cx.media()` throws `no media folder in
+this host`. A host with no port probe judges a port [claim](#claims) between its nodes only.
 
 ### The change version
 
@@ -1632,6 +1633,41 @@ Changed configure(ChangeOf<spec>& cx, const Checked& old, const Checked& now) {
   Its `Recording&` stays valid, closed (`descriptor()` refuses), until the configuration is freed.
 - **A change that ends uncommitted** closes its replacement recording and releases its claim; the
   old one stays.
+
+## The media folder
+
+The media folder (`--media-dir`) is where ear reads audio files from; `player` is its user (`ear/core/media.hpp`).
+Unlike a [recording](#recordings) it is read-only and ear-wide: no claim, no readiness item, nothing opened for the
+type before it is configured. A type asks for it in `configure` and gives it to a dedicated loop's state, which lists
+and opens files as it plays.
+
+```cpp
+Configured configure(CreateOf<spec>& cx, const CheckedOf<spec>& s) {
+	auto state = cx.state(decoder, DecoderParts{.media = cx.media(), ...});
+	...
+}
+```
+
+| On a `MediaFolder&` | What |
+|---|---|
+| `list(path)` | A file: itself (`folder` false). A folder: the regular files directly in it, each as `path/name`, in no order (`folder` true) |
+| `open(path)` | A file's descriptor, opened for blocking reads, the caller's to close; a folder is refused `it is a folder` |
+
+- **The path rule.** One home, `mediaPathRefused` (`ear/core/media.hpp`): relative, non-empty, no `..` component. A
+  type whose setting is a path checks it at parse with it, so a bad path is `invalid-settings`.
+- **Beneath only.** Both calls resolve the path beneath the folder's descriptor, held from boot (`openat2` with
+  `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`): `..` and any symlink that leads out are refused `it leads outside the
+  folder`, and so is an absolute symlink, even one that points back inside (the kernel's rule for `RESOLVE_BENEATH`);
+  a relative symlink inside is followed. A FIFO, device or socket is refused `not a regular file or a folder`, opened
+  without waiting for a writer.
+- **Blocking.** Both calls read the disk, so they are made on a dedicated loop, never the main loop or the realtime
+  thread.
+- **Beside the recordings folder.** The media folder may be the recordings folder or hold it, so recordings can be
+  played back; it is kept apart from the graph file folder, the web root and the runtime folder
+  ([architecture.md](architecture.md#running-it)).
+- **In tests.** `TypeHarness` and `NodeHarness` hold an in-memory media folder: `presetMedia(path, bytes)` puts a file
+  in it (a folder is any path a file is beneath), `failMediaOpen(path, why)` makes an open fail, and
+  `{.noMediaFolder = true}` builds a host with none.
 
 ## Claims
 

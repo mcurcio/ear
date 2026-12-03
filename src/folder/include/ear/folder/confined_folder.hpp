@@ -65,6 +65,18 @@ public:
 	std::expected<void, FolderError> restrictMode(const std::string& relative, mode_t most) const;
 	/// The names of the regular files directly in the folder, in no order; a symlink is not one.
 	std::expected<std::vector<std::string>, FolderError> fileNames() const;
+	/// What a path beneath names, opened for reading: the descriptor the caller owns (O_RDONLY | O_CLOEXEC) and whether
+	/// it is a directory. Resolved as create() resolves (RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS: an inner symlink
+	/// that stays beneath is followed); anything but a regular file or a directory is a FolderError. The detail is the
+	/// reason alone, as create()'s.
+	struct OpenedForReading {
+		int fd;
+		bool directory;
+	};
+	std::expected<OpenedForReading, FolderError> openForReading(const std::string& relative) const;
+	/// fileNames() of the directory `relative` beneath, resolved as openForReading() resolves; the detail is the reason
+	/// alone.
+	std::expected<std::vector<std::string>, FolderError> fileNamesIn(const std::string& relative) const;
 
 private:
 	ConfinedFolder(int fd, std::filesystem::path path) noexcept;

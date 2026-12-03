@@ -59,6 +59,7 @@ public:
 	TempDirectory() : TempFolder("system") {}
 	std::filesystem::path config() const { return path() / "config"; }         // --config-dir
 	std::filesystem::path recordings() const { return path() / "recordings"; } // --recordings-dir
+	std::filesystem::path media() const { return path() / "media"; }           // --media-dir
 	std::filesystem::path graphFile() const { return config() / "ear.conf"; }
 };
 
@@ -90,12 +91,13 @@ inline std::string noiseToRec(const std::string& to = "record.left", const std::
 	                     ";\n" + more);
 }
 
-/// --config-dir and --recordings-dir in `directory`, the control port on 127.0.0.1 at a free port,
+/// --config-dir, --recordings-dir and --media-dir in `directory`, the control port on 127.0.0.1 at a free port,
 /// then `extra`.
 inline std::vector<std::string> earArguments(const TempDirectory& directory,
                                              const std::vector<std::string>& extra = {}) {
 	std::vector<std::string> arguments{"--config-dir",      directory.config().string(),
 	                                   "--recordings-dir",  directory.recordings().string(),
+	                                   "--media-dir",       directory.media().string(),
 	                                   "--control-address", "127.0.0.1",
 	                                   "--control-port",    "0"};
 	arguments.insert(arguments.end(), extra.begin(), extra.end());

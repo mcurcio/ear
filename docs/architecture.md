@@ -694,7 +694,10 @@ count that kept it is deleted, and a source with a clock of its own keeps its ti
    converters inside their engine companions ([engine.md](engine.md#engine-companions)); the RTP
    receiver is the first converter companion, in module-run mode, where a PipeWire module owns the
    stream, its resampler and its loop ([engine.md](engine.md#module-run-converters)). Simple work in
-   code, such as converting a sample format, stays a library function.
+   code, such as converting a sample format, stays a library function. One exception: a source with no clock of
+   its own may convert in its own thread, before its ring, at a ratio fixed per stream, as nothing drifts:
+   `player` resamples each file to the graph rate with libswresample so that two tracks at different rates mix
+   into one crossfade ([node-types.md](node-types.md#player); the owner's choice, 2026-12-03).
 6. **The internal clock drives.** Cards follow it and adapt to the graph, never the reverse
    ([engine.md](engine.md#the-internal-clock)).
 
@@ -1204,6 +1207,7 @@ again once the data loop is wedged.
 |---|---|---|
 | `--config-dir` | `config` | The graph file folder, holding `ear.conf` and each `sendspin` node's key file; made at boot if missing (not its parents). It must be writable for edits to be saved |
 | `--recordings-dir` | `recordings` | The folder `file` nodes write into; made at boot if missing (not its parents) |
+| `--media-dir` | `media` | The folder `player` nodes read audio files from, read-only ([writing-a-node-type.md](writing-a-node-type.md#the-media-folder)); made at boot if missing (not its parents) |
 | `--rate` | `48khz` | The engine's rate, used only when `ear.conf` cannot be read or its `graph` block does not give both `rate` and `block_size`; written as `ear.conf` writes a rate, 8 kHz to 768 kHz ([graph-file.md](graph-file.md#rates)). The old `--graph-frequency` is refused, saying to write `--rate` |
 | `--block-size` | `256` | The engine's block size, under the same rule |
 | `--control-address` | `0.0.0.0` | The control port's address |
@@ -1214,7 +1218,8 @@ again once the data loop is wedged.
 | `--mdns-interface` | the interface the kernel routes 224.0.0.251 through | The network interface, by name, that every mDNS listing (`sendspin` and `airplay` nodes) announces on and answers from ([node-types.md](node-types.md#mdns)). Read at boot: a name no interface has, or one with no IPv4 address, exits 1 (`ear: --mdns-interface: no interface is named <name>`, `... <name> has no IPv4 address`). *Why:* a pod's or container's routed interface is often a cluster network no sender is on; a second leg on the senders' network (a Multus macvlan, say) is named here |
 
 The four folders (graph file folder, recordings folder, web root, runtime folder) may not be the
-same, nor inside or around each other. `ear` reads `engine.conf` from beside its own binary.
+same, nor inside or around each other, and nor may the media folder and those three but the recordings
+folder: the media folder may be the recordings folder, or inside or around it, so recordings can be played back. `ear` reads `engine.conf` from beside its own binary.
 
 ### The container image
 
@@ -1228,8 +1233,9 @@ what the `sendspin` node links; and shairport-sync's, under `licenses/shairport-
 beside ear ([node-types.md](node-types.md#airplay-2-and-nqptp)); only the dev image has nqptp, for the tests,
 and `scripts/image-smoke.sh` fails a run image that holds it. It runs
 as user `ear` (uid 10001), exposes 7777 and 8928 (a listening `sendspin` node's default), and
-defaults to `--config-dir /var/lib/ear/config --recordings-dir /var/lib/ear/recordings`, two
-volumes owned by `ear`. Arguments given to the container replace both, so pass them again.
+defaults to `--config-dir /var/lib/ear/config --recordings-dir /var/lib/ear/recordings --media-dir
+/var/lib/ear/media`, three volumes owned by `ear` (the media folder may be mounted read-only). Arguments given to
+the container replace all three, so pass them again.
 
 - **The graph file folder must be writable by uid 10001.** A read-only mount (a ConfigMap) cannot
   be edited, a `sendspin` node cannot make its key file there and fails, and a first boot

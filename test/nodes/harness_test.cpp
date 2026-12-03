@@ -47,6 +47,7 @@ TEST_CASE("Every type runs through the harness: configures, runs, writes every o
 		for (const ear::NodeSettings& settings : ear::test::validSettings(type->name())) {
 			INFO(settings.dump());
 			ear::testing::NodeHarness harness(*type, {.format = format, .node = "probe"});
+			for (const auto& [path, bytes] : ear::test::mediaFiles(type->name())) harness.presetMedia(path, bytes);
 			const auto refused = harness.parse(settings);
 			INFO(refused.value_or(""));
 			REQUIRE_FALSE(refused);
@@ -109,6 +110,7 @@ TEST_CASE("Every type's change of keys marked in place ends running with the sam
 			for (const ear::NodeSettings& to : settings) {
 				if (from == to) continue;
 				ear::testing::NodeHarness harness(*type, {.format = format, .node = "probe"});
+				for (const auto& [path, bytes] : ear::test::mediaFiles(type->name())) harness.presetMedia(path, bytes);
 				REQUIRE_FALSE(harness.parse(from));
 				const ear::Ports ports = harness.ports();
 				if (harness.parse(to) || harness.ports() != ports) continue; // a replace, not a change

@@ -48,6 +48,7 @@
 #include <vector>
 #include "ear/core/companions.hpp"
 #include "ear/core/loop.hpp"
+#include "ear/core/media.hpp"
 #include "ear/core/node_type.hpp"
 #include "ear/core/program.hpp"
 #include "ear/core/recording.hpp"
@@ -279,6 +280,10 @@ public:
 	/// closed on the I/O thread. A refusal fails the node start-failed "cannot open <path>: <why>" at its step; one path
 	/// asked for twice in one configuration is a std::logic_error.
 	virtual Recording& recording(const RecordingRequest& request) = 0;
+	/// The media folder (docs/writing-a-node-type.md#the-media-folder): ear-wide and read-only, so nothing is claimed or
+	/// opened for the configuration; the reference outlives every node, so a loop's state keeps it. A host with none is
+	/// a std::logic_error, "no media folder in this host" (the node fails start-failed).
+	virtual MediaFolder& media() = 0;
 	/// A sink on an inside output bank (docs/engine.md#sinks), with its one consumer: made at once (its thread starts);
 	/// its consumer begins once configure answered applied (readiness 4'). A null consumer, or one in the state of a
 	/// loop declared without a state, is a std::logic_error naming the sink's bank, and no sink is made.
@@ -669,6 +674,9 @@ public:
 	/// consumer, which reads its descriptor from begin() on. Its refusal is the framework's: the node fails, and
 	/// configure answers nothing for it.
 	Recording& recording(RecordingRequest request) { return context_->recording(request); }
+	/// The media folder (docs/writing-a-node-type.md#the-media-folder), for a loop's state to list and open files beneath
+	/// from a dedicated loop. A host with none fails the node.
+	MediaFolder& media() { return context_->media(); }
 	/// The type's own code's latency, from an input bank to an output bank (it lands on `To`).
 	template <class From, class To> void declareLatency(From, To, Latency latency) {
 		static_assert(ownBank<From> && ownBank<To>, "declareLatency takes its spec's banks");

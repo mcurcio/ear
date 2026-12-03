@@ -746,3 +746,63 @@ TEST_CASE("fileNames() lists the regular files directly in the folder, no symlin
 	std::ranges::sort(*names);
 	CHECK(*names == std::vector<std::string>{".hidden", "a.txt"});
 }
+
+TEST_CASE("openForReading() opens a file or a folder beneath for reading, following a relative inner symlink and "
+          "refusing an absolute one, one out, a missing path and a FIFO",
+          "[folder]") {
+	TempFolder dir{"reading"};
+	const auto path = dir.path() / "media";
+	auto folder = ConfinedFolder::open(path);
+	REQUIRE(folder.has_value());
+	write(path / "a.flac", "flac bytes");
+	std::filesystem::create_directory(path / "album");
+	write(dir.path() / "outside.flac", "secret");
+	std::filesystem::create_symlink("a.flac", path / "inner");
+	std::filesystem::create_symlink(path / "a.flac", path / "absolute"); // RESOLVE_BENEATH refuses every absolute link
+	std::filesystem::create_symlink(dir.path() / "outside.flac", path / "out");
+	REQUIRE(::mkfifo((path / "fifo").c_str(), 0600) == 0);
+
+	auto file = folder->openForReading("a.flac");
+	REQUIRE(file.has_value());
+	CHECK_FALSE(file->directory);
+	char text[16] = {};
+	CHECK(::read(file->fd, text, sizeof text) == 10); // blocking reads: O_NONBLOCK was cleared
+	CHECK(std::string(text) == "flac bytes");
+	CHECK((::fcntl(file->fd, F_GETFD) & FD_CLOEXEC) != 0);
+	::close(file->fd);
+
+	auto album = folder->openForReading("album");
+	REQUIRE(album.has_value());
+	CHECK(album->directory);
+	::close(album->fd);
+
+	auto inner = folder->openForReading("inner");
+	REQUIRE(inner.has_value());
+	::close(inner->fd);
+
+	CHECK(folder->openForReading("absolute").error().detail == "it leads outside the folder");
+	CHECK(folder->openForReading("out").error().detail == "it leads outside the folder");
+	CHECK(folder->openForReading("../outside.flac").error().detail == "it leads outside the folder");
+	CHECK(folder->openForReading("missing.flac").error().detail == std::strerror(ENOENT));
+	CHECK(folder->openForReading("fifo").error().detail == "not a regular file or a folder");
+}
+
+TEST_CASE("fileNamesIn() lists the regular files directly in a folder beneath, and refuses one out", "[folder]") {
+	TempFolder dir{"names-in"};
+	const auto path = dir.path() / "media";
+	auto folder = ConfinedFolder::open(path);
+	REQUIRE(folder.has_value());
+	std::filesystem::create_directories(path / "album" / "disc2");
+	write(path / "album" / "01.flac", "a");
+	write(path / "album" / "02.mp3", "b");
+	std::filesystem::create_symlink(path / "album" / "01.flac", path / "album" / "link.flac");
+	std::filesystem::create_directory(dir.path() / "elsewhere");
+	std::filesystem::create_symlink(dir.path() / "elsewhere", path / "away");
+
+	auto names = folder->fileNamesIn("album");
+	REQUIRE(names.has_value());
+	std::ranges::sort(*names);
+	CHECK(*names == std::vector<std::string>{"01.flac", "02.mp3"});
+	CHECK(folder->fileNamesIn("away").error().detail == "it leads outside the folder");
+	CHECK(folder->fileNamesIn("album/01.flac").error().detail == std::strerror(ENOTDIR));
+}

@@ -39,6 +39,7 @@ if(NOT DEFINED ALLOWED)
 		pipewire/rtp_receivers.cpp
 		pipewire/pipe_receivers.cpp
 		nodes/file/file.cpp
+		nodes/player/track.cpp
 		nodes/sendspin/worker.cpp
 		nodes/sendspin/worker.hpp
 		control/events.cpp

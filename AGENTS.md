@@ -10,7 +10,7 @@ EAR ("Einstein Audio Router") is a C++23 program for Linux that runs PipeWire's 
 its own process and builds an audio graph from its graph file, `ear.conf` (written in the knobly
 language, mcurcio/knobly). It starts the nodes the file names, of the built-in types that
 [`docs/node-types.md`](docs/node-types.md) lists (sources, cards, streams and recorders such as `white`, `tone`, `card`,
-`rtp`, `sendspin`, `airplay` and `file`, and processing such as `gain`, `mix`, `eq`, `limiter` and `compressor`),
+`rtp`, `sendspin`, `airplay`, `file` and `player`, and processing such as `gain`, `mix`, `eq`, `limiter` and `compressor`),
 links their ports as the file's routes say, prints a JSON record for every change, and
 keeps the file live: edits made through its control port (7777: a graph editor and JSON-RPC) are
 applied and written back into `ear.conf`, and hand edits are applied and shown in the editor. It
@@ -87,7 +87,8 @@ binary.
 Toolchain notes:
 
 - CMake 3.28 or newer (the `$<COMPILE_ONLY:...>` link and `FetchContent`'s `EXCLUDE_FROM_ALL`),
-  pkg-config, `libpipewire-0.3`, `libspa-0.2` and their run-time modules, `sndfile`, and `git` (it
+  pkg-config, `libpipewire-0.3`, `libspa-0.2` and their run-time modules, `sndfile`, FFmpeg's `libavformat`, `libavcodec`,
+  `libavutil` and `libswresample` (the `player` node decodes and resamples with them), and `git` (it
   clones the `sendspin` node's dependencies); the Dockerfile's comments say why each package is
   there. Configure names every pkg-config package it did not find.
 - Build output goes to `out/` (gitignored). A post-build step copies the binary to `out/ear`, and

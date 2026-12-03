@@ -11,6 +11,7 @@
 add_library(ear_runtime STATIC
 	io_thread.cpp
 	loops.cpp
+	media.cpp
 	port_probe.cpp
 	programs.cpp
 	recordings.cpp
@@ -19,6 +20,7 @@ add_library(ear_runtime STATIC
 target_sources(ear_runtime PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
 	include/ear/runtime/io_thread.hpp
 	include/ear/runtime/loops.hpp
+	include/ear/runtime/media.hpp
 	include/ear/runtime/port_probe.hpp
 	include/ear/runtime/programs.hpp
 	include/ear/runtime/recordings.hpp
@@ -30,6 +32,7 @@ if(BUILD_TESTS)
 	add_executable(ear_runtime_tests
 		tests/io_thread_test.cpp
 		tests/loops_test.cpp
+		tests/media_test.cpp
 		tests/port_probe_test.cpp
 		tests/port_probe_time_wait_test.cpp
 		tests/programs_test.cpp
