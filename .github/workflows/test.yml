@@ -91,7 +91,9 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
-      - run: mkdir -p .cache/ccache && echo 'max_size = 200M' > .cache/ccache/ccache.conf
+      # 1G because a full Debug build's objects take about 0.4 GB or more, and a smaller limit
+      # makes ccache evict during the build (at 200M it hit 23% of compiles).
+      - run: mkdir -p .cache/ccache && echo 'max_size = 1G' > .cache/ccache/ccache.conf
       # Zeroes the restored cache's stats, so the stats printed after the build are this build's.
       - run: scripts/dev.sh ccache --zero-stats
         env:
