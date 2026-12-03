@@ -1,8 +1,9 @@
 // The owner's end-to-end tests of the airplay node (docs/node-types.md#airplay): the real out/ear runs airplay nodes
 // routed into file nodes; the scripted AirPlay 1 sender (test/support/airplay_sender.py,
 // docs/testing.md#the-airplay-sender) finds a speaker by a multicast mDNS browse, as a phone does, and plays a tone to
-// it, which the WAV must hold channel for channel at its own level whatever volume the sender asks for. Removing the
-// node must leave no process, no runtime file and no listing; two nodes of one speaker name are told apart by probing.
+// it, which the WAV must hold channel for channel at the level shairport-sync's volume curve gives the sender's volume
+// over the node's volumeRangeDb. Removing the node must leave no process, no runtime file and no listing; two nodes of
+// one speaker name are told apart by probing.
 // The listing and the session are judged by the type's status fields and events
 // (docs/node-types.md#airplays-status-and-events): on standard output's records, and the session on the control port as
 // a client hears it.
@@ -133,12 +134,25 @@ constexpr std::size_t tenth = graphFrequency / 10;
 /// The tenths judged: three seconds of the five-second tone, from half a second after it is first heard, so neither
 /// the session's start nor its end is inside.
 constexpr std::size_t judgedTenths = 30;
-/// Each tenth's fitted tone must be above this (the tone is sent at 0.5; the sender's volume, 20 of 100, is ignored, and
-/// would leave it near 0.01 if shairport-sync applied it), and the other
-/// channel's frequency below a tenth of it: AirPlay 1 is lossless (ALAC), but shairport-sync keeps its own sync by
-/// inserting and dropping frames, and the pipe module resamples 44.1 kHz to the graph's 48 kHz, so a level floor and
-/// a separation are judged, not an exact amplitude.
-constexpr double levelFloor = 0.25;
+/// The sender's volumes the tests play at, as a phone's slider (0 to 100): pyatv sends AirPlay's -30 to 0 dB
+/// linearly, so 100 is 0 dB and 20 is -24 dB.
+const std::string fullVolume = "100";
+const std::string lowVolume = "20";
+/// What shairport-sync attenuates the tone by (its vol2attn, the standard profile, at SHAIRPORT_SYNC_COMMIT): the
+/// lowest of three lines over AirPlay's volume v from 0 to -30 and the range R in dB, -R/2 * v/-30,
+/// -3R/4 * (v + 5)/-25 and -R * (v + 17)/-13. At 0 dB (fullVolume) every line is 0; at -24 dB (lowVolume) the second
+/// is lowest: 0.57 R, -28.5 dB over the default 50 dB range and -17.1 dB over 30 dB.
+constexpr double atFull = 1.0;
+constexpr double atLowOver50 = 0.03758; // 10^(-28.5 / 20)
+constexpr double atLowOver30 = 0.13964; // 10^(-17.1 / 20)
+/// Each tenth's fitted tone must be within these of its expected level (the tone, sent at 0.5, attenuated as above),
+/// and the other channel's frequency below a tenth of it: AirPlay 1 is lossless (ALAC), but shairport-sync keeps its
+/// own sync by inserting and dropping frames, and the pipe module resamples 44.1 kHz to the graph's 48 kHz, so a band
+/// and a separation are judged, not an exact amplitude. A tenth may lose half its fit to those (-6 dB); none gains
+/// more than 2 dB. The band keeps each test's levels apart: the sender's volume ignored would leave the low tone 17 dB
+/// or more above it, and shairport-sync's own 96.3 dB range in place of the node's would leave it 26 dB or more below.
+constexpr double levelLowest = 0.5;
+constexpr double levelHighest = 1.26;
 
 /// The best fit of a tone within 1% of `hz` (steps of 0.025%): the pipe module steers its resampler by its ring's fill
 /// (docs/engine.md#pipe-receivers), so a tenth's pitch wanders by up to a few tenths of a percent, which a fit at
@@ -153,10 +167,12 @@ SineFit nearestFit(std::span<const float> window, double hz) {
 	return best;
 }
 
-void checkTone(const Wav& wav, int channel, std::size_t from, double wanted, double other) {
-	INFO("channel " << channel + 1 << ": " << wanted << " Hz, not " << other << " Hz, from frame " << from);
+void checkTone(const Wav& wav, int channel, std::size_t from, double wanted, double other, double level) {
+	INFO("channel " << channel + 1 << ": " << wanted << " Hz at " << level << ", not " << other << " Hz, from frame "
+	                << from);
 	std::string profile;
 	double weakest = 1.0;
+	double strongest = 0.0;
 	double strongestOther = 0.0;
 	for (std::size_t i = 0; i < judgedTenths; ++i) {
 		const std::vector<float> samples = channelOf(wav, channel, from + i * tenth, tenth);
@@ -165,19 +181,18 @@ void checkTone(const Wav& wav, int channel, std::size_t from, double wanted, dou
 		const auto leak = nearestFit(window, other);
 		profile += std::to_string(fit.amplitude) + "/" + std::to_string(leak.amplitude) + " ";
 		weakest = std::min(weakest, fit.amplitude);
+		strongest = std::max(strongest, fit.amplitude);
 		strongestOther = std::max(strongestOther, leak.amplitude);
 	}
 	INFO("wanted/other amplitude per tenth: " << profile);
-	CHECK(weakest > levelFloor);
+	CHECK(weakest > level * levelLowest);
+	CHECK(strongest < level * levelHighest);
 	CHECK(strongestOther < weakest / 10);
 }
 
-/// The sender's volume in every test: low, so a level that clears levelFloor proves the node ignored it.
-const std::string senderVolume = "20";
-
-/// The recording at `path` holds `left` Hz on channel 1 and `right` Hz on channel 2 at the graph's rate, judged over
-/// judgedTenths from half a second after its first sound.
-void checkRecording(const std::filesystem::path& path, double left, double right) {
+/// The recording at `path` holds `left` Hz on channel 1 and `right` Hz on channel 2 at the graph's rate, each at the
+/// tone's amplitude times `attenuation`, judged over judgedTenths from half a second after its first sound.
+void checkRecording(const std::filesystem::path& path, double left, double right, double attenuation) {
 	INFO("recording " << path);
 	const Wav wav = readWav(path);
 	REQUIRE(wav.info.channels == 2);
@@ -185,12 +200,12 @@ void checkRecording(const std::filesystem::path& path, double left, double right
 	const auto frames = static_cast<std::size_t>(wav.info.frames);
 	std::size_t first = frames;
 	for (std::size_t frame = 0; frame < frames && first == frames; ++frame)
-		if (std::abs(wav.samples[frame * 2]) > 0.01F || std::abs(wav.samples[frame * 2 + 1]) > 0.01F) first = frame;
+		if (std::abs(wav.samples[frame * 2]) > 0.005F || std::abs(wav.samples[frame * 2 + 1]) > 0.005F) first = frame;
 	REQUIRE(first < frames);
 	const std::size_t from = first + graphFrequency / 2;
 	REQUIRE(from + judgedTenths * tenth <= frames);
-	checkTone(wav, 0, from, left, right);
-	checkTone(wav, 1, from, right, left);
+	checkTone(wav, 0, from, left, right, amplitude * attenuation);
+	checkTone(wav, 1, from, right, left, amplitude * attenuation);
 }
 
 /// A listing as the node's status says it: an instance field's value and its rtspPort.
@@ -256,11 +271,11 @@ json nodeIn(const json& graph, const std::string& name) {
 	return {};
 }
 
-/// The sender playing `wav` to the speaker `discovered` found, named `speaker`, at senderVolume.
-ChildProcess playTo(const std::filesystem::path& wav, const json& discovered, int port, const std::string& speaker) {
+/// The sender playing `wav` to the speaker `discovered` found, named `speaker`, at the sender's `volume`.
+ChildProcess playTo(const std::filesystem::path& wav, const json& discovered, int port, const std::string& speaker,
+                    const std::string& volume) {
 	return sender({"--play", wav.string(), "--address", discovered["address"].get<std::string>(), "--port",
-	               std::to_string(port), "--txt", discovered["txt"].dump(), "--speaker", speaker, "--volume",
-	               senderVolume});
+	               std::to_string(port), "--txt", discovered["txt"].dump(), "--speaker", speaker, "--volume", volume});
 }
 
 /// AirPlay 2's two listings of node `node`, its raopInstance and its airplayInstance, once ear printed both (at or
@@ -294,8 +309,9 @@ constexpr auto nqptpDeadline = std::chrono::seconds(10);
 
 } // namespace
 
-TEST_CASE("An airplay node is found by an mDNS browse, plays an AirPlay 1 tone into a file node channel for channel, "
-          "and leaves no process, runtime file or listing once removed",
+TEST_CASE("An airplay node is found by an mDNS browse, plays an AirPlay 1 tone into a file node channel for channel "
+          "at the sender's low volume over the default range, and leaves no process, runtime file or listing once "
+          "removed",
           "[system][airplay]") {
 	TempDirectory directory;
 	const std::filesystem::path runtime = directory.path() / "runtime";
@@ -329,7 +345,7 @@ TEST_CASE("An airplay node is found by an mDNS browse, plays an AirPlay 1 tone i
 	CHECK((*discovered)["port"] == port);
 
 	{
-		auto player = playTo(directory.path() / "tone.wav", *discovered, port, "Kitchen");
+		auto player = playTo(directory.path() / "tone.wav", *discovered, port, "Kitchen", lowVolume);
 		rpc.waitFor([](const json& m) { return sessionIs(m, "kitchen", "playing"); });
 		const std::size_t played = rpc.notifications.size();
 		const auto finished = waitForEvent(player, "finished", playDeadline);
@@ -356,11 +372,11 @@ TEST_CASE("An airplay node is found by an mDNS browse, plays an AirPlay 1 tone i
 	INFO("ear printed:\n" << process.output());
 	REQUIRE(status == 0);
 
-	checkRecording(directory.recordings() / "rec.wav", 1000.0, 1500.0);
+	checkRecording(directory.recordings() / "rec.wav", 1000.0, 1500.0, atLowOver50);
 }
 
 TEST_CASE("Two airplay nodes of one speaker name are told apart by probing: one renamed, both found, both play at once "
-          "into their own file nodes",
+          "into their own file nodes, one at the sender's full volume and one at its low volume over a 30 dB range",
           "[system][airplay]") {
 	TempDirectory directory;
 	const std::filesystem::path runtime = directory.path() / "runtime";
@@ -369,7 +385,7 @@ TEST_CASE("Two airplay nodes of one speaker name are told apart by probing: one 
 	writeTone(directory.path() / "porch.wav", 700.0, 1100.0, 5);
 	// AirPlay 1's instance is MD5(speaker name, MAC)@<speaker name>: the two nodes ask for the same one.
 	writeGraphFile(directory, graphFileText("node airplay kitchen { name \"Kitchen\"; }\n"
-	                                        "node airplay porch { name \"Kitchen\"; }\n"
+	                                        "node airplay porch { name \"Kitchen\"; volumeRangeDb 30; }\n"
 	                                        "node file rec1 { path \"rec1.wav\"; }\n"
 	                                        "node file rec2 { path \"rec2.wav\"; }\n"
 	                                        "route kitchen:out.1 rec1:record.left;\n"
@@ -421,8 +437,8 @@ TEST_CASE("Two airplay nodes of one speaker name are told apart by probing: one 
 	const json& porchFound = kitchenRenamed ? *keptFound : *renamedFound;
 	{
 		const std::size_t before = rpc.notifications.size();
-		auto toKitchen = playTo(directory.path() / "kitchen.wav", kitchenFound, kitchen.port, "Kitchen");
-		auto toPorch = playTo(directory.path() / "porch.wav", porchFound, porch.port, "Kitchen");
+		auto toKitchen = playTo(directory.path() / "kitchen.wav", kitchenFound, kitchen.port, "Kitchen", fullVolume);
+		auto toPorch = playTo(directory.path() / "porch.wav", porchFound, porch.port, "Kitchen", lowVolume);
 		rpc.waitFor([](const json& m) { return sessionIs(m, "kitchen", "playing"); }, before);
 		rpc.waitFor([](const json& m) { return sessionIs(m, "porch", "playing"); }, before);
 		const auto kitchenFinished = waitForEvent(toKitchen, "finished", playDeadline);
@@ -449,8 +465,8 @@ TEST_CASE("Two airplay nodes of one speaker name are told apart by probing: one 
 	const auto status = ear.stop(rpc);
 	INFO("ear printed:\n" << process.output());
 	REQUIRE(status == 0);
-	checkRecording(directory.recordings() / "rec1.wav", 1000.0, 1500.0);
-	checkRecording(directory.recordings() / "rec2.wav", 700.0, 1100.0);
+	checkRecording(directory.recordings() / "rec1.wav", 1000.0, 1500.0, atFull);
+	checkRecording(directory.recordings() / "rec2.wav", 700.0, 1100.0, atLowOver30);
 }
 
 TEST_CASE("With airplay2 and nqptp running, an airplay node lists _raop._tcp and _airplay._tcp under one device id, "

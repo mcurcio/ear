@@ -77,7 +77,7 @@ private:
 	std::string text_;
 };
 
-// Why a change to either row restarts the node (docs/node-types.md#airplay).
+// Why a change to any row restarts the node (docs/node-types.md#airplay).
 inline constexpr std::string_view startOnly = "shairport-sync reads it only at start";
 // Absent: the node's name (SpeakerName::defaultFor).
 inline constexpr auto nameRow =
@@ -90,6 +90,14 @@ inline constexpr auto nameRow =
 inline constexpr auto airplay2Row = setting::optional("airplay2", setting::boolean())
                                         .help("absent: AirPlay 1; AirPlay 2 needs nqptp beside ear")
                                         .restarts(startOnly);
+/// The range in dB from the sender's lowest volume to its highest, over which shairport-sync's own curve attenuates
+/// the audio (docs/node-types.md#airplay): its general.volume_range_db, a whole number from 30 to 150, which it reads
+/// as an integer. Always written, so shairport-sync's native range (its software mixer's 96.3 dB) is never used.
+inline constexpr std::uint32_t defaultVolumeRangeDb = 50;
+inline constexpr auto volumeRangeRow =
+	setting::defaulted("volumeRangeDb", setting::number(30, 150, "dB"), defaultVolumeRangeDb)
+		.help("from the sender's lowest volume to its highest")
+		.restarts(startOnly);
 inline constexpr auto out = bank::output<"out">;
 inline constexpr auto fromAirplay = bank::insideInput<"from_airplay">;
 class Reports;
@@ -124,7 +132,7 @@ inline constexpr auto advertiseFailed = event::of<"advertise-failed">(
 } // namespace events
 
 inline constexpr TypeSpec spec{
-	.settings = SettingsTable<nameRow, airplay2Row>{"airplay"},
+	.settings = SettingsTable<nameRow, airplay2Row, volumeRangeRow>{"airplay"},
 	.banks = Banks<out, fromAirplay>{},
 	.loops = Loops<reports>{},
 	.status = StatusTable<fields::session, fields::rtspPort, fields::raopInstance, fields::airplayInstance>{},
@@ -153,14 +161,15 @@ using Protocol = std::variant<Airplay1, Airplay2>;
 PipeReceiverShape pipeShapeOf(const Protocol& protocol);
 
 /// shairport-sync's config file, in libconfig's syntax: the "metadata" mDNS backend (its listings handed to the report
-/// feed, which ear announces), the protocol's service type, the sender's volume ignored (the node's level is ear's to
-/// own), UDP ports picked by the kernel (base 0: many nodes never collide), in AirPlay 2 the device id and nqptp
-/// channel, the pipe output into `fifo` in the protocol's format and rate (pipeShapeOf), and the metadata feed with no
-/// cover art (a sender's images, which nothing reads, would only cross the feed to be dropped).
+/// feed, which ear announces), the protocol's service type, the sender's volume applied by shairport-sync over
+/// `volumeRangeDb` (the node's output follows the sender's slider), UDP ports picked by the kernel (base 0: many nodes
+/// never collide), in AirPlay 2 the device id and nqptp channel, the pipe output into `fifo` in the protocol's format
+/// and rate (pipeShapeOf), and the metadata feed with no cover art (a sender's images, which nothing reads, would only
+/// cross the feed to be dropped).
 /// A file and not flags: shairport-sync dies "pipename needed" when its config lacks pipe.name. The FIFO's and the
 /// feed's paths go inside libconfig's quotes unescaped: they are runtime paths, all [A-Za-z0-9_./-] once boot has
 /// checked the runtime folder's (docs/architecture.md#boot-and-stop).
-std::vector<ProgramPart> configText(part::Fifo fifo, const Protocol& protocol);
+std::vector<ProgramPart> configText(part::Fifo fifo, const Protocol& protocol, std::uint32_t volumeRangeDb);
 
 class Airplay {
 public:

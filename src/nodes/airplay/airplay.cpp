@@ -108,13 +108,15 @@ PipeReceiverShape pipeShapeOf(const Protocol& protocol) {
 	return {.format = airplay1Format, .rate = airplay1Rate};
 }
 
-std::vector<ProgramPart> configText(part::Fifo fifo, const Protocol& protocol) {
+std::vector<ProgramPart> configText(part::Fifo fifo, const Protocol& protocol, std::uint32_t volumeRangeDb) {
 	std::string general = "general = { mdns_backend = \"metadata\"; output_backend = \"pipe\"; service_type = ";
+	general += std::holds_alternative<Airplay2>(protocol) ? "\"airplay2\"" : "\"classic\"";
+	general +=
+		"; ignore_volume_control = \"no\"; volume_range_db = " + std::to_string(volumeRangeDb) + "; udp_port_base = 0;";
 	if (const auto* two = std::get_if<Airplay2>(&protocol))
-		general += "\"airplay2\"; ignore_volume_control = \"yes\"; udp_port_base = 0; airplay_device_id = " +
-		           two->deviceId.configText() + "; nqptp_shared_memory_interface_name = \"" + two->channel.text() +
-		           "\"; };\n";
-	else general += "\"classic\"; ignore_volume_control = \"yes\"; udp_port_base = 0; };\n";
+		general += " airplay_device_id = " + two->deviceId.configText() + "; nqptp_shared_memory_interface_name = \"" +
+		           two->channel.text() + "\";";
+	general += " };\n";
 	const PipeReceiverShape shape = pipeShapeOf(protocol);
 	return {part::Text{general + "metadata = { enabled = \"yes\"; include_cover_art = \"no\"; pipe_name = \""},
 	        part::Feed{}, part::Text{"\"; };\npipe = { name = \""}, std::move(fifo),
@@ -134,7 +136,7 @@ Configured Airplay::configure(CreateOf<spec>& cx, const Checked& s) {
 	const SpeakerName name = s.get<nameRow>().value_or(SpeakerName::defaultFor(cx.node()));
 	cx.program(ProgramShape{.executable = shairportSync,
 	                        .args = {"-c", {part::File{"config"}}, "--name", name.text(), "--port", {part::Port{rtsp}}},
-	                        .files = {{"config", configText(fifo, protocol)}},
+	                        .files = {{"config", configText(fifo, protocol, s.get<volumeRangeRow>())}},
 	                        // shairport-sync never notices nqptp leaving, so ear ends it when its channel goes
 	                        // (docs/writing-a-node-type.md#programs).
 	                        .needs = std::holds_alternative<Airplay2>(protocol)

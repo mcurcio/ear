@@ -1419,7 +1419,7 @@ D-Bus, no ALSA). AirPlay 2 also needs nqptp, which the operator runs beside ear
 
 ```conf
 node airplay kitchen { name "Kitchen"; }
-node airplay den { name "Den"; airplay2 true; }
+node airplay den { name "Den"; airplay2 true; volumeRangeDb 60; }
 route kitchen:out.1 desk:play.1;
 route kitchen:out.2 desk:play.2;
 ```
@@ -1428,6 +1428,7 @@ route kitchen:out.2 desk:play.2;
 |---|---|---|---|---|
 | `name` | text | The speaker name a sender's list shows: 1 to 50 bytes of UTF-8, no control character, no `%` (shairport-sync expands `%h`, `%H`, `%v` and `%V` in a name), no `@` (a RAOP instance is `<device id>@<name>`) and no `.` (the advertiser's instance rule, [below](#mdns)) | the node's name, cut to its first 50 bytes | `name: must be a speaker name: 1 to 50 bytes, no control characters, no %, @ or dot` |
 | `airplay2` | boolean | AirPlay 2 instead of AirPlay 1, set outright in shairport-sync's config (its `auto`, which falls back to AirPlay 1 silently whenever nqptp is not running, is never written); needs nqptp on ear's machine | `false` | `airplay2: must be true or false` |
+| `volumeRangeDb` | whole number | The range in dB from the sender's lowest volume to its highest, 30 to 150 (the sender's volume, below): shairport-sync's `volume_range_db`, which takes only a whole number in that range | `50` | `volumeRangeDb: must be a whole number of dB, 30-150` |
 
 - Outputs `out.1` (left) and `out.2` (right); no inputs. The node is three things the framework
   makes and a type only asks for ([writing-a-node-type.md](writing-a-node-type.md#programs)): a pipe
@@ -1445,10 +1446,16 @@ route kitchen:out.2 desk:play.2;
   at AirPlay 2's 48 kHz), carried to `out` as latency beyond `from_airplay`, on top of AirPlay's own
   (about 2 s between a sender and what shairport-sync writes, which the sender allows for). Not
   compensated.
-- **The sender's volume** is ignored (shairport-sync's `ignore_volume_control`): a phone's slider moves
-  nothing in the graph, which hears the audio at the level it was sent. *Why:* a level applied inside
-  shairport-sync would be a second owner of the node's level that ear can neither see nor report; it
-  stays ignored until nodes get a level of their own.
+- **The sender's volume** is applied by shairport-sync, so `out` follows the phone's slider: its
+  config sets `ignore_volume_control = "no"` and `volume_range_db` to `volumeRangeDb`, and its software
+  mixer attenuates the audio by its standard volume curve over that range (the slider's top is 0 dB,
+  its bottom `-volumeRangeDb`, and mute silence) before it writes the pipe.
+  At a sender's AirPlay volume of -24 dB (pyatv's 20 of 100) the curve gives -28.5 dB over the default
+  50 dB, -17.1 dB over 30. *Why:* the owner, 2026-12-02: "the audio that [shairport] emits should be
+  relative to what the AirPlay sender sends", and "Build the volume feature with an optional range
+  setting, but default it to a larger 50db range"; the range is always written, so shairport-sync's
+  native one (its software mixer's 96.3 dB) is never used. ear neither reads nor reports the level: no
+  setting, status field or event says where the slider is, and the node has no level of its own.
 - **Health is shairport-sync alive.** The node is `running` once the pipe receiver is ready and
   shairport-sync has started (in AirPlay 2, and its nqptp channel exists). Its end fails the node with
   its words, `start-failed` before the node first rested and `lost` after: `node kitchen failed lost:
@@ -1462,8 +1469,8 @@ route kitchen:out.2 desk:play.2;
   disable or a removal stops shairport-sync (`SIGTERM`, `SIGKILL` 3 s later), reaps it, removes its
   FIFO, feed and config from ear's runtime folder (`--runtime-dir`), withdraws its listing and
   releases its port.
-- **A change of `name` or `airplay2` restarts the node**: shairport-sync reads both only at start,
-  which is the reason the type schema gives beside each (`restartReason`,
+- **A change of `name`, `airplay2` or `volumeRangeDb` restarts the node**: shairport-sync reads each
+  only at start, which is the reason the type schema gives beside each (`restartReason`,
   [control-port.md](control-port.md#type-schemas)).
 - **ear must be on the senders' network**, the same link, for its listing to reach them (and port
   7777, which has no login, is then on it too).
@@ -1580,10 +1587,12 @@ ships in does not hold it: you run it beside ear.
 
 Tested end to end in `ear_system_tests` ([testing.md](testing.md#the-airplay-sender)): a scripted
 AirPlay 1 sender finds the speaker by a multicast browse on the port its `rtspPort` says, plays a tone
-a `file` node records at its own level whatever the sender's volume, `session` going `playing` then
+a `file` node records at the level shairport-sync's curve gives the sender's volume (20 of 100 over
+the default 50 dB range), `session` going `playing` then
 `idle` on the control port, and sees the listing go when the node is removed; two nodes of one speaker
 name are told apart (one renamed, raising `renamed`), each found by its own name, and play at once into
-their own `file` nodes. With `airplay2` and a test-run nqptp ([testing.md](testing.md#nqptp)): both
+their own `file` nodes, one at the sender's full volume (0 dB) and one at 20 of 100 over a
+`volumeRangeDb` of 30. With `airplay2` and a test-run nqptp ([testing.md](testing.md#nqptp)): both
 listings (`raopInstance` and `airplayInstance`) under one device id, the same after a restart, found by an `_airplay._tcp` browse; nqptp
 missing fails `start-failed`, nqptp stopping fails `lost`. AirPlay 2's sound from a real sender is
 checked by hand ([testing.md](testing.md#what-ci-does-not-prove)).
@@ -1620,7 +1629,8 @@ instances; nqptp is its timing service; PipeWire's pipe module is the join. pyat
 shairplay (AirPlay 1 only, unmaintained), an in-process receiver, a container per speaker, and ear
 starting nqptp.
 
-**Not built:** a node level (the sender's volume), passwords, track information, Home app pairing,
+**Not built:** the sender's volume as a value ear knows (a status field, or a live row the editor
+could move: [live-follow-ons.md](design/live-follow-ons.md#values-a-node-learns-itself)), passwords, track information, Home app pairing,
 remote control, 96 and 192 kHz, multichannel, arm64, a lip-sync offset, recovery's retries (a room
 lost with nqptp returns only on `node.restart`); a test pinning the pipe module's 8192 frames; ear's
 probe of the RTSP port racing shairport-sync's bind (another process may take the port between the

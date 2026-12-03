@@ -226,7 +226,8 @@ TEST_CASE("Airplay's refusals, in order", "[nodes][settings]") {
 	constexpr std::string_view nameText =
 		"name: must be a speaker name: 1 to 50 bytes, no control characters, no %, @ or dot";
 	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
-		CHECK(says("airplay", bad) == R"(settings: must be an object with optional "name" and "airplay2")");
+		CHECK(says("airplay", bad) ==
+		      R"(settings: must be an object with optional "name", "airplay2" and "volumeRangeDb")");
 	}
 	CHECK(says("airplay", R"({"gain":1})") == "unknown key gain");
 	CHECK(says("airplay", R"({"name":5})") == nameText);
@@ -244,6 +245,15 @@ TEST_CASE("Airplay's refusals, in order", "[nodes][settings]") {
 	CHECK(says("airplay", R"({"airplay2":null})") == airplay2Text);
 	CHECK(says("airplay", R"({"airplay2":true})") == accepted);
 	CHECK(says("airplay", R"({"name":"Kitchen","airplay2":false})") == accepted);
+	constexpr std::string_view volumeRangeText = "volumeRangeDb: must be a whole number of dB, 30-150";
+	CHECK(says("airplay", R"({"volumeRangeDb":29})") == volumeRangeText);
+	CHECK(says("airplay", R"({"volumeRangeDb":151})") == volumeRangeText);
+	CHECK(says("airplay", R"({"volumeRangeDb":50.5})") == volumeRangeText);
+	CHECK(says("airplay", R"({"volumeRangeDb":"50"})") == volumeRangeText);
+	CHECK(says("airplay", R"({"volumeRangeDb":null})") == volumeRangeText);
+	CHECK(says("airplay", R"({"volumeRangeDb":30})") == accepted);
+	CHECK(says("airplay", R"({"volumeRangeDb":150})") == accepted);
+	CHECK(says("airplay", R"({"name":"Kitchen","airplay2":true,"volumeRangeDb":60})") == accepted);
 	// Several problems: the first in order is told.
 	CHECK(says("airplay", R"({"name":"","zeta":1})") == "unknown key zeta");
 }
