@@ -1,3 +1,14 @@
+## [5.8.0](https://github.com/mcurcio/ear/compare/v5.7.0...v5.8.0) (2026-12-03)
+
+### Features
+
+* add the player node type, playing audio files from a media folder ([b77091e](https://github.com/mcurcio/ear/commit/b77091e96e77324c04f1571bdf4ff07b9868b9ec))
+* **player:** stereo outputs, out.left and out.right, each track downmixed by its speakers ([8bbe50d](https://github.com/mcurcio/ear/commit/8bbe50d80cd739d594da3cd38e8b8fe227d4cdfa))
+
+### Bug Fixes
+
+* **player:** take the rate's number only at FFmpeg's edge, and list the type in types.json ([ebc2f70](https://github.com/mcurcio/ear/commit/ebc2f70532950ceb8d810971a3926ece2e56cce2))
+
 ## [5.7.0](https://github.com/mcurcio/ear/compare/v5.6.0...v5.7.0) (2026-12-03)
 
 ### Features
