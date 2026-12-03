@@ -152,14 +152,16 @@ set_target_properties(${boost_lexical_cast_target} PROPERTIES
 	INTERFACE_LINK_LIBRARIES "${boost_lexical_cast_links}")
 
 # System libraries, found with pkg-config (the image, docker/Dockerfile, installs them):
-# PipeWire for the engine and libsndfile for the file node. Each is an imported target,
+# PipeWire for the engine, libsndfile for the file node, and FFmpeg's libraries (libavformat, libavcodec, libavutil,
+# libswresample) for the player node. Each is an imported target,
 # PkgConfig::<PREFIX>, global so the packages under src/ link it. Configure stops naming every
 # package it did not find. FindPkgConfig caches a found result and skips the lookup on later
 # configures, so a package removed after a successful configure is reported only once
 # out/CMakeCache.txt is deleted (make clean); a failed lookup is retried on every configure.
 find_package(PkgConfig REQUIRED)
 set(missing_packages "")
-foreach(package IN ITEMS "PIPEWIRE libpipewire-0.3" "SNDFILE sndfile")
+foreach(package IN ITEMS "PIPEWIRE libpipewire-0.3" "SNDFILE sndfile" "AVFORMAT libavformat" "AVCODEC libavcodec"
+                         "AVUTIL libavutil" "SWRESAMPLE libswresample")
 	separate_arguments(package)
 	list(GET package 0 prefix)
 	list(GET package 1 module)

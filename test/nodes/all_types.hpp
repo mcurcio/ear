@@ -61,6 +61,11 @@ inline const std::vector<NodeSettings>& validSettings(std::string_view type) {
 		{"tone", {{{"freqHz", 440.0}, {"levelDb", -12.0}, {"channels", 2}}}},
 		{"airplay", {{{"name", "Kitchen"}, {"airplay2", true}, {"volumeRangeDb", 60}}}},
 		{"file", {{{"path", "a.wav"}}}},
+		// Two, differing in path, loop and crossfade, all changed in place; both folders hold no audio file
+		// (mediaFiles), so the list is empty and the node runs on, writing silence.
+		{"player",
+	     {{{"path", "album"}, {"channels", 2}, {"loop", true}, {"crossfadeS", 2.5}},
+	      {{"path", "other"}, {"channels", 2}, {"loop", false}, {"crossfadeS", 0.0}}}},
 		{"card", {{{"card", "Pro24"}, {"playback", 2}, {"capture", 2}}}},
 		// Two, differing in every key a change makes in place, so the all-type change in place has a pair.
 		{"rtp",
@@ -84,6 +89,13 @@ inline const std::vector<NodeSettings>& validSettings(std::string_view type) {
 		                         ": add them to test/nodes/all_types.hpp");
 	}
 	return found->second;
+}
+
+/// The files each harness's media folder holds for `type` (docs/writing-a-node-type.md#the-media-folder), by path:
+/// what its valid settings name must exist, as a missing path fails a node that reads it.
+inline std::map<std::string, std::string> mediaFiles(std::string_view type) {
+	if (type == "player") return {{"album/cover.jpg", "not audio"}, {"other/notes.txt", "not audio"}};
+	return {};
 }
 
 /// The key `settings` give row `row` of `type` by: a plain row's own key; for an indexed family, the first of its members

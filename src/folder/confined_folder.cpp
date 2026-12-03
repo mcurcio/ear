@@ -46,6 +46,8 @@ public:
 		if (fd_ >= 0) ::close(fd_);
 	}
 	int get() const noexcept { return fd_; }
+	/// The descriptor, now the caller's to close.
+	int release() noexcept { return std::exchange(fd_, -1); }
 	explicit operator bool() const noexcept { return fd_ >= 0; }
 
 private:
@@ -376,14 +378,15 @@ std::expected<void, FolderError> ConfinedFolder::restrictMode(const std::string&
 	return {};
 }
 
-std::expected<std::vector<std::string>, FolderError> ConfinedFolder::fileNames() const {
-	const int reading = ::openat(fd_, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	if (reading < 0) return std::unexpected(failure(".", std::strerror(errno)));
+namespace {
+
+/// The regular files directly in the directory open as `reading`, which this closes; a symlink is not one.
+std::expected<std::vector<std::string>, std::string> regularFilesIn(int reading) {
 	DIR* directory = ::fdopendir(reading);
 	if (directory == nullptr) {
 		const std::string why = std::strerror(errno);
 		::close(reading);
-		return std::unexpected(failure(".", why));
+		return std::unexpected(why);
 	}
 	std::vector<std::string> names;
 	while (const dirent* entry = ::readdir(directory)) {
@@ -393,6 +396,42 @@ std::expected<std::vector<std::string>, FolderError> ConfinedFolder::fileNames()
 	}
 	::closedir(directory);
 	return names;
+}
+
+} // namespace
+
+std::expected<std::vector<std::string>, FolderError> ConfinedFolder::fileNames() const {
+	const int reading = ::openat(fd_, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (reading < 0) return std::unexpected(failure(".", std::strerror(errno)));
+	auto names = regularFilesIn(reading);
+	if (!names) return std::unexpected(failure(".", names.error()));
+	return std::move(*names);
+}
+
+std::expected<ConfinedFolder::OpenedForReading, FolderError>
+ConfinedFolder::openForReading(const std::string& relative) const {
+	// O_NONBLOCK: a FIFO must not wait for a writer (it is refused below, as every kind but a file or a directory is).
+	Descriptor fd(openBeneath(fd_, relative.c_str(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, 0,
+	                          RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS));
+	if (!fd) return std::unexpected(FolderError{reason(errno)});
+	struct stat status{};
+	if (::fstat(fd.get(), &status) != 0) return std::unexpected(FolderError{std::strerror(errno)});
+	const bool directory = S_ISDIR(status.st_mode);
+	if (!directory && !S_ISREG(status.st_mode)) return std::unexpected(FolderError{"not a regular file or a folder"});
+	// Reads block from here on: the descriptor goes to a decoder on its own thread.
+	const int flags = ::fcntl(fd.get(), F_GETFL);
+	if (flags < 0 || ::fcntl(fd.get(), F_SETFL, flags & ~O_NONBLOCK) != 0)
+		return std::unexpected(FolderError{std::strerror(errno)});
+	return OpenedForReading{fd.release(), directory};
+}
+
+std::expected<std::vector<std::string>, FolderError> ConfinedFolder::fileNamesIn(const std::string& relative) const {
+	const int reading = openBeneath(fd_, relative.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0,
+	                                RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS);
+	if (reading < 0) return std::unexpected(FolderError{reason(errno)});
+	auto names = regularFilesIn(reading);
+	if (!names) return std::unexpected(FolderError{names.error()});
+	return std::move(*names);
 }
 
 std::expected<void, FolderError> requireApart(std::span<const std::filesystem::path> folders) {

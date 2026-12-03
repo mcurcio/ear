@@ -23,6 +23,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -75,6 +76,7 @@
 #include "ear/pipewire/sources.hpp"
 #include "ear/runtime/io_thread.hpp"
 #include "ear/runtime/loops.hpp"
+#include "ear/runtime/media.hpp"
 #include "ear/runtime/port_probe.hpp"
 #include "ear/runtime/programs.hpp"
 #include "ear/runtime/recordings.hpp"
@@ -253,6 +255,9 @@ int main(int argc, char** argv) {
 		"recordings-dir", po::value<std::string>()->default_value("recordings"),
 		"the folder file nodes write into (made if missing, not its parents); their paths are "
 		"relative to it")(
+		"media-dir", po::value<std::string>()->default_value("media"),
+		"the folder player nodes read audio files from (made if missing, not its parents); their paths are relative to "
+		"it")(
 		"runtime-dir", po::value<std::string>(),
 		"the folder in which ear makes its runtime folder for programs' and pipe receivers' files (FIFOs, configs): a "
 		"fresh ear-XXXXXX, removed at stop; default: $TMPDIR or /tmp")(
@@ -370,6 +375,7 @@ int main(int argc, char** argv) {
 
 	const std::filesystem::path configDir = arguments["config-dir"].as<std::string>();
 	const std::filesystem::path recordingsDir = arguments["recordings-dir"].as<std::string>();
+	const std::filesystem::path mediaDir = arguments["media-dir"].as<std::string>();
 	auto opened = ear::folder::ConfinedFolder::open(configDir);
 	if (!opened) {
 		// Each folder names itself "folder <path>"; the role is main's to say.
@@ -380,6 +386,11 @@ int main(int argc, char** argv) {
 	auto recordings = ear::folder::ConfinedFolder::open(recordingsDir);
 	if (!recordings) {
 		log.exiting(1, "recordings " + recordings.error().detail);
+		return 1;
+	}
+	auto media = ear::folder::ConfinedFolder::open(mediaDir);
+	if (!media) {
+		log.exiting(1, "media " + media.error().detail);
 		return 1;
 	}
 	auto runtime = runtimeFolder(arguments.count("runtime-dir")
@@ -401,11 +412,17 @@ int main(int argc, char** argv) {
 		                 : "cannot remove the runtime folder " + runtime->path.string() + ": " + std::strerror(error),
 		     .cut = false});
 	};
+	// The media folder is kept apart from the others but the recordings folder, which it may be or hold, so recordings
+	// can be played back: a player only reads (docs/architecture.md#running-it).
 	const std::array<std::filesystem::path, 4> folders{configDir, recordingsDir, portSettings.webRoot, runtime->path};
-	if (const auto apart = ear::folder::requireApart(folders); !apart) {
-		removeRuntime();
-		log.exiting(1, apart.error().detail);
-		return 1;
+	const std::array<std::filesystem::path, 4> mediaApart{configDir, mediaDir, portSettings.webRoot, runtime->path};
+	for (const auto& set :
+	     {std::span<const std::filesystem::path>(folders), std::span<const std::filesystem::path>(mediaApart)}) {
+		if (const auto apart = ear::folder::requireApart(set); !apart) {
+			removeRuntime();
+			log.exiting(1, apart.error().detail);
+			return 1;
+		}
 	}
 
 	// ear.conf is read once here, on the main thread, before the keeper's thread starts. Its graph
@@ -499,6 +516,8 @@ int main(int argc, char** argv) {
 	// closed on the I/O thread.
 	ear::runtime::ConfinedRecordings recordingFiles(
 		std::make_shared<const ear::folder::ConfinedFolder>(std::move(*recordings)), io);
+	// The media folder (docs/writing-a-node-type.md#the-media-folder): read-only, read on the player's own loop.
+	ear::runtime::ConfinedMedia mediaFiles(std::make_shared<const ear::folder::ConfinedFolder>(std::move(*media)));
 	ear::ResourceRegistry resources(ear::ResourceAdapters{.cards = &cards,
 	                                                      .receivers = &receivers,
 	                                                      .sinks = &sinks,
@@ -509,7 +528,8 @@ int main(int argc, char** argv) {
 	                                                      .ports = &ports,
 	                                                      .pipeReceivers = &pipeReceivers,
 	                                                      .programs = &programs,
-	                                                      .runtimeFolder = runtime->path.string()});
+	                                                      .runtimeFolder = runtime->path.string(),
+	                                                      .media = &mediaFiles});
 	// The realtime bell (docs/engine.md#the-realtime-bell): a node's code rings it from the data loop after a cycle it
 	// wrote in, and its dispatch arms NodeHost's tick. Made before NodeHost and freed after it, once no code runs.
 	ear::NodeHost* ringing = nullptr;

@@ -23,11 +23,10 @@ Slice 3c is built but for the three pieces `slice-3c-remainder.md` keeps, none o
 
 | Page | Slice | What it designs | Status |
 |---|---|---|---|
-| [`slice-3c-remainder.md`](slice-3c-remainder.md) | 3c | What slice 3c left unbuilt: the `sendspin` library's log lines attributed to their node by a carried patch (S3c.7), the converter companion's set and tracked modes (T5), and dropping the carried starved-floor patch | designed; S3c.7 waits on priorities, T5 on its first user (`player.md`), the patch's drop on evidence from both burst shapes; the rest of slice 3c is built and in the library docs |
+| [`slice-3c-remainder.md`](slice-3c-remainder.md) | 3c | What slice 3c left unbuilt: the `sendspin` library's log lines attributed to their node by a carried patch (S3c.7), the converter companion's set and tracked modes (T5), and dropping the carried starved-floor patch | designed; S3c.7 waits on priorities, T5 on a first user, the patch's drop on evidence from both burst shapes; the rest of slice 3c is built and in the library docs |
 | [`control-plane.md`](control-plane.md) | 5 | What slice 5 left: sendspin's first action (forgetting one pairing), status coalesced in a client's queue, and what is reserved | slice 5 is built and in the library docs but for that action, which waits on its library |
 | [`live-follow-ons.md`](live-follow-ons.md) | 6 | What slice 6 left: `file`'s `path` and `card`'s `card` changed in place (the maintainer's O6), values a node learns itself as live rows (O12) | designed in outline; slice 6 is built and in the library docs |
 | [`recovery.md`](recovery.md) | 8 | Failed nodes trying again by themselves with a backoff; `recovering` on the wire; status a companion writes | designed |
-| [`player.md`](player.md) | later | The `player` type: audio files from a file or a folder, a read-only media folder, and the first user of the converter's set mode | designed; phase 1 (graph-rate files) buildable now, phase 2 with T5 |
 | [`cards-and-clock.md`](cards-and-clock.md) | later | The follower watchdog and a wedged card, sound cards opened off the main loop, a clock anchored to one card, latency reported while running, the hardware checks owed | partly designed |
 
 Not built and not designed anywhere yet: routes naming a whole bank, a login on the control port, automatic card

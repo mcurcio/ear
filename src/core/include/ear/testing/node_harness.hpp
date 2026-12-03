@@ -143,6 +143,8 @@ struct HarnessOptions {
 	NodeName node = "node";
 	/// A host with no recordings folder: every recording is refused ("cannot open <path>: no recordings folder").
 	bool noRecordingsFolder = false;
+	/// A host with no media folder: cx.media() throws ("no media folder in this host").
+	bool noMediaFolder = false;
 	bool autoComplete = true; // fades acknowledged and barriers completed as soon as posted
 	/// The status tick runs only at drain() and as the fake clock reaches it, not as each call settles.
 	bool holdStatus = false;
@@ -312,6 +314,12 @@ public:
 	void breakRecordings(std::string what);
 	/// How many recordings' descriptors are open now (made by an open, not yet closed).
 	std::size_t openRecordings() const;
+	// The media folder (docs/writing-a-node-type.md#the-media-folder), in memory by path: a file is its bytes, and a
+	// folder is every path with files directly beneath it. Each open is a real descriptor (a memfd).
+	/// The file at `path` (beneath the media folder) holds `bytes`; its parents are folders.
+	void presetMedia(std::string_view path, std::string bytes);
+	/// Every open of `path` is refused with `why`, the folder's reason.
+	void failMediaOpen(std::string_view path, std::string why);
 	/// One cycle of `frames` (0: maxBlock) through the code the fake block was driven with, outputs NaN-filled first,
 	/// with a GraphCycle the harness advances on its driver, its facts (GraphCycle::facts, and facts()) stated by the
 	/// real block's rule,

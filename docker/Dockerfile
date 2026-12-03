@@ -117,6 +117,8 @@ FROM debian:trixie@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d
 # - libpipewire-0.3-modules, libspa-0.2-modules: the modules and SPA plugins EAR's in-process
 #   engine loads at run time (protocol, client-node, link-factory, the dummy driver).
 # - libsndfile1-dev: the file node writes WAV files with libsndfile.
+# - libavformat-dev, libavcodec-dev, libavutil-dev, libswresample-dev: FFmpeg, with which the player node decodes audio
+#   files and resamples them to the graph rate (the same libraries shairport-sync links, below and in run).
 # - clang-format: make format and make format-check (.clang-format), the one C++ style CI enforces.
 # - git: FetchContent clones the sendspin node's dependencies (micro-flac's submodule needs a clone).
 # - python3, python3-venv: the real Sendspin server the sendspin node's tests run against, and the AirPlay sender
@@ -131,8 +133,11 @@ RUN apt-get update \
 		cmake \
 		g++ \
 		git \
+		libavcodec-dev \
 		libavcodec61 \
+		libavformat-dev \
 		libavformat61 \
+		libavutil-dev \
 		libavutil59 \
 		libconfig11 \
 		libgcrypt20 \
@@ -145,6 +150,7 @@ RUN apt-get update \
 		libspa-0.2-dev \
 		libspa-0.2-modules \
 		libssl3t64 \
+		libswresample-dev \
 		libswresample5 \
 		libuuid1 \
 		make \
@@ -228,7 +234,8 @@ FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1de
 # - libasound2t64: alsa-lib, which the ALSA plugin opens sound cards through.
 # - libsndfile1: the file node.
 # - libpopt0, libconfig11, libssl3t64, libavcodec61, libavformat61, libavutil59, libswresample5, libplist-2.0-4,
-#   libsodium23, libgcrypt20, libuuid1: shairport-sync, which the airplay node runs (its stage, above).
+#   libsodium23, libgcrypt20, libuuid1: shairport-sync, which the airplay node runs (its stage, above); libavcodec61,
+#   libavformat61, libavutil59 and libswresample5 are also the player node's, which ear links.
 # Boost and the sendspin node's protocol library are linked statically (program_options is the only compiled Boost
 # library).
 RUN apt-get update \
@@ -267,8 +274,9 @@ COPY --from=shairport-sync /src/shairport-sync/LICENSES /opt/ear/licenses/shairp
 # fails to start with EPERM wherever SYS_NICE is not allowed (a plain "docker run", CI);
 # Engine::create makes it effective at boot when it is allowed. setcap's package is installed
 # and purged in this one step, so it is in no layer. The recordings folder (the only place file
-# nodes write) and the graph file folder (ear.conf, which ear writes back as the editor edits
-# it) belong to the ear user; each is a volume, so recordings and the graph outlive the container.
+# nodes write), the media folder (where player nodes read audio files; it may be mounted read-only)
+# and the graph file folder (ear.conf, which ear writes back as the editor edits it) belong to the
+# ear user; each is a volume, so recordings, media and the graph outlive the container.
 # The graph file folder must be mounted writable: a read-only mount (a ConfigMap) cannot be edited.
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends libcap2-bin \
@@ -276,10 +284,11 @@ RUN apt-get update \
 	&& apt-get purge -y --auto-remove libcap2-bin \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin ear \
-	&& install -d -o ear -g ear -m 0755 /var/lib/ear/recordings /var/lib/ear/config
+	&& install -d -o ear -g ear -m 0755 /var/lib/ear/recordings /var/lib/ear/media /var/lib/ear/config
 
 USER 10001:10001
-VOLUME ["/var/lib/ear/config", "/var/lib/ear/recordings"]
+VOLUME ["/var/lib/ear/config", "/var/lib/ear/recordings", "/var/lib/ear/media"]
 EXPOSE 7777 8928
 ENTRYPOINT ["/opt/ear/ear"]
-CMD ["--config-dir", "/var/lib/ear/config", "--recordings-dir", "/var/lib/ear/recordings"]
+CMD ["--config-dir", "/var/lib/ear/config", "--recordings-dir", "/var/lib/ear/recordings", "--media-dir", \
+	"/var/lib/ear/media"]

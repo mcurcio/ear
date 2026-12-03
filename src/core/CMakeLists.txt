@@ -33,6 +33,7 @@ add_library(ear_core STATIC
 	settings_table.cpp
 	sound_card.cpp
 	recording.cpp
+	media.cpp
 	gestures.cpp
 	source_ring.cpp
 	status_book.cpp
@@ -81,6 +82,7 @@ target_sources(ear_core PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
 	include/ear/core/realtime_channels.hpp
 	include/ear/core/reconciler.hpp
 	include/ear/core/recording.hpp
+	include/ear/core/media.hpp
 	include/ear/core/report.hpp
 	include/ear/core/rtp_receiver.hpp
 	include/ear/core/sample_rate.hpp

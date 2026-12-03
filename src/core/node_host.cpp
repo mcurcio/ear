@@ -845,6 +845,15 @@ struct NodeHost::Impl {
 					std::make_unique<RecordingSlot>(request.path, host_.resources.recordings(), name_));
 			});
 		}
+		/// The media folder (docs/writing-a-node-type.md#the-media-folder): ear-wide and read-only, nothing claimed or
+		/// opened for the configuration. A host with none is the type's broken rule's kind of failure, as programs are.
+		MediaFolder& media() override {
+			return guarded([&]() -> MediaFolder& {
+				requireConfiguring("media");
+				if (host_.resources.media() == nullptr) throw std::logic_error("no media folder in this host");
+				return *host_.resources.media();
+			});
+		}
 		/// A sink (docs/writing-a-node-type.md#sinks): made at once on the inside output bank with its one consumer, its
 		/// thread started; its bank is never faded. A consumer it cannot take (null, or in the state of a loop declared
 		/// without one) is the type's broken rule, found before the sink is made. An adapter that cannot make it (no

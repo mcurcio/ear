@@ -832,6 +832,49 @@ struct NodeHarness::Impl final : NodeHealthListener,
 			std::make_shared<std::atomic<std::size_t>>(0); // made, not closed
 	};
 
+	/// The media folder in memory: files by path, folders implied by their files' parents. Its calls take the lock,
+	/// as a type's dedicated loop calls them on its own thread while a test presets files.
+	struct FakeMedia final : MediaFolder {
+		std::expected<MediaListing, std::string> list(const std::string& path) override {
+			const std::lock_guard lock(mutex);
+			if (auto refused = mediaPathRefused(path)) return std::unexpected(*refused);
+			if (files.contains(path)) return MediaListing{.folder = false, .files = {path}};
+			MediaListing listing{.folder = true, .files = {}};
+			const std::string prefix = path + "/";
+			bool any = false;
+			for (const auto& [name, bytes] : files) {
+				if (!name.starts_with(prefix)) continue;
+				any = true;
+				if (name.find('/', prefix.size()) == std::string::npos) listing.files.push_back(name);
+			}
+			if (!any) return std::unexpected(std::string(std::strerror(ENOENT)));
+			return listing;
+		}
+		std::expected<int, std::string> open(const std::string& path) override {
+			const std::lock_guard lock(mutex);
+			if (auto refused = mediaPathRefused(path)) return std::unexpected(*refused);
+			if (auto failing = failOpen.find(path); failing != failOpen.end()) return std::unexpected(failing->second);
+			const auto found = files.find(path);
+			if (found == files.end()) {
+				for (const auto& entry : files)
+					if (entry.first.starts_with(path + "/")) return std::unexpected(std::string("it is a folder"));
+				return std::unexpected(std::string(std::strerror(ENOENT)));
+			}
+			const int fd = ::memfd_create("media", MFD_CLOEXEC);
+			if (fd < 0) return std::unexpected(std::string(std::strerror(errno)));
+			const std::string& bytes = found->second;
+			if (::pwrite(fd, bytes.data(), bytes.size(), 0) != static_cast<ssize_t>(bytes.size())) {
+				const std::string why = std::strerror(errno);
+				::close(fd);
+				return std::unexpected(why);
+			}
+			return fd;
+		}
+		std::mutex mutex;
+		std::map<std::string, std::string> files;
+		std::map<std::string, std::string> failOpen;
+	};
+
 	/// Every config the type parses, wrapped so the harness sees what each configuration asks for.
 	/// NodeHost's context, forwarded to, recording the requests the harness shows (recordings). Lives
 	/// only during configure, as the context it forwards to is valid only then.
@@ -849,6 +892,7 @@ struct NodeHarness::Impl final : NodeHealthListener,
 			harness.recordingList.push_back(request);
 			return create.recording(request);
 		}
+		MediaFolder& media() override { return create.media(); }
 		SinkControl& sink(std::string_view bank, SinkShape shape, SinkConsumerFrom consumer) override {
 			return create.sink(bank, shape, std::move(consumer));
 		}
@@ -930,7 +974,8 @@ struct NodeHarness::Impl final : NodeHealthListener,
 	                                .ports = options.refusedPorts.empty() ? nullptr : &probe,
 	                                .pipeReceivers = &pipes,
 	                                .programs = &programs,
-	                                .runtimeFolder = options.runtimeFolder}),
+	                                .runtimeFolder = options.runtimeFolder,
+	                                .media = options.noMediaFolder ? nullptr : &media}),
 		  graph(catalogue), fade(options.format.rate), account(FrameClock(options.format.rate), &cuts),
 		  host(std::make_unique<NodeHost>(options.format, blocks, registry, executor, clock)) {
 		host->subscribe(*this);
@@ -1246,6 +1291,7 @@ struct NodeHarness::Impl final : NodeHealthListener,
 	FakeLoops loops;
 	FakeStores stores;
 	FakeRecordings recordings{stores.fakeIo};
+	FakeMedia media;
 	FakePrograms programs;
 	ResourceRegistry registry;
 	NodeCatalogue catalogue{{}};
@@ -1980,6 +2026,16 @@ void NodeHarness::pipeRecording(std::string_view path) { impl_->recordings.pipes
 void NodeHarness::breakRecordings(std::string what) { impl_->recordings.broken = std::move(what); }
 
 std::size_t NodeHarness::openRecordings() const { return *impl_->recordings.opened; }
+
+void NodeHarness::presetMedia(std::string_view path, std::string bytes) {
+	const std::lock_guard lock(impl_->media.mutex);
+	impl_->media.files.insert_or_assign(std::string(path), std::move(bytes));
+}
+
+void NodeHarness::failMediaOpen(std::string_view path, std::string why) {
+	const std::lock_guard lock(impl_->media.mutex);
+	impl_->media.failOpen.insert_or_assign(std::string(path), std::move(why));
+}
 
 void NodeHarness::overdueNextWrite(bool ran) { impl_->stores.overdueNext = ran; }
 

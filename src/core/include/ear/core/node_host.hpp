@@ -20,6 +20,7 @@
 #include "ear/core/latency.hpp"
 #include "ear/core/log.hpp"
 #include "ear/core/loop.hpp"
+#include "ear/core/media.hpp"
 #include "ear/core/node_lifecycle.hpp"
 #include "ear/core/node_status.hpp"
 #include "ear/core/program.hpp"
@@ -342,6 +343,9 @@ struct ResourceAdapters {
 	/// ear's runtime folder, main.cpp's (docs/architecture.md#boot-and-stop). Empty: the host has none, and a pipe
 	/// receiver or a program is refused at its call, "no runtime folder in this host".
 	std::string runtimeFolder{};
+	/// The media folder (docs/writing-a-node-type.md#the-media-folder); null: the host has none, and cx.media() throws
+	/// "no media folder in this host".
+	MediaFolder* media = nullptr;
 };
 /// The resource registry (docs/writing-a-node-type.md#configure-and-createof): one adapter per kind of companion and
 /// resource, so a new kind is one adapter here and nothing more in NodeHost's constructor. A kind the host
@@ -380,6 +384,8 @@ public:
 	ProgramAdapter* programs() const noexcept { return adapters_.programs; }
 	/// ear's runtime folder; empty: the host has none.
 	const std::string& runtimeFolder() const noexcept { return adapters_.runtimeFolder; }
+	/// The media folder (CreateOf::media); null: the host has none.
+	MediaFolder* media() const noexcept { return adapters_.media; }
 
 private:
 	ResourceAdapters adapters_;

@@ -10,7 +10,7 @@ outside the slice:
 | Step | What | Waits on |
 |---|---|---|
 | **S3c.7** | The library's own log lines attributed to their node: a carried sendspin-cpp patch (section 2) | the maintainer's priorities: `sendspin` is not first |
-| **T5** | The converter companion's set and tracked modes (section 3) | its first user, [`player`](player.md#5-rates-phase-1-then-the-converters-set-mode), for set mode; tracked still has none |
+| **T5** | The converter companion's set and tracked modes (section 3) | a first user: no type needs one yet |
 | — | Dropping `cmake/sendspin-starved-floor.patch` (section 4) | evidence from both burst shapes |
 
 [V] = verified in the file named (files of the pinned sendspin-cpp tree, `.cache/deps/sendspin-src`, by their path in
@@ -22,7 +22,7 @@ it; PipeWire 1.4.2's installed headers); [U] = unverified, with the step or test
 |---|---|---|---|
 | R9 | "Nodes should not have direct access to stdout or stderr. The core framework should expose the necessary primitives for events, diagnostics, and logging. These should be real-time safe for any audio loops that need them, and there can be non real-time bases for the rest of the system." | 2026-11-07 | A node's threads log through its handle (built: `docs/writing-a-node-type.md#the-node-handle`); the lines a library it links writes are attributed to the node too (section 2) |
 | TM5 | **Conversion is a converter companion.** For rate and drift conversion the framework provides a companion: PipeWire's converter (audioconvert in an adapter, with its resampler) wired between the node's own side and the graph, hidden from the graph file, owned by the node. The node either sets the ratio or lets the converter track a rate it reports (the brief's wording, not a quote) | 2026-11-13 | Module-run is built (`docs/engine.md#module-run-converters`); set and tracked are section 3 |
-| TM8 | Set and tracked are built on the module-run base with their first user | 2026-11-13 | Set mode's first user is [`player`](player.md), designed; `airplay` took the module-run mode ([`docs/node-types.md#airplay`](../node-types.md#airplay)) |
+| TM8 | Set and tracked are built on the module-run base with their first user | 2026-11-13 | T5 has no date until a type needs it: `airplay` took the module-run mode ([`docs/node-types.md#airplay`](../node-types.md#airplay)) |
 | TM9 | A host stall stalls the whole graph, one tick and one data thread, so every node inside ear resumes together and stays in time with the others. Whether to jump or to speed up concerns only a source whose own clock falls behind while the graph ticks on, and staying in time with what is outside ear after a graph-wide stall | 2026-11-13 | The default is to jump (section 3.4), decided unless the maintainer objects |
 
 ## 2. S3c.7: the library's log lines, by a carried sendspin-cpp patch
@@ -110,7 +110,7 @@ mode:
 | Mode | Who owns the stream, the resampler and the loop | User | State |
 |---|---|---|---|
 | **module-run** | A PipeWire module | `rtp`'s receiver, `airplay`'s pipe receiver | built ([`docs/engine.md#module-run-converters`](../engine.md#module-run-converters)) |
-| **set** | ear: an ear-made stream plays (or fills) a ring at the node's rate; the node's clock gives the ratio | [`player`](player.md) (designed) | this section |
+| **set** | ear: an ear-made stream plays (or fills) a ring at the node's rate; the node's clock gives the ratio | none yet | this section |
 | **tracked** | ear: as set, but the converter runs a loop on the ring's fill, the rate the node reports as its feed-forward | none yet | this section |
 
 ### 3.1 The interfaces

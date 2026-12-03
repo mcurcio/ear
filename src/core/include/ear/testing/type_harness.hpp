@@ -96,6 +96,9 @@ public:
 	void failRecordingOpen(std::string_view path, std::string why) { node_->failRecordingOpen(path, std::move(why)); }
 	void pipeRecording(std::string_view path) { node_->pipeRecording(path); }
 	std::size_t openRecordings() const { return node_->openRecordings(); }
+	/// The media folder on the harness's in-memory disk (NodeHarness's media calls).
+	void presetMedia(std::string_view path, std::string bytes) { node_->presetMedia(path, std::move(bytes)); }
+	void failMediaOpen(std::string_view path, std::string why) { node_->failMediaOpen(path, std::move(why)); }
 
 	const std::vector<ProgramFake>& programs() const noexcept { return node_->programs(); }
 	void programStarted(std::size_t index = 0) { node_->programStarted(index); }

@@ -1,6 +1,6 @@
 # Node types
 
-ear has sixteen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
+ear has seventeen built-in node types. Each is its own library in `src/nodes/<type>/`, declared by one
 settings table and one list of port banks ([writing-a-node-type.md](writing-a-node-type.md)).
 Settings are written in a node's braces in `ear.conf` ([graph-file.md](graph-file.md)) or sent as
 JSON on the control port; the refusal texts below are exactly what `invalid-settings` carries.
@@ -39,6 +39,7 @@ two chained ([#crossover](#crossover)).
 | `compressor` | `in.1`..`in.N`, and with `key` `key.1`..`key.N` | `out.1`..`out.N` | none |
 | `gate` | `in.1`..`in.N`, and with `key` `key.1`..`key.N` | `out.1`..`out.N` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
+| `player` | none | `out.1`..`out.N` | `from_file` (its source) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
 | `sendspin` | `to.left`, `to.right` | `from.left`, `from.right` | none |
@@ -727,6 +728,88 @@ node file rec { path "take1.wav"; }
 - **Drops.** A full ring drops frames and counts them; the count is the `dropped=` of the node's
   `removed` record and `droppedFrames` on `node.gone`. A short write (a full disk) is said once, as
   a note, `write-short <path>: <reason>`.
+
+## `player`
+
+Plays audio files from the media folder (`--media-dir`): one file, or every audio file of a folder in name order,
+gapless or crossfaded, at the graph rate whatever each file's own rate.
+
+```conf
+node player music { path "albums/Blue"; crossfadeS 3; loop true; }
+route music:out.1 desk:play.1;
+route music:out.2 desk:play.2;
+```
+
+| Key | Kind | Rule | Default | Refused with |
+|---|---|---|---|---|
+| `path` | text, required | A file, or a folder whose audio files play, relative to the media folder: non-empty, not absolute, no `..` component; changed in place | | `path: missing`, `path: must be a non-empty string`, `path: must be relative to the media folder, without ".."` |
+| `channels` | whole number | The outputs, 1 to 8; a change restarts the node | `2` | `channels: must be a whole number of channels, 1-8` |
+| `loop` | boolean | Start the list again after its last track; changed in place | `false` | `loop: must be true or false` |
+| `crossfadeS` | decimal | Each change of track overlaps the next by this long, 0 to 10 s in tenths; 0 is gapless; changed in place | `0` | `crossfadeS: must be a number of s from 0 to 10` |
+
+- **What it plays.** A `path` naming a file plays that file, whatever its name. One naming a folder plays the regular
+  files directly in it (not its subfolders, nor a symlink that leads out) whose names end, in any case, in `.wav`,
+  `.aif`, `.aiff`, `.aifc`, `.flac`, `.mp3`, `.ogg`, `.oga`, `.opus`, `.m4a`, `.m4b`, `.mp4`, `.aac`, `.alac`, `.caf`,
+  `.mka`, `.wma`, `.wv` or `.ape`, in byte order of their names (so `01 …` before `02 …`); others (`cover.jpg`) are not
+  listed. The list is read again at the start of every pass, so files added to a folder play on the next one. Every
+  path is opened beneath the media folder only ([writing-a-node-type.md](writing-a-node-type.md#the-media-folder)).
+- **Decoding and the rate.** FFmpeg (libavformat and libavcodec, the image's Debian packages) decodes each track, and
+  libswresample converts it to the graph rate in the node, so the outputs always run at the graph rate and a 44.1 kHz
+  file plays at its pitch in a 48 kHz graph; a track at the graph rate passes sample for sample. *Why in the node, not
+  a converter companion:* the owner's choice (2026-12-03), so that two tracks at different rates can be mixed into one
+  output for a crossfade; a file has no clock of its own, so the ratio is fixed per track and nothing drifts
+  ([architecture.md](architecture.md#the-timing-model), rule 5). A packet the decoder refuses as damaged is skipped, as
+  players do; a read error ends the track early.
+- **Channels.** A mono track plays on every output. Otherwise a track's channel *c* plays on `out.`*c*; outputs past
+  its channels are silent, and channels past the outputs are not played, said once per track by `channels-dropped`.
+- **Gapless and crossfade.** With `crossfadeS 0` one track's first frame follows the last's at once. Otherwise every
+  change of track overlaps the two by `crossfadeS`, an equal-power fade (cosine out, sine in): at a track's end its
+  last `crossfadeS` (or all of it, if shorter) overlaps the next one's start, and `next`, `previous` and the end of the
+  list fade the same way. A change of `crossfadeS` or `loop` takes effect at the next change of track; a change of
+  `path` plays the new list from its top at once.
+- **The source.** The node writes no audio code: a decoder on its own loop (`ear-decoder <node>`) renders the
+  programme into a source of 200 ms (rounded up to a power of two frames) on the inside bank `from_file`, passed
+  straight to `out` ([writing-a-node-type.md](writing-a-node-type.md#sources)). The source has no clock: the ring
+  paces the decoder. An action is heard within that ring's length; one that cuts (`next` or `previous` with no
+  crossfade, `seek`, a new `path`) clears the ring, whose next 5 ms fade out.
+- **Stop and start.** A stop drops what the ring holds; a start plays the list from its top. A restart does the same in
+  a new configuration.
+- **Failures.** A path that cannot be listed (missing, unreadable, leading out of the folder) fails the node `lost:
+  cannot read <path>: <why>`; so does a pass in which no track could be played, `lost: no track of the list could be
+  played`. A track that will not open or decode is skipped with `track-skipped` and the next plays. A folder with no
+  audio file in it is no failure: its state is `empty`. A host with no media folder (a test's) fails the node
+  `start-failed: configure threw: no media folder in this host`. Failures do not recover by themselves
+  ([`design/recovery.md`](design/recovery.md)): `node.restart` plays the list again.
+
+### The player's status, events and actions
+
+The node reports through the framework ([writing-a-node-type.md](writing-a-node-type.md#status-and-events)); every
+field is the decoder loop's, and belongs to the configuration (a restart resets them).
+
+| Field | Kind | Means |
+|---|---|---|
+| `state` | `playing`, `paused`, `ended` or `empty`; `ended` at first | On the node's box. `ended`: past the list's last track (or not yet started); `empty`: the path holds no audio file |
+| `track` | text | The track playing, its path in the media folder; `""` once the list ended |
+| `index`, `count` | numbers | Its place in the list, from 1, and the list's length |
+| `rate` | number, Hz | The track's own rate, before it is converted to the graph's |
+| `positionS` | decimal, s | How far into the track the decoder is, every 250 ms in tenths; what is heard trails it by the ring |
+
+| Event | Severity | Sentence |
+|---|---|---|
+| `track-started` | `info` | `playing {track}`, as the track's first frame is rendered |
+| `track-skipped` | `warn` | `skipped {track}: {reason}`, FFmpeg's or the folder's words |
+| `channels-dropped` | `info` | `{track} has {channels} channels: those past {outputs} not played` |
+| `list-ended` | `info` | `the list ended` |
+
+Actions ([control-port.md](control-port.md#actions), `node.invoke`), each on the decoder loop:
+
+| Action | Arguments | What |
+|---|---|---|
+| `next` | none | The next track, crossfaded or cut; after the last, the list ends (with `loop`, its first). Once the list ended, it plays from the top |
+| `previous` | none | The track before; on the first track, that track from its start |
+| `pause` | none | What the ring holds plays out, then silence (no shortfall); `state` `paused` |
+| `resume` | none | Plays on from where it paused |
+| `seek` | `seconds` (decimal, 0 to 10^7, in thousandths) | The track playing from that time, a cut; past its end, the next track. Refused `no track is playing` when the list ended |
 
 ## `card`
 
