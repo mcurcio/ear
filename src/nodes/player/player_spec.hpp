@@ -109,7 +109,9 @@ inline std::uint32_t ringFramesFor(const AudioFormat& format) {
 
 /// The crossfade in graph frames.
 inline std::uint32_t crossfadeFramesFor(const AudioFormat& format, double seconds) {
-	return static_cast<std::uint32_t>(std::llround(seconds * format.rate.hz()));
+	return static_cast<std::uint32_t>(
+		FrameClock(format.rate)
+			.frames(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(seconds))));
 }
 
 /// What the decoder plays by: the settings it can take while it runs.

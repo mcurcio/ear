@@ -132,7 +132,8 @@ TEST_CASE("a list plays gapless, each track's first frame right after the last o
 	Fakes fakes;
 	fakes.add("a", {.id = 10, .frames = 700});
 	fakes.add("b", {.id = 20, .frames = 300});
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 2, .crossfadeFrames = 0});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 2, .crossfadeFrames = 0});
 	programme.restart();
 	const auto all = renderAll(programme, 2);
 	REQUIRE(all.size() == 1000 * 2);
@@ -146,7 +147,8 @@ TEST_CASE("with a crossfade, the next track starts under the last frames of the 
 	Fakes fakes;
 	fakes.add("a", {.id = 10, .frames = 1000, .channels = 1});
 	fakes.add("b", {.id = 20, .frames = 1000, .channels = 1});
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 1, .crossfadeFrames = 200});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 1, .crossfadeFrames = 200});
 	programme.restart();
 	const auto all = renderAll(programme, 1);
 	// 800 of a alone, 200 overlapped, the rest of b alone: 1800 frames.
@@ -166,7 +168,9 @@ TEST_CASE("next crossfades from where the track is, and without a crossfade is a
 	fakes.add("a", {.id = 10, .frames = 5000, .channels = 1});
 	fakes.add("b", {.id = 20, .frames = 5000, .channels = 1});
 	SECTION("crossfaded") {
-		Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 1, .crossfadeFrames = 100});
+		Programme programme(
+			fakes, fakes,
+			ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 1, .crossfadeFrames = 100});
 		programme.restart();
 		std::vector<float> chunk(300);
 		REQUIRE(*programme.render(chunk, 300) == 300);
@@ -178,7 +182,8 @@ TEST_CASE("next crossfades from where the track is, and without a crossfade is a
 		CHECK(programme.current() == "b");
 	}
 	SECTION("cut") {
-		Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 1, .crossfadeFrames = 0});
+		Programme programme(
+			fakes, fakes, ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 1, .crossfadeFrames = 0});
 		programme.restart();
 		std::vector<float> chunk(300);
 		REQUIRE(*programme.render(chunk, 300) == 300);
@@ -192,7 +197,8 @@ TEST_CASE("previous goes back a track, and the first stays the first, from its s
 	Fakes fakes;
 	fakes.add("a", {.id = 10, .frames = 5000, .channels = 1});
 	fakes.add("b", {.id = 20, .frames = 5000, .channels = 1});
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 1, .crossfadeFrames = 0});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 1, .crossfadeFrames = 0});
 	programme.restart();
 	std::vector<float> chunk(100);
 	programme.next();
@@ -210,7 +216,8 @@ TEST_CASE("loop starts the list again, reading it afresh, and next past the last
           "[player][programme]") {
 	Fakes fakes;
 	fakes.add("a", {.id = 10, .frames = 100, .channels = 1});
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 1, .crossfadeFrames = 0});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 1, .crossfadeFrames = 0});
 	programme.setLoop(true);
 	programme.restart();
 	fakes.add("b", {.id = 20, .frames = 100, .channels = 1}); // added to the folder while a plays
@@ -230,12 +237,13 @@ TEST_CASE("loop starts the list again, reading it afresh, and next past the last
 	CHECK_FALSE(programme.current());
 }
 
-TEST_CASE("a mono track plays on every output; a track with more channels than outputs drops the rest, said once",
+TEST_CASE("a mono track plays on every output, and a track with more channels than outputs drops the rest, said once",
           "[player][programme]") {
 	Fakes fakes;
 	fakes.add("mono", {.id = 10, .frames = 10, .channels = 1});
 	fakes.add("six", {.id = 20, .frames = 10, .channels = 6});
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 4, .crossfadeFrames = 0});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 4, .crossfadeFrames = 0});
 	programme.restart();
 	const auto all = renderAll(programme, 4);
 	REQUIRE(all.size() == 20 * 4);
@@ -248,7 +256,8 @@ TEST_CASE("a stereo track on one output plays its first channel, and on four lea
           "[player][programme]") {
 	Fakes fakes;
 	fakes.add("st", {.id = 10, .frames = 10, .channels = 2});
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 4, .crossfadeFrames = 0});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 4, .crossfadeFrames = 0});
 	programme.restart();
 	const auto all = renderAll(programme, 4);
 	CHECK(all[0] == Approx(sample(10, 0, 0)));
@@ -265,7 +274,8 @@ TEST_CASE("a track that will not open is skipped, one that fails mid-file plays 
 	fakes.add("broken", {.id = 20, .frames = 200, .channels = 1, .error = "Invalid data found"});
 	fakes.add("good", {.id = 30, .frames = 50, .channels = 1});
 	fakes.refusals["bad"] = "Invalid data found when processing input";
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 1, .crossfadeFrames = 0});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 1, .crossfadeFrames = 0});
 	programme.restart();
 	const auto all = renderAll(programme, 1);
 	REQUIRE(all.size() == 100 + 50);
@@ -279,7 +289,8 @@ TEST_CASE("a track that will not open is skipped, one that fails mid-file plays 
 	none.add("x", {});
 	none.add("y", {});
 	none.refusals = {{"x", "no"}, {"y", "no"}};
-	Programme failing(none, none, ProgrammeShape{.rate = kRate, .outputs = 1, .crossfadeFrames = 0});
+	Programme failing(none, none,
+	                  ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 1, .crossfadeFrames = 0});
 	failing.restart();
 	std::vector<float> chunk(10);
 	const auto made = failing.render(chunk, 10);
@@ -287,10 +298,11 @@ TEST_CASE("a track that will not open is skipped, one that fails mid-file plays 
 	CHECK(made.error() == "no track of the list could be played");
 }
 
-TEST_CASE("an empty list ends at once, said as empty; a list it cannot read fails with the reason",
+TEST_CASE("an empty list ends at once, said as empty, and a list it cannot read fails with the reason",
           "[player][programme]") {
 	Fakes fakes;
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 2, .crossfadeFrames = 0});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 2, .crossfadeFrames = 0});
 	programme.restart();
 	std::vector<float> chunk(20);
 	CHECK(*programme.render(chunk, 10) == 0);
@@ -298,7 +310,8 @@ TEST_CASE("an empty list ends at once, said as empty; a list it cannot read fail
 
 	Fakes unreadable;
 	unreadable.listRefusal = "cannot read albums: it leads outside the folder";
-	Programme failing(unreadable, unreadable, ProgrammeShape{.rate = kRate, .outputs = 2, .crossfadeFrames = 0});
+	Programme failing(unreadable, unreadable,
+	                  ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 2, .crossfadeFrames = 0});
 	failing.restart();
 	const auto made = failing.render(chunk, 10);
 	REQUIRE_FALSE(made);
@@ -308,7 +321,8 @@ TEST_CASE("an empty list ends at once, said as empty; a list it cannot read fail
 TEST_CASE("seek plays the current track from that time, and its position follows", "[player][programme]") {
 	Fakes fakes;
 	fakes.add("a", {.id = 10, .frames = 96000, .channels = 1});
-	Programme programme(fakes, fakes, ProgrammeShape{.rate = kRate, .outputs = 1, .crossfadeFrames = 0});
+	Programme programme(fakes, fakes,
+	                    ProgrammeShape{.rate = ear::SampleRate::fixed<kRate>(), .outputs = 1, .crossfadeFrames = 0});
 	programme.restart();
 	std::vector<float> chunk(100);
 	REQUIRE(programme.seek(1.0));

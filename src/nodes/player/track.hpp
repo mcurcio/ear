@@ -8,6 +8,8 @@
 #include <span>
 #include <string>
 
+#include "ear/core/sample_rate.hpp"
+
 namespace ear::nodes::player {
 
 /// A file's audio at the graph rate, interleaved float at the file's own channel count. Blocking (it reads the disk and
@@ -17,7 +19,7 @@ public:
 	/// Takes `fd` (closed with the track, or at once on a refusal) and reads it as one audio file, its first audio stream
 	/// (FFmpeg's best), resampled to `outRate`. The refusal is FFmpeg's words, or `no audio stream`, or `<n> channels
 	/// (at most 64)`.
-	static std::expected<std::unique_ptr<Track>, std::string> open(int fd, std::uint32_t outRate);
+	static std::expected<std::unique_ptr<Track>, std::string> open(int fd, SampleRate outRate);
 
 	virtual ~Track() = default;
 

@@ -24,7 +24,7 @@ Decoder::Decoder(DecoderParts parts)
 	  outputs_(parts.outputs), settings_(std::move(parts.settings)),
 	  programme_(
 		  *this, *this,
-		  ProgrammeShape{.rate = format_.rate.hz(), .outputs = outputs_, .crossfadeFrames = settings_.crossfadeFrames}),
+		  ProgrammeShape{.rate = format_.rate, .outputs = outputs_, .crossfadeFrames = settings_.crossfadeFrames}),
 	  block_(static_cast<std::size_t>(kBlockFrames) * outputs_) {
 	programme_.setLoop(settings_.loop);
 	positionTimer_ = self_.every(kPositionPeriod, [this] { reportPosition(); });
@@ -100,7 +100,7 @@ std::expected<std::vector<std::string>, std::string> Decoder::list() {
 std::expected<std::unique_ptr<Track>, std::string> Decoder::open(const std::string& name) {
 	auto fd = media_.open(name);
 	if (!fd) return std::unexpected(std::move(fd.error()));
-	return Track::open(*fd, format_.rate.hz());
+	return Track::open(*fd, format_.rate);
 }
 
 void Decoder::started(const std::string& name, std::size_t index, std::size_t count, std::uint32_t sourceRate) {

@@ -55,7 +55,7 @@ protected:
 };
 
 struct ProgrammeShape {
-	std::uint32_t rate;            // the graph rate, the tracks' after resampling
+	SampleRate rate;               // the graph rate, the tracks' after resampling
 	std::uint32_t outputs;         // the node's channel count, 1 to 8
 	std::uint32_t crossfadeFrames; // 0 is gapless; otherwise the overlap at every change of track
 };

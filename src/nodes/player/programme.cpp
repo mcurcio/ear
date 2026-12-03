@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
 #include <utility>
+
+#include "ear/core/latency.hpp"
 
 namespace ear::nodes::player {
 namespace {
@@ -289,13 +292,15 @@ std::expected<void, std::string> Programme::seek(double seconds) {
 	deck.ahead.clear();
 	deck.aheadAt = 0;
 	deck.ended = false;
-	deck.played = static_cast<std::uint64_t>(std::llround(std::max(0.0, seconds) * shape_.rate));
+	deck.played = static_cast<std::uint64_t>(FrameClock(shape_.rate)
+	                                             .frames(std::chrono::duration_cast<std::chrono::nanoseconds>(
+													 std::chrono::duration<double>(std::max(0.0, seconds)))));
 	return {};
 }
 
 std::optional<double> Programme::position() const noexcept {
 	if (!current_) return std::nullopt;
-	return static_cast<double>(current_->played) / shape_.rate;
+	return static_cast<double>(FrameClock(shape_.rate).ns(static_cast<std::int64_t>(current_->played))) / 1.0e9;
 }
 
 std::optional<std::string> Programme::current() const {

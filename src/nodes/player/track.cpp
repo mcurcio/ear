@@ -337,14 +337,14 @@ private:
 
 } // namespace
 
-std::expected<std::unique_ptr<Track>, std::string> Track::open(int fd, std::uint32_t outRate) {
-	// FFmpeg's own log writes to stderr, past the node handle; every failure it matters for comes back as a returned
-	// error instead, which the node reports (docs/node-types.md#player). Its level is the process's: no other part of
-	// ear uses FFmpeg in-process.
+std::expected<std::unique_ptr<Track>, std::string> Track::open(int fd, SampleRate outRate) {
+	// FFmpeg's own log would bypass the node handle; every failure it matters for comes back as a returned error
+	// instead, which the node reports (docs/node-types.md#player). Its level is the process's: no other part of ear
+	// uses FFmpeg in-process.
 	static std::once_flag quiet;
 	std::call_once(quiet, [] { av_log_set_level(AV_LOG_QUIET); });
 	auto track = std::make_unique<FfmpegTrack>(fd);
-	if (auto opened = track->open(outRate); !opened) return std::unexpected(std::move(opened.error()));
+	if (auto opened = track->open(outRate.hz()); !opened) return std::unexpected(std::move(opened.error()));
 	return track;
 }
 

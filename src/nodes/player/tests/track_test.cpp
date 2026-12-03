@@ -115,7 +115,7 @@ void writeAac(const std::filesystem::path& path, std::uint32_t rate, std::uint32
 std::unique_ptr<Track> openTrack(const std::filesystem::path& path) {
 	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
 	REQUIRE(fd >= 0);
-	auto track = Track::open(fd, kGraphRate);
+	auto track = Track::open(fd, ear::SampleRate::fixed<kGraphRate>());
 	INFO("refused: " << (track ? std::string() : track.error()));
 	REQUIRE(track);
 	return std::move(*track);
@@ -225,7 +225,7 @@ TEST_CASE("a file that is not audio is refused in FFmpeg's words", "[player][tra
 	}
 	const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
 	REQUIRE(fd >= 0);
-	auto track = Track::open(fd, kGraphRate);
+	auto track = Track::open(fd, ear::SampleRate::fixed<kGraphRate>());
 	REQUIRE_FALSE(track);
 	CHECK_FALSE(track.error().empty());
 }
