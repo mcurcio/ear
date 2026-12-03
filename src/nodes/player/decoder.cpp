@@ -21,11 +21,9 @@ constexpr std::chrono::milliseconds kFullRetry = 5ms;
 
 Decoder::Decoder(DecoderParts parts)
 	: report_(parts.report), writer_(parts.writer), self_(parts.self), media_(parts.media), format_(parts.format),
-	  outputs_(parts.outputs), settings_(std::move(parts.settings)),
-	  programme_(
-		  *this, *this,
-		  ProgrammeShape{.rate = format_.rate, .outputs = outputs_, .crossfadeFrames = settings_.crossfadeFrames}),
-	  block_(static_cast<std::size_t>(kBlockFrames) * outputs_) {
+	  settings_(std::move(parts.settings)),
+	  programme_(*this, *this, ProgrammeShape{.rate = format_.rate, .crossfadeFrames = settings_.crossfadeFrames}),
+	  block_(static_cast<std::size_t>(kBlockFrames) * kStereo) {
 	programme_.setLoop(settings_.loop);
 	positionTimer_ = self_.every(kPositionPeriod, [this] { reportPosition(); });
 }
@@ -117,11 +115,6 @@ void Decoder::skipped(const std::string& name, const std::string& why) {
 	report_.raise<events::trackSkipped>(std::string_view(name), std::string_view(why));
 }
 
-void Decoder::dropsChannels(const std::string& name, std::uint32_t channels, std::uint32_t outputs) {
-	report_.raise<events::channelsDropped>(std::string_view(name), static_cast<std::int64_t>(channels),
-	                                       static_cast<std::int64_t>(outputs));
-}
-
 void Decoder::ended(bool empty) {
 	report_.set<fields::track>(std::string());
 	report_.set<fields::index>(0);
@@ -160,8 +153,8 @@ void Decoder::pump() {
 			return;
 		}
 	}
-	const std::span<const float> rest(block_.data() + static_cast<std::size_t>(blockAt_) * outputs_,
-	                                  static_cast<std::size_t>(blockFrames_ - blockAt_) * outputs_);
+	const std::span<const float> rest(block_.data() + static_cast<std::size_t>(blockAt_) * kStereo,
+	                                  static_cast<std::size_t>(blockFrames_ - blockAt_) * kStereo);
 	const std::uint32_t taken = writer_.write(rest, blockFrames_ - blockAt_, kWritePatience);
 	blockAt_ += taken;
 	if (taken > 0) {

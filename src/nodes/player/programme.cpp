@@ -43,13 +43,12 @@ struct Programme::Deck {
 	std::unique_ptr<Track> track;
 	std::string name;
 	std::size_t index = 0;
-	std::uint32_t channels = 0;
-	std::vector<float> ahead; // interleaved at `channels`
+	std::vector<float> ahead; // interleaved stereo
 	std::size_t aheadAt = 0;  // frames of `ahead` already played
 	bool ended = false;
 	std::uint64_t played = 0; // frames of this track played into the output
 
-	std::uint32_t aheadFrames() const noexcept { return static_cast<std::uint32_t>(ahead.size() / channels - aheadAt); }
+	std::uint32_t aheadFrames() const noexcept { return static_cast<std::uint32_t>(ahead.size() / kStereo - aheadAt); }
 };
 
 Programme::Programme(Library& library, Listener& listener, ProgrammeShape shape)
@@ -87,9 +86,6 @@ bool Programme::openAt(std::size_t index, std::unique_ptr<Deck>& into) {
 	deck->track = std::move(*opened);
 	deck->name = name;
 	deck->index = index;
-	deck->channels = deck->track->channels();
-	if (deck->channels > shape_.outputs && deck->channels > 1)
-		listener_.dropsChannels(name, deck->channels, shape_.outputs);
 	passPlayed_ = true;
 	listener_.started(name, index, list_.size(), deck->track->sourceRate());
 	into = std::move(deck);
@@ -131,17 +127,16 @@ void Programme::restart() {
 }
 
 void Programme::fill(Deck& deck, std::uint32_t frames) {
-	if (deck.aheadAt > 0 && deck.aheadAt * 2 >= deck.ahead.size() / deck.channels) {
-		deck.ahead.erase(deck.ahead.begin(),
-		                 deck.ahead.begin() + static_cast<std::ptrdiff_t>(deck.aheadAt * deck.channels));
+	if (deck.aheadAt > 0 && deck.aheadAt * 2 >= deck.ahead.size() / kStereo) {
+		deck.ahead.erase(deck.ahead.begin(), deck.ahead.begin() + static_cast<std::ptrdiff_t>(deck.aheadAt * kStereo));
 		deck.aheadAt = 0;
 	}
 	while (!deck.ended && deck.aheadFrames() < frames) {
 		const std::uint32_t want = std::max<std::uint32_t>(1024, frames - deck.aheadFrames());
 		const std::size_t at = deck.ahead.size();
-		deck.ahead.resize(at + static_cast<std::size_t>(want) * deck.channels);
+		deck.ahead.resize(at + static_cast<std::size_t>(want) * kStereo);
 		const std::uint32_t got = deck.track->read(std::span<float>(deck.ahead).subspan(at), want);
-		deck.ahead.resize(at + static_cast<std::size_t>(got) * deck.channels);
+		deck.ahead.resize(at + static_cast<std::size_t>(got) * kStereo);
 		if (got == 0) {
 			deck.ended = true;
 			if (!deck.track->error().empty()) listener_.skipped(deck.name, deck.track->error());
@@ -149,15 +144,13 @@ void Programme::fill(Deck& deck, std::uint32_t frames) {
 	}
 }
 
-// Adds up to `frames` of the deck's frames into `out` from frame `at`, each output its channel (a mono track on every
-// output, the channels beyond the outputs not played), weighted by the crossfade when one runs. Returns the frames
+// Adds up to `frames` of the deck's stereo frames into `out` from frame `at`, weighted by the crossfade when one runs. Returns the frames
 // the deck gave; past its end the rest is silence.
 std::uint32_t Programme::mixInto(Deck& deck, std::span<float> out, std::uint32_t at, std::uint32_t frames,
                                  bool fadingOut) {
 	fill(deck, frames);
 	const std::uint32_t given = std::min(frames, deck.aheadFrames());
-	const std::uint32_t outputs = shape_.outputs;
-	const float* in = deck.ahead.data() + deck.aheadAt * deck.channels;
+	const float* in = deck.ahead.data() + deck.aheadAt * kStereo;
 	for (std::uint32_t i = 0; i < given; ++i) {
 		float weight = 1.0f;
 		if (incoming_) {
@@ -165,14 +158,9 @@ std::uint32_t Programme::mixInto(Deck& deck, std::span<float> out, std::uint32_t
 				(static_cast<double>(fadeDone_ + i) + 0.5) / static_cast<double>(fadeLength_) * std::numbers::pi / 2.0;
 			weight = static_cast<float>(fadingOut ? std::cos(theta) : std::sin(theta));
 		}
-		float* frame = out.data() + static_cast<std::size_t>(at + i) * outputs;
-		const float* source = in + static_cast<std::size_t>(i) * deck.channels;
-		if (deck.channels == 1) {
-			for (std::uint32_t c = 0; c < outputs; ++c) frame[c] += weight * source[0];
-		} else {
-			const std::uint32_t shared = std::min(deck.channels, outputs);
-			for (std::uint32_t c = 0; c < shared; ++c) frame[c] += weight * source[c];
-		}
+		float* frame = out.data() + static_cast<std::size_t>(at + i) * kStereo;
+		const float* source = in + static_cast<std::size_t>(i) * kStereo;
+		for (std::uint32_t c = 0; c < kStereo; ++c) frame[c] += weight * source[c];
 	}
 	deck.aheadAt += given;
 	deck.played += given;
@@ -180,7 +168,7 @@ std::uint32_t Programme::mixInto(Deck& deck, std::span<float> out, std::uint32_t
 }
 
 std::expected<std::uint32_t, std::string> Programme::render(std::span<float> out, std::uint32_t frames) {
-	std::fill_n(out.begin(), static_cast<std::size_t>(frames) * shape_.outputs, 0.0f);
+	std::fill_n(out.begin(), static_cast<std::size_t>(frames) * kStereo, 0.0f);
 	std::uint32_t at = 0;
 	while (at < frames && !ended_) {
 		if (incoming_) {

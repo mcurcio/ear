@@ -64,8 +64,8 @@ inline const std::vector<NodeSettings>& validSettings(std::string_view type) {
 		// Two, differing in path, loop and crossfade, all changed in place; both folders hold no audio file
 		// (mediaFiles), so the list is empty and the node runs on, writing silence.
 		{"player",
-	     {{{"path", "album"}, {"channels", 2}, {"loop", true}, {"crossfadeS", 2.5}},
-	      {{"path", "other"}, {"channels", 2}, {"loop", false}, {"crossfadeS", 0.0}}}},
+	     {{{"path", "album"}, {"loop", true}, {"crossfadeS", 2.5}},
+	      {{"path", "other"}, {"loop", false}, {"crossfadeS", 0.0}}}},
 		{"card", {{{"card", "Pro24"}, {"playback", 2}, {"capture", 2}}}},
 		// Two, differing in every key a change makes in place, so the all-type change in place has a pair.
 		{"rtp",

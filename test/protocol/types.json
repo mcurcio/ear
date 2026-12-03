@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:8fe412d18b6aafb1\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:2c6abdcbae2e422d\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -43,7 +43,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:8fe412d18b6aafb1",
+        "typeSchemaHash": "fnv1a64:2c6abdcbae2e422d",
         "types": [
           "airplay",
           "card",
@@ -69,7 +69,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:8fe412d18b6aafb1",
+        "hash": "fnv1a64:2c6abdcbae2e422d",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -1255,30 +1255,6 @@
                 "severity": "warn"
               },
               {
-                "args": [
-                  {
-                    "kind": "text",
-                    "maxBytes": 1024,
-                    "name": "track"
-                  },
-                  {
-                    "kind": "wholeNumber",
-                    "max": 64,
-                    "min": 1,
-                    "name": "channels"
-                  },
-                  {
-                    "kind": "wholeNumber",
-                    "max": 8,
-                    "min": 1,
-                    "name": "outputs"
-                  }
-                ],
-                "code": "channels-dropped",
-                "sentence": "{track} has {channels} channels: those past {outputs} not played",
-                "severity": "info"
-              },
-              {
                 "args": [],
                 "code": "list-ended",
                 "sentence": "the list ended",
@@ -1300,18 +1276,6 @@
                 "kind": "text",
                 "mustBe": "a non-empty string",
                 "required": true
-              },
-              {
-                "change": "restart",
-                "default": 2,
-                "key": "channels",
-                "kind": "wholeNumber",
-                "max": 8,
-                "min": 1,
-                "required": false,
-                "restartReason": "a companion on a resized bank cannot be replaced in place yet",
-                "shapes": true,
-                "unit": "channels"
               },
               {
                 "change": "inPlace",
@@ -1999,7 +1963,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:8fe412d18b6aafb1",
+        "hash": "fnv1a64:2c6abdcbae2e422d",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -3185,30 +3149,6 @@
                 "severity": "warn"
               },
               {
-                "args": [
-                  {
-                    "kind": "text",
-                    "maxBytes": 1024,
-                    "name": "track"
-                  },
-                  {
-                    "kind": "wholeNumber",
-                    "max": 64,
-                    "min": 1,
-                    "name": "channels"
-                  },
-                  {
-                    "kind": "wholeNumber",
-                    "max": 8,
-                    "min": 1,
-                    "name": "outputs"
-                  }
-                ],
-                "code": "channels-dropped",
-                "sentence": "{track} has {channels} channels: those past {outputs} not played",
-                "severity": "info"
-              },
-              {
                 "args": [],
                 "code": "list-ended",
                 "sentence": "the list ended",
@@ -3230,18 +3170,6 @@
                 "kind": "text",
                 "mustBe": "a non-empty string",
                 "required": true
-              },
-              {
-                "change": "restart",
-                "default": 2,
-                "key": "channels",
-                "kind": "wholeNumber",
-                "max": 8,
-                "min": 1,
-                "required": false,
-                "restartReason": "a companion on a resized bank cannot be replaced in place yet",
-                "shapes": true,
-                "unit": "channels"
               },
               {
                 "change": "inPlace",
@@ -3930,7 +3858,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:8fe412d18b6aafb1",
+        "hash": "fnv1a64:2c6abdcbae2e422d",
         "notModified": true
       }
     },
@@ -3978,7 +3906,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:8fe412d18b6aafb1",
+    "typeSchemaHash": "fnv1a64:2c6abdcbae2e422d",
     "types": [
       "airplay",
       "card",

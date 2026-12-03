@@ -45,8 +45,6 @@ public:
 	virtual void started(const std::string& name, std::size_t index, std::size_t count, std::uint32_t sourceRate) = 0;
 	/// A track was skipped: it would not open, or it ended early on a decode error.
 	virtual void skipped(const std::string& name, const std::string& why) = 0;
-	/// A track has more channels than the outputs: the rest are not played.
-	virtual void dropsChannels(const std::string& name, std::uint32_t channels, std::uint32_t outputs) = 0;
 	/// The list ended (past its last track without `loop`, or empty): the programme renders nothing until moved.
 	virtual void ended(bool empty) = 0;
 
@@ -56,11 +54,10 @@ protected:
 
 struct ProgrammeShape {
 	SampleRate rate;               // the graph rate, the tracks' after resampling
-	std::uint32_t outputs;         // the node's channel count, 1 to 8
 	std::uint32_t crossfadeFrames; // 0 is gapless; otherwise the overlap at every change of track
 };
 
-/// The tracks of one configuration, rendered into interleaved frames over `outputs` channels at the graph rate.
+/// The tracks of one configuration, rendered into interleaved stereo frames at the graph rate.
 class Programme {
 public:
 	Programme(Library& library, Listener& listener, ProgrammeShape shape);
@@ -68,7 +65,7 @@ public:
 	Programme(const Programme&) = delete;
 	Programme& operator=(const Programme&) = delete;
 
-	/// Fills `out` (at least `frames * outputs`) with up to `frames` frames; fewer only once the list ended (0 then, until
+	/// Fills `out` (at least `frames * kStereo`) with up to `frames` frames; fewer only once the list ended (0 then, until
 	/// an action moves it). A failure (the list unreadable, or no track of a non-empty pass would play) is returned as
 	/// its words, the programme then ended.
 	std::expected<std::uint32_t, std::string> render(std::span<float> out, std::uint32_t frames);

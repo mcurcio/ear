@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -132,7 +133,7 @@ public:
 		return resetResampler();
 	}
 
-	std::uint32_t channels() const noexcept override { return channels_; }
+	std::uint32_t sourceChannels() const noexcept override { return channels_; }
 	std::uint32_t sourceRate() const noexcept override { return sourceRate_; }
 	const std::string& error() const noexcept override { return error_; }
 
@@ -141,8 +142,8 @@ public:
 		while (given < frames) {
 			if (pendingFrames() == 0 && !refill()) break;
 			const std::uint32_t take = std::min(frames - given, pendingFrames());
-			std::copy_n(pending_.begin() + static_cast<std::ptrdiff_t>(pendingAt_ * channels_), take * channels_,
-			            out.begin() + static_cast<std::ptrdiff_t>(given * channels_));
+			std::copy_n(pending_.begin() + static_cast<std::ptrdiff_t>(pendingAt_ * kStereo), take * kStereo,
+			            out.begin() + static_cast<std::ptrdiff_t>(given * kStereo));
 			pendingAt_ += take;
 			given += take;
 		}
@@ -168,18 +169,18 @@ public:
 
 private:
 	std::uint32_t pendingFrames() const noexcept {
-		return static_cast<std::uint32_t>(pending_.size() / channels_) - pendingAt_;
+		return static_cast<std::uint32_t>(pending_.size() / kStereo) - pendingAt_;
 	}
 
 	std::expected<void, std::string> resetResampler() {
 		SwrContext* swr = nullptr;
-		AVChannelLayout layout{};
-		av_channel_layout_default(&layout, static_cast<int>(channels_));
-		// Each channel stays itself: the player maps channels to its outputs (docs/node-types.md#player), so the
-		// resampler only resamples. The input layout is the decoder's own order with the same count, so no remix.
+		// Resampled and made stereo in one pass (docs/node-types.md#player): libswresample's matrix downmixes by the
+		// layout's speakers. A layout the decoder does not name (no order, or a count it disagrees with) is taken
+		// as FFmpeg's default for its channel count.
+		AVChannelLayout layout = AV_CHANNEL_LAYOUT_STEREO;
 		AVChannelLayout in{};
 		av_channel_layout_copy(&in, &codec_->ch_layout);
-		if (in.order != AV_CHANNEL_ORDER_NATIVE || in.nb_channels != layout.nb_channels) {
+		if (in.order == AV_CHANNEL_ORDER_UNSPEC || in.nb_channels != static_cast<int>(channels_)) {
 			av_channel_layout_uninit(&in);
 			av_channel_layout_default(&in, static_cast<int>(channels_));
 		}
@@ -189,6 +190,13 @@ private:
 		av_channel_layout_uninit(&layout);
 		if (rc < 0) return std::unexpected(avWords(rc));
 		swr_.reset(swr);
+		// A mono track plays at its level on both sides (libswresample's own mono matrix lowers it by 3 dB, as a centre
+		// speaker's share). Every other matrix is scaled so no output sums past full scale (a 5.1 downmix would).
+		if (channels_ == 1) {
+			constexpr std::array<double, 2> bothSides{1.0, 1.0}; // out x in: left and right each take the one channel
+			if (const int set = swr_set_matrix(swr, bothSides.data(), 1); set < 0) return std::unexpected(avWords(set));
+		}
+		av_opt_set_double(swr, "rematrix_maxval", 1.0, 0);
 		// A good sinc: 32 taps and a cut-off just under the narrower band, libswresample's documented quality knobs.
 		av_opt_set_int(swr, "filter_size", 32, 0);
 		av_opt_set_double(swr, "cutoff", 0.97, 0);
@@ -291,7 +299,7 @@ private:
 		}
 		const int room = swr_get_out_samples(swr_.get(), inFrames);
 		if (room <= 0) return;
-		pending_.resize(static_cast<std::size_t>(room) * channels_);
+		pending_.resize(static_cast<std::size_t>(room) * kStereo);
 		auto* out = reinterpret_cast<std::uint8_t*>(pending_.data());
 		const int made = swr_convert(swr_.get(), &out, room, in, inFrames);
 		if (made < 0) {
@@ -299,7 +307,7 @@ private:
 			pending_.clear();
 			return;
 		}
-		pending_.resize(static_cast<std::size_t>(made) * channels_);
+		pending_.resize(static_cast<std::size_t>(made) * kStereo);
 	}
 
 	// The data pointers of `frame` moved on by `skip` samples, planar or packed, into dropped_.

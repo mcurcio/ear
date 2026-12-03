@@ -19,7 +19,6 @@ struct DecoderParts {
 	Loop& self;           // the decoder loop: the pump reposts itself on it
 	MediaFolder& media;   // ear's, for its whole life
 	AudioFormat format;
-	std::uint32_t outputs;
 	PlayerSettings settings;
 };
 
@@ -50,7 +49,6 @@ private:
 	std::expected<std::unique_ptr<Track>, std::string> open(const std::string& name) override;
 	void started(const std::string& name, std::size_t index, std::size_t count, std::uint32_t sourceRate) override;
 	void skipped(const std::string& name, const std::string& why) override;
-	void dropsChannels(const std::string& name, std::uint32_t channels, std::uint32_t outputs) override;
 	void ended(bool empty) override;
 
 	/// Posts the pump unless it is posted already.
@@ -67,7 +65,6 @@ private:
 	Loop& self_;
 	MediaFolder& media_;
 	AudioFormat format_;
-	std::uint32_t outputs_;
 	PlayerSettings settings_;
 	Programme programme_;
 	std::vector<float> block_;

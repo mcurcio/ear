@@ -123,11 +123,12 @@ std::unique_ptr<Track> openTrack(const std::filesystem::path& path) {
 
 std::vector<float> readAll(Track& track) {
 	std::vector<float> all;
-	std::vector<float> chunk(1000 * track.channels());
+	std::vector<float> chunk(1000 * ear::nodes::player::kStereo);
 	for (;;) {
 		const std::uint32_t got = track.read(chunk, 1000);
 		if (got == 0) break;
-		all.insert(all.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(got * track.channels()));
+		all.insert(all.end(), chunk.begin(),
+		           chunk.begin() + static_cast<std::ptrdiff_t>(got * ear::nodes::player::kStereo));
 	}
 	return all;
 }
@@ -178,7 +179,7 @@ TEST_CASE("a 44.1 kHz file of each format plays at 48 kHz: still 1 kHz, its leng
 			if (c.format == 0) writeAac(path, 44100, 2, source);
 			else writeWithSndfile(path, c.format, 44100, 2, source);
 			auto track = openTrack(path);
-			CHECK(track->channels() == 2);
+			CHECK(track->sourceChannels() == 2);
 			CHECK(track->sourceRate() == 44100);
 			const auto all = readAll(*track);
 			CHECK(track->error().empty());
@@ -202,15 +203,46 @@ TEST_CASE("a file at the graph rate plays sample for sample, and a seek lands on
 	writeWithSndfile(path, SF_FORMAT_WAV | SF_FORMAT_FLOAT, kGraphRate, 1, ramp);
 	auto track = openTrack(path);
 	const auto all = readAll(*track);
-	REQUIRE(all.size() == ramp.size());
-	for (std::size_t i = 0; i < ramp.size(); i += 997) CHECK(all[i] == ramp[i]);
+	REQUIRE(all.size() == ramp.size() * 2);
+	for (std::size_t i = 0; i < ramp.size(); i += 997) {
+		CHECK(all[i * 2] == ramp[i]); // a mono track at its level on both sides
+		CHECK(all[i * 2 + 1] == ramp[i]);
+	}
 
 	REQUIRE(track->seek(1.0));
-	std::vector<float> after(10);
+	std::vector<float> after(20);
 	REQUIRE(track->read(after, 10) == 10);
-	for (std::size_t i = 0; i < 10; ++i) CHECK(after[i] == ramp[48000 + i]);
+	for (std::size_t i = 0; i < 10; ++i) CHECK(after[i * 2] == ramp[48000 + i]);
 	REQUIRE(track->seek(5.0)); // past the end: the end
 	CHECK(track->read(after, 10) == 0);
+}
+
+TEST_CASE("a 5.1 file is downmixed to stereo by its speakers, never past full scale", "[player][track]") {
+	TempFolder dir{"player-surround"};
+	const auto path = dir.path() / "surround.wav";
+	SECTION("front left alone is heard on the left only") {
+		auto samples = sine(kGraphRate, 6, 1.0);
+		for (std::size_t f = 0; f < samples.size() / 6; ++f)
+			for (std::size_t c = 1; c < 6; ++c) samples[f * 6 + c] = 0.0f;
+		writeWithSndfile(path, SF_FORMAT_WAV | SF_FORMAT_FLOAT, kGraphRate, 6, samples);
+		auto track = openTrack(path);
+		CHECK(track->sourceChannels() == 6);
+		const auto all = readAll(*track);
+		std::vector<float> left, right;
+		for (std::size_t i = 0; i < all.size(); i += 2) {
+			left.push_back(all[i]);
+			right.push_back(all[i + 1]);
+		}
+		CHECK(peak(left, 0, left.size()) > 0.1);
+		CHECK(peak(right, 0, right.size()) < 1.0e-4);
+	}
+	SECTION("every speaker at 0.9 together stays at or under 0.9") {
+		writeWithSndfile(path, SF_FORMAT_WAV | SF_FORMAT_FLOAT, kGraphRate, 6, sine(kGraphRate, 6, 1.0, 1000.0, 0.9));
+		auto track = openTrack(path);
+		const auto all = readAll(*track);
+		CHECK(peak(all, 0, all.size()) <= 0.9 + 1.0e-4);
+		CHECK(peak(all, 0, all.size()) > 0.5);
+	}
 }
 
 TEST_CASE("a file that is not audio is refused in FFmpeg's words", "[player][track]") {

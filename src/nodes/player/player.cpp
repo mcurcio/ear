@@ -19,7 +19,6 @@ Configured Player::configure(CreateOf<spec>& cx, const Checked& s) {
 	                                               .self = cx.executor(decoder),
 	                                               .media = cx.media(),
 	                                               .format = format,
-	                                               .outputs = s.get<channelsRow>(),
 	                                               .settings = settingsFrom(format, s)});
 	return cx.applied(passThrough(bankPair(fromFile, out)), std::move(decoding));
 }

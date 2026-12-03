@@ -12,7 +12,10 @@
 
 namespace ear::nodes::player {
 
-/// A file's audio at the graph rate, interleaved float at the file's own channel count. Blocking (it reads the disk and
+/// Every track comes out as stereo, left then right: the player's two outputs (docs/node-types.md#player).
+inline constexpr std::uint32_t kStereo = 2;
+
+/// A file's audio at the graph rate, as interleaved float stereo whatever the file's own channels. Blocking (it reads the disk and
 /// decodes), so it runs on the player's dedicated loop and never on a strand, the main loop or the realtime thread.
 class Track {
 public:
@@ -23,11 +26,11 @@ public:
 
 	virtual ~Track() = default;
 
-	/// The file's channel count (1 to 64), the frames' interleave.
-	virtual std::uint32_t channels() const noexcept = 0;
+	/// The file's own channel count (1 to 64), before it is made stereo.
+	virtual std::uint32_t sourceChannels() const noexcept = 0;
 	/// The file's own rate, in hertz, as its stream declares it.
 	virtual std::uint32_t sourceRate() const noexcept = 0;
-	/// Fills `out` (at least `frames * channels()` floats) with up to `frames` frames at the graph rate. Fewer only at
+	/// Fills `out` (at least `frames * kStereo` floats) with up to `frames` frames at the graph rate. Fewer only at
 	/// the end of the file, 0 once it ended. A decode error mid-file ends it as the end would, and is kept in
 	/// error() (a damaged frame FFmpeg skips is no error).
 	virtual std::uint32_t read(std::span<float> out, std::uint32_t frames) = 0;

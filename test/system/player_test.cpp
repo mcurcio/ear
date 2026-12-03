@@ -70,9 +70,9 @@ TEST_CASE("A player plays a 44.1 kHz FLAC from the media folder at the graph's 4
 	writeTones(directory.media() / "tones.flac");
 	writeGraphFile(directory, graphFileText("node player music { path \"tones.flac\"; }\n"
 	                                        "node file rec { path \"rec.wav\"; }\n"
-	                                        "route music:out.1 rec:record.left;\n"
-	                                        "route music:out.2 rec:record.right;\n"));
-	Ear ear(directory, {linkedLine("music:out.2", "rec:record.right")});
+	                                        "route music:out.left rec:record.left;\n"
+	                                        "route music:out.right rec:record.right;\n"));
+	Ear ear(directory, {linkedLine("music:out.right", "rec:record.right")});
 	ChildProcess& process = ear.process();
 	const auto wav = directory.recordings() / "rec.wav";
 	// Two seconds of sound on the left is the event the checks need.

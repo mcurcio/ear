@@ -116,9 +116,8 @@ TEST_CASE("Each built-in type declares every key once, and a value of each decla
 	CHECK(declared["airplay"] == std::vector<std::pair<std::string, ear::SettingKind>>{
 									 {"name", text}, {"airplay2", boolean}, {"volumeRangeDb", wholeNumber}});
 	CHECK(declared["file"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"path", text}});
-	CHECK(declared["player"] ==
-	      std::vector<std::pair<std::string, ear::SettingKind>>{
-			  {"path", text}, {"channels", wholeNumber}, {"loop", boolean}, {"crossfadeS", decimal}});
+	CHECK(declared["player"] == std::vector<std::pair<std::string, ear::SettingKind>>{
+									{"path", text}, {"loop", boolean}, {"crossfadeS", decimal}});
 	CHECK(declared["card"] == std::vector<std::pair<std::string, ear::SettingKind>>{
 								  {"card", text}, {"playback", wholeNumber}, {"capture", wholeNumber}});
 	CHECK(declared["rtp"] == std::vector<std::pair<std::string, ear::SettingKind>>{{"address", text},

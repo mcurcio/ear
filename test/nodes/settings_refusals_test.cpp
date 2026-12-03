@@ -124,7 +124,6 @@ TEST_CASE("File's refusals, in order", "[nodes][settings]") {
 
 TEST_CASE("Player's refusals, in order", "[nodes][settings]") {
 	constexpr std::string_view mediaText = R"(path: must be relative to the media folder, without "..")";
-	constexpr std::string_view channelsText = "channels: must be a whole number of channels, 1-8";
 	constexpr std::string_view crossfadeText = "crossfadeS: must be a number of s from 0 to 10";
 	for (const std::string_view bad : {"null", "true", "3", R"("x")", "[]"}) {
 		CHECK(says("player", bad) == R"(settings: must be an object with "path")");
@@ -137,10 +136,7 @@ TEST_CASE("Player's refusals, in order", "[nodes][settings]") {
 	CHECK(says("player", R"({"path":"/srv/a.flac"})") == mediaText);
 	CHECK(says("player", R"({"path":"a/../b"})") == mediaText);
 	CHECK(says("player", R"({"path":"albums/x"})") == accepted);
-	CHECK(says("player", R"({"path":"a","channels":0})") == channelsText);
-	CHECK(says("player", R"({"path":"a","channels":9})") == channelsText);
-	CHECK(says("player", R"({"path":"a","channels":2.5})") == channelsText);
-	CHECK(says("player", R"({"path":"a","channels":1})") == accepted);
+	CHECK(says("player", R"({"path":"a","channels":2})") == "unknown key channels"); // always stereo
 	CHECK(says("player", R"({"path":"a","loop":1})") == "loop: must be true or false");
 	CHECK(says("player", R"({"path":"a","loop":true})") == accepted);
 	CHECK(says("player", R"({"path":"a","crossfadeS":-0.1})") == crossfadeText);
@@ -148,7 +144,7 @@ TEST_CASE("Player's refusals, in order", "[nodes][settings]") {
 	CHECK(says("player", R"({"path":"a","crossfadeS":"1"})") == crossfadeText);
 	CHECK(says("player", R"({"path":"a","crossfadeS":10})") == accepted);
 	// Several problems: the first in order is told; the media rule is the type's own, after every row.
-	CHECK(says("player", R"({"path":"/a","channels":0})") == channelsText);
+	CHECK(says("player", R"({"path":"/a","crossfadeS":11})") == crossfadeText);
 	CHECK(says("player", R"({"path":7,"zeta":1})") == "unknown key zeta");
 }
 

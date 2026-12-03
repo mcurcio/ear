@@ -29,9 +29,6 @@ inline constexpr auto pathRow =
 	setting::required("path", setting::text<nonEmpty>("a non-empty string"))
 		.inPlace()
 		.help("a file, or a folder whose audio files play in name order, relative to the media folder");
-inline constexpr auto channelsRow = setting::defaulted("channels", setting::number(1, 8, "channels"), 2u)
-                                        .shapesPorts()
-                                        .restarts("a companion on a resized bank cannot be replaced in place yet");
 inline constexpr auto loopRow =
 	setting::defaulted("loop", setting::boolean(), false).inPlace().help("start the list again after its last track");
 inline constexpr auto crossfadeRow =
@@ -71,9 +68,6 @@ inline constexpr auto trackStarted =
 	event::of<"track-started">(EventSeverity::info, "playing {track}", arg::text<"track">(fields::mostOfAPath));
 inline constexpr auto trackSkipped = event::of<"track-skipped">(
 	EventSeverity::warn, "skipped {track}: {reason}", arg::text<"track">(fields::mostOfAPath), arg::text<"reason">());
-inline constexpr auto channelsDropped = event::of<"channels-dropped">(
-	EventSeverity::info, "{track} has {channels} channels: those past {outputs} not played",
-	arg::text<"track">(fields::mostOfAPath), arg::number<"channels">(1, 64), arg::number<"outputs">(1, 8));
 inline constexpr auto listEnded = event::of<"list-ended">(EventSeverity::info, "the list ended");
 } // namespace events
 
@@ -92,11 +86,11 @@ inline constexpr auto seek = action::call<"seek", seekArgs, decoder>("play the t
 } // namespace actions
 
 inline constexpr TypeSpec spec{
-	.settings = SettingsTable<pathRow, channelsRow, loopRow, crossfadeRow>{"player"},
+	.settings = SettingsTable<pathRow, loopRow, crossfadeRow>{"player"},
 	.banks = Banks<out, fromFile>{},
 	.loops = Loops<decoder>{},
 	.status = StatusTable<fields::state, fields::track, fields::index, fields::count, fields::rate, fields::position>{},
-	.events = EventTable<events::trackStarted, events::trackSkipped, events::channelsDropped, events::listEnded>{},
+	.events = EventTable<events::trackStarted, events::trackSkipped, events::listEnded>{},
 	.actions = ActionTable<actions::next, actions::previous, actions::pause, actions::resume, actions::seek>{}};
 using Checked = CheckedOf<spec>;
 
@@ -131,8 +125,9 @@ class Player {
 public:
 	explicit Player(NodeOf<spec>& node) : node_(node) {}
 
-	static Members<spec> ports(const Checked& s) {
-		return {out(members(s.get<channelsRow>())), fromFile(members(s.get<channelsRow>()))};
+	/// Stereo, always: every track is made stereo as it is resampled (docs/node-types.md#player).
+	static Members<spec> ports(const Checked&) {
+		return {out(members("left", "right")), fromFile(members("left", "right"))};
 	}
 
 	/// The media path rule (mediaPathRefused), checked at parse so the mistake is an invalid-settings error.

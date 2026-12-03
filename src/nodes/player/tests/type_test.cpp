@@ -67,7 +67,7 @@ std::unique_ptr<Harness> parsed(const ear::NodeSettings& settings, Harness::Opti
 }
 
 /// Blocks played until frame `frames`, the decoder's loop run before each and the fake clock moved on by a block's
-/// time (so the pump's retry timer fires, as a tick freeing room would wake its write on a real host): out.1's samples,
+/// time (so the pump's retry timer fires, as a tick freeing room would wake its write on a real host): out.left's samples,
 /// in order.
 std::vector<float> play(Harness& harness, std::uint32_t frames) {
 	std::vector<float> heard;
@@ -94,16 +94,14 @@ std::string text(const ear::StatusValue& value) {
 
 } // namespace
 
-TEST_CASE("Player declares out.1 to out.N, two by default, and its source's inside bank from_file", "[player]") {
+TEST_CASE("Player declares out.left and out.right, and its source's inside bank from_file", "[player]") {
 	CHECK(playerType().name() == "player");
-	auto two = parsed({{"path", "a.flac"}});
-	CHECK(two->node().ports().outputs() == std::vector<ear::PortName>{"out.1", "out.2"});
-	CHECK(two->node().ports().insideInputs() == std::vector<ear::PortName>{"from_file.1", "from_file.2"});
-	auto four = parsed({{"path", "a.flac"}, {"channels", 4}});
-	CHECK(four->node().ports().outputs().size() == 4);
+	auto harness = parsed({{"path", "a.flac"}});
+	CHECK(harness->node().ports().outputs() == std::vector<ear::PortName>{"out.left", "out.right"});
+	CHECK(harness->node().ports().insideInputs() == std::vector<ear::PortName>{"from_file.left", "from_file.right"});
 }
 
-TEST_CASE("Player refuses a path out of the media folder, and channels and crossfadeS out of range, as invalid "
+TEST_CASE("Player refuses a path out of the media folder, a crossfadeS out of range and a channels key, as invalid "
           "settings",
           "[player]") {
 	for (const std::string& path : {std::string("/srv/a.flac"), std::string("../a.flac"), std::string("x/../../a")}) {
@@ -113,7 +111,7 @@ TEST_CASE("Player refuses a path out of the media folder, and channels and cross
 		CHECK(config.error().detail == R"(path: must be relative to the media folder, without "..")");
 	}
 	CHECK_FALSE(playerType().parse("music", {{"path", ""}}));
-	CHECK_FALSE(playerType().parse("music", {{"path", "a.flac"}, {"channels", 9}}));
+	CHECK_FALSE(playerType().parse("music", {{"path", "a.flac"}, {"channels", 2}})); // always stereo
 	CHECK_FALSE(playerType().parse("music", {{"path", "a.flac"}, {"crossfadeS", 10.5}}));
 	CHECK(playerType().parse("music", {{"path", "albums/a"}, {"loop", true}, {"crossfadeS", 2.5}}));
 }
@@ -121,7 +119,7 @@ TEST_CASE("Player refuses a path out of the media folder, and channels and cross
 TEST_CASE("Player plays a file from the media folder through its source, sample for sample after the fade-in, and "
           "says so",
           "[player]") {
-	auto harness = parsed({{"path", "ramp.wav"}, {"channels", 2}});
+	auto harness = parsed({{"path", "ramp.wav"}});
 	harness->presetMedia("ramp.wav", rampWav(kRate, 0.25f));
 	harness->add();
 	harness->blockReady();
@@ -141,7 +139,7 @@ TEST_CASE("Player plays a file from the media folder through its source, sample 
 }
 
 TEST_CASE("Player plays a folder's audio files in name order, skipping others, and the list ends", "[player]") {
-	auto harness = parsed({{"path", "album"}, {"channels", 1}});
+	auto harness = parsed({{"path", "album"}});
 	harness->presetMedia("album/02.wav", rampWav(kBlock * 4, 0.5f));
 	harness->presetMedia("album/01.wav", rampWav(kBlock * 4, 0.25f));
 	harness->presetMedia("album/cover.jpg", "not audio");
@@ -160,7 +158,7 @@ TEST_CASE("Player plays a folder's audio files in name order, skipping others, a
 
 TEST_CASE("Player's next action moves to the next track, and a host with no media folder fails it", "[player]") {
 	SECTION("next") {
-		auto harness = parsed({{"path", "album"}, {"channels", 1}});
+		auto harness = parsed({{"path", "album"}});
 		harness->presetMedia("album/a.wav", rampWav(kRate, 0.25f));
 		harness->presetMedia("album/b.wav", rampWav(kRate, 0.5f));
 		harness->add();

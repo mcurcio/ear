@@ -39,7 +39,7 @@ two chained ([#crossover](#crossover)).
 | `compressor` | `in.1`..`in.N`, and with `key` `key.1`..`key.N` | `out.1`..`out.N` | none |
 | `gate` | `in.1`..`in.N`, and with `key` `key.1`..`key.N` | `out.1`..`out.N` | none |
 | `file` | `record.left`, `record.right` | none | `writer` (its sink) |
-| `player` | none | `out.1`..`out.N` | `from_file` (its source) |
+| `player` | none | `out.left`, `out.right` | `from_file` (its source) |
 | `card` | `play.1`..`play.N` (audio going to the card) | `capture.1`..`capture.M` | `to_card`, `from_card` |
 | `rtp` | none | `stream.1`..`stream.N` | `from_rtp` |
 | `sendspin` | `to.left`, `to.right` | `from.left`, `from.right` | none |
@@ -732,18 +732,17 @@ node file rec { path "take1.wav"; }
 ## `player`
 
 Plays audio files from the media folder (`--media-dir`): one file, or every audio file of a folder in name order,
-gapless or crossfaded, at the graph rate whatever each file's own rate.
+gapless or crossfaded, in stereo at the graph rate whatever each file's own rate and channels.
 
 ```conf
 node player music { path "albums/Blue"; crossfadeS 3; loop true; }
-route music:out.1 desk:play.1;
-route music:out.2 desk:play.2;
+route music:out.left desk:play.1;
+route music:out.right desk:play.2;
 ```
 
 | Key | Kind | Rule | Default | Refused with |
 |---|---|---|---|---|
 | `path` | text, required | A file, or a folder whose audio files play, relative to the media folder: non-empty, not absolute, no `..` component; changed in place | | `path: missing`, `path: must be a non-empty string`, `path: must be relative to the media folder, without ".."` |
-| `channels` | whole number | The outputs, 1 to 8; a change restarts the node | `2` | `channels: must be a whole number of channels, 1-8` |
 | `loop` | boolean | Start the list again after its last track; changed in place | `false` | `loop: must be true or false` |
 | `crossfadeS` | decimal | Each change of track overlaps the next by this long, 0 to 10 s in tenths; 0 is gapless; changed in place | `0` | `crossfadeS: must be a number of s from 0 to 10` |
 
@@ -760,8 +759,12 @@ route music:out.2 desk:play.2;
   output for a crossfade; a file has no clock of its own, so the ratio is fixed per track and nothing drifts
   ([architecture.md](architecture.md#the-timing-model), rule 5). A packet the decoder refuses as damaged is skipped, as
   players do; a read error ends the track early.
-- **Channels.** A mono track plays on every output. Otherwise a track's channel *c* plays on `out.`*c*; outputs past
-  its channels are silent, and channels past the outputs are not played, said once per track by `channels-dropped`.
+- **Stereo, always.** Outputs `out.left` and `out.right`; no inputs. libswresample makes each track stereo in the
+  pass that resamples it: a stereo track is itself, a mono one plays at its level on both sides, and one of more
+  channels is downmixed by its speakers (FFmpeg's matrix for its layout, or its default layout for the channel count
+  when the file names none), scaled so no output sums past full scale. *Why fixed:* the node plays music, which is
+  stereo; a downmix by speaker layout is right where a channel-for-channel mapping drops or misplaces channels, and
+  outputs that never change shape need no setting and no restart.
 - **Gapless and crossfade.** With `crossfadeS 0` one track's first frame follows the last's at once. Otherwise every
   change of track overlaps the two by `crossfadeS`, an equal-power fade (cosine out, sine in): at a track's end its
   last `crossfadeS` (or all of it, if shorter) overlaps the next one's start, and `next`, `previous` and the end of the
@@ -798,7 +801,6 @@ field is the decoder loop's, and belongs to the configuration (a restart resets 
 |---|---|---|
 | `track-started` | `info` | `playing {track}`, as the track's first frame is rendered |
 | `track-skipped` | `warn` | `skipped {track}: {reason}`, FFmpeg's or the folder's words |
-| `channels-dropped` | `info` | `{track} has {channels} channels: those past {outputs} not played` |
 | `list-ended` | `info` | `the list ended` |
 
 Actions ([control-port.md](control-port.md#actions), `node.invoke`), each on the decoder loop:
