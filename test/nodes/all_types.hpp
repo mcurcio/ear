@@ -59,7 +59,7 @@ inline const std::vector<NodeSettings>& validSettings(std::string_view type) {
 	       {"link", false},
 	       {"key", true}}}},
 		{"tone", {{{"freqHz", 440.0}, {"levelDb", -12.0}, {"channels", 2}}}},
-		{"airplay", {{{"name", "Kitchen"}, {"airplay2", true}}}},
+		{"airplay", {{{"name", "Kitchen"}, {"airplay2", true}, {"volumeRangeDb", 60}}}},
 		{"file", {{{"path", "a.wav"}}}},
 		{"card", {{{"card", "Pro24"}, {"playback", 2}, {"capture", 2}}}},
 		// Two, differing in every key a change makes in place, so the all-type change in place has a pair.
