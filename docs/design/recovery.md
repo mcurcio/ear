@@ -7,6 +7,47 @@ are described in `docs/architecture.md` and `docs/control-port.md`.
 
 [U] = unverified, with the test or check that settles it (section 7).
 
+## 0. Re-planned against today's code (2026-12-04)
+
+Sections 1 to 7 were written before slices 3d, 5 and 6 were built. They stand, with these changes; where this
+section and a later one disagree, this one holds.
+
+### 0.1 What the code now gives
+
+| The page assumes | As built | So |
+|---|---|---|
+| `Lifecycle` is slice 3d's (3.3) | Built: `type_spec.hpp`'s `Lifecycle{.reconfigureDeadline}`, checked at compile time against its least and most | `.recovery` is a second member beside it, checked the same way |
+| Node diagnostics on the wire are slice 5's (3.4) | Built: `node.diagnostic`, `diagnostic` records, observations and conditions (`ear.status-flapping` is a condition with a window: `docs/output-records.md`) | `ear.recovery-attempt` is an observation; `ear.health-flapping` is a condition built as `ear.status-flapping` is; `ear.readiness-missed` an observation, subject the companion |
+| The phases are 3a's | `reconfiguring` is a phase too (`docs/architecture.md#changes-in-place`) | A failure in `reconfiguring` is a failure after the node rested (it was `running` or `stopped`): the 1 s wait |
+| A retune is slice 6's (5) | Built (`docs/architecture.md#retunes`); on a failed node a change of live keys alone is a retune that seeds the next configuration and retries nothing (its table already says "skips no wait") | A retune never skips the wait; a change of a key that is not live does, as `node.start` does |
+| The type schema is slice 5's (3.3) | Built; the editor draws forms from it | `recovery` is a member of a type's schema |
+| `writer::companion` is slice 5's (3.5) | Declared and documented as not built (`docs/writing-a-node-type.md`: "a companion kind's adapter (not built") | Step R6 builds it with its first user, `rtp`'s `receiving` |
+| A card's PCM state (3.5) reads the follower watchdog | Not built (`cards-and-clock.md` 3.1) | Left with `cards-and-clock.md` 3.1; not in this slice |
+| The editor's `recovering` line (3.4) | `web/src/health.ts`'s tests already name the state | Step R4 fills it in |
+
+### 0.2 The question for the maintainer
+
+**Q-R1. Should a `card` node recover by itself before the MOTU check in section 7 is done?** The risk: a card
+that failed because its USB device is wedged is opened again on ear's main loop every 60 s, and if `snd_pcm_open`
+blocks on a wedged device, the whole of ear stalls each time, not only that node. The MOTU is known to freeze
+(the `ear-on-talos` skill). *Recommendation: no, until checked.* `card` declares `recovery::none` in step R5, so a
+card stays `failed` until asked, as today; the check on the MOTU (section 7) then decides whether it changes. Every
+other type recovers.
+
+### 0.3 The build steps
+
+Each step builds and passes the whole suite alone, and changes the library docs that describe it in the same commit.
+
+| Step | What | Visible change |
+|---|---|---|
+| **R1** | The pure machines: `NodePhase::recovering` and `NodeState::recovering`; the transitions of 3.1 (into `recovering` once a failed configuration is gone, out of it to `configuring` with cause `recovery`, skipped by a start, a restart or a change of a key that is not live, cancelled by a disable or a removal, never for a lost block, a stop held making it rest `stopped`); the attempt count and the last failure on the aggregate; the wait worked out by the aggregate (1 s doubling to 60 s after rest, 60 s before, the reset after 60 s `running`), told as an action with its length, never a timer | None: NodeHost does not yet arm the wait (the machine's tables only) |
+| **R2** | NodeHost: one main-loop timer per node carrying out R1's action; `Lifecycle::recovery` (`recovery::backoff` the default, `recovery::none`, `recovery::attempts(n)`), with its compile-time checks; `NodeHealth`'s `attempt`, `retryInMs` and `lastFailure`; the `node` record for `recovering` and the `starting: recovery attempt <n>` message; `ear.recovery-attempt`, `ear.readiness-missed` and `ear.health-flapping` | Yes: a failed node tries again by itself |
+| **R3** | The wire: feature `recovery`; `node.state`'s `attempt`, `retryInMs`, `lastFailure`; cause `recovery`; the type schema's `recovery`; `docs/control-port.md`, `test/protocol/`, `src/control/` and `web/src/protocol.ts` in one commit | Yes, for clients |
+| **R4** | The editor: `recovering`'s style, the countdown line, its actions, the polite announcement | Yes |
+| **R5** | The system tests of section 5; `card`'s policy as Q-R1 decides | Yes, for `card` if Q-R1 says so |
+| **R6** | `writer::companion` and its first user, `rtp`'s `receiving` (3.5), with `cleanup.sec` measured [U] | Yes: `rtp`'s status gains `receiving` |
+| **R7** | Words: this page deleted, what lasts in the library docs | — |
+
 ## 1. The maintainer's words that bind this slice
 
 | # | The maintainer's words | Date | What it means here |
