@@ -121,10 +121,13 @@ inline constexpr std::string_view logsFeature = "logs";
 /// The Graph's diagnostics and graph.diagnostic, ear's own that no held node carries
 /// (docs/control-port.md#graph-diagnostics).
 inline constexpr std::string_view graphDiagnosticsFeature = "graph-diagnostics";
-inline constexpr std::array<std::string_view, 16> wireFeatures{
-	"lifecycle",   "counters",        companionsFeature, nodeTextFeature,        reshapeFeature, nodeSetFeature,
-	dryRunFeature, typesFeature,      "status",          actionsFeature,         liveFeature,    gesturesFeature,
-	metersFeature, soundCardsFeature, logsFeature,       graphDiagnosticsFeature};
+/// A failed node trying again by itself: the phase and state `recovering`, health's `attempt`, `retryInMs` and
+/// `lastFailure`, the cause `recovery`, and each type schema's `recovery` (docs/control-port.md#node-health).
+inline constexpr std::string_view recoveryFeature = "recovery";
+inline constexpr std::array<std::string_view, 17> wireFeatures{
+	"lifecycle",   "counters",        companionsFeature, nodeTextFeature,         reshapeFeature, nodeSetFeature,
+	dryRunFeature, typesFeature,      "status",          actionsFeature,          liveFeature,    gesturesFeature,
+	metersFeature, soundCardsFeature, logsFeature,       graphDiagnosticsFeature, recoveryFeature};
 /// Control thread. Named params only, decoded with graph_json. Unknown method: methodNotFound;
 /// a missing, extra or mistyped key: invalidParams whose message is the JsonError
 /// ("/from/port: missing") and whose data is {"pointer"} (the JSON pointer it names). graphFile.get and

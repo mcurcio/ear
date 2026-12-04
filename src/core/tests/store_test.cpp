@@ -183,7 +183,8 @@ TEST_CASE("A refused file is narrowed before it is read", "[stores]") {
 	modeNow = [&h] { return h->storeMode(key); };
 	h->presetStore(key, "not a key", 0666);
 	h->add();
-	CHECK(h->phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(h->phase() == "recovering");
 	CHECK(failure(*h) == "start-failed: kept-porch.key: malformed: not a key");
 	REQUIRE(modeWhenJudged);
 	CHECK(*modeWhenJudged == 0600);

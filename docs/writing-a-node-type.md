@@ -369,7 +369,7 @@ twice) and a restart with an empty reason do not compile. A call's arguments
 order (each with its key, rule, required, default of its kind, `onlyWithout`, its [change mark](#change-marks) and its
 reason, a [family](#indexed-families)'s count row and maximum, and the marks above; `settingKinds()` names a family
 by its family's key), its banks in
-declaration order, its in-place deadline (`.lifecycle`), its status fields and events in
+declaration order, its in-place deadline and its recovery policy (`.lifecycle`), its status fields and events in
 declaration order ([status and events](#status-and-events)), its actions and its [meters](#meters). Everything in it views the spec's static
 storage, so it is the same every call. Nothing but the table and the spec makes it: a type writes no
 schema of its own.
@@ -442,9 +442,18 @@ Each field has one **writer**: `writer::loop(handle)`, one of the spec's own loo
 compile when a field names another), which writes it through `Report` from that loop's thread;
 `writer::rt`, the node's code on the realtime thread (a flag, number, decimal or choice, one atomic
 word each, never a text; at most 64 per type; written through `Io`,
-[below](#reporting-from-the-code)); or `writer::companion`, a companion kind's adapter (not built
-yet). A library thread with something to report posts to the loop that owns the
-field.
+[below](#reporting-from-the-code)); or `writer::companion(bank, fact)`, the engine companion on one
+of the spec's inside banks (the spec's bank of that name must be inside and face the handle's way, or
+it does not compile), whose `fact` (a `CompanionFact`) the framework copies into the field each
+time the companion tells it. The field is a flag, as every fact is; neither Report nor `Io` writes it
+(it does not compile). An engine companion's kind tells its facts through
+`EngineCompanionEvents::told`; only the RTP receiver tells one, `receiving` (`rtp`'s field:
+[node-types.md](node-types.md#rtp)), and a bank whose companion tells none leaves its field at its
+initial value. The field follows the companion that holds the bank: a change in place's replacement
+holds it from its making, so the field takes its initial value until the replacement tells, and a
+companion that takes the bank back (a change dropped before its commit point) brings back what it last
+told; what a companion says while it does not hold the bank is remembered, not copied. A library
+thread with something to report posts to the loop that owns the field.
 
 A field belongs to the configuration: the framework keeps the node's **status view**, every field at
 its initial value until written, and puts it back to every initial value when a configuration
@@ -625,7 +634,11 @@ when the type cannot take this change in place after all, which restarts the nod
 settings. A change version cannot refuse a change: the new settings are committed before it is
 called. `ChangeOf` has no `state`, `store`, `executor` or `program`: each does not
 compile. The spec's `.lifecycle = Lifecycle{.reconfigureDeadline = 30s}` (after `.loops`; 10 s
-by default) is how long a change may take; outside 1 s to 60 s it does not compile.
+by default) is how long a change may take; outside 1 s to 60 s it does not compile. Its
+`.recovery` is what the type's failed nodes do by themselves
+([architecture.md](architecture.md#recovery)): `recovery::backoff()` by default, `recovery::none()`
+to stay failed until asked (a type whose retries could harm the host), or `recovery::attempts(n)`, a
+cap of `n` in a row; a cap of 0 does not compile.
 
 **A change of ports in place** (a row that shapes the ports, marked `.inPlace()`:
 [architecture.md](architecture.md#reshapes)): the change version runs with the new ports already

@@ -19,21 +19,22 @@ Slice 3c is built but for the three pieces `slice-3c-remainder.md` keeps, none o
 (changes in place and reshapes) is built ([architecture.md](../architecture.md#changes-in-place),
 [#reshapes](../architecture.md#reshapes)); the editor's Apply with a dry run came with slice 5's settings form
 ([editor.md](../editor.md#the-settings-form)), and a reshape in place of a node with companions is in
-[architecture.md](../architecture.md#not-built-yet).
+[architecture.md](../architecture.md#not-built-yet). Slice 8 (failed nodes recovering by themselves, and status a
+companion writes) is built ([architecture.md](../architecture.md#recovery)); a card recovering by itself, and a card's
+own status, wait on `cards-and-clock.md`.
 
 | Page | Slice | What it designs | Status |
 |---|---|---|---|
 | [`slice-3c-remainder.md`](slice-3c-remainder.md) | 3c | What slice 3c left unbuilt: the `sendspin` library's log lines attributed to their node by a carried patch (S3c.7), the converter companion's set and tracked modes (T5), and dropping the carried starved-floor patch | designed; S3c.7 waits on priorities, T5 on a first user, the patch's drop on evidence from both burst shapes; the rest of slice 3c is built and in the library docs |
 | [`control-plane.md`](control-plane.md) | 5 | What slice 5 left: sendspin's first action (forgetting one pairing), status coalesced in a client's queue, and what is reserved | slice 5 is built and in the library docs but for that action, which waits on its library |
 | [`live-follow-ons.md`](live-follow-ons.md) | 6 | What slice 6 left: `file`'s `path` and `card`'s `card` changed in place (the maintainer's O6), values a node learns itself as live rows (O12) | designed in outline; slice 6 is built and in the library docs |
-| [`recovery.md`](recovery.md) | 8 | Failed nodes trying again by themselves with a backoff; `recovering` on the wire; status a companion writes | designed |
 | [`cards-and-clock.md`](cards-and-clock.md) | later | The follower watchdog and a wedged card, sound cards opened off the main loop, a clock anchored to one card, latency reported while running, the hardware checks owed | partly designed |
 
-Not built and not designed anywhere yet: routes naming a whole bank, a login on the control port, automatic card
-retry beyond slice 8 and hotplug, arm64 images, `@include` and undo in the graph file, and changing the graph frequency
+Not built and not designed anywhere yet: routes naming a whole bank, a login on the control port, card
+hotplug, arm64 images, `@include` and undo in the graph file, and changing the graph frequency
 or block size while ear runs ([architecture.md](../architecture.md#not-built-yet) keeps the list); in the framework
 itself, `node_host.cpp`'s size (about 4,100 lines) and whether each kind of resource should own its part of it behind
 the readiness list, which wants its own page after reading the file whole, and whether `ear_node_type()` should
 generate a type's one-function public header; the remaining `rtp`
-items (a "receiving" status is slice 8's) and `sendspin` items are on their types' pages
+items and `sendspin` items are on their types' pages
 ([node-types.md](../node-types.md#rtp), [node-types.md](../node-types.md#sendspin)).

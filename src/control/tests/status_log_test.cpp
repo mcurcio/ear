@@ -485,6 +485,33 @@ std::vector<std::function<void(StatusLog&, Lines&)>> fixtureCalls() {
 		                                        .reason = "cancelled",
 		                                        .handValue = -4.25});
 		},
+		// Recovery (docs/output-records.md#node): waiting to try again, then the attempt; its diagnostics.
+		[](StatusLog& log, Lines&) {
+			ear::NodeHealth told = health("desk", NodePhase::recovering, {},
+		                                  FailureReason{FailureReason::Code::engineRefused, "card lost"});
+			told.attempt = 3;
+			told.retryIn = std::chrono::seconds(4);
+			log.nodeChanged(told);
+		},
+		[](StatusLog& log, Lines&) {
+			ear::NodeCause recovery = cause(Kind::recovery);
+			recovery.attempt = 3;
+			log.nodeChanged(health("desk", NodePhase::configuring, recovery));
+		},
+		[](StatusLog& log, Lines&) {
+			const std::array fields{ear::DiagnosticField{"attempt", 3}, ear::DiagnosticField{"waitMs", 4000}};
+			log.nodeDiagnostic("desk", said("ear.recovery-attempt", "recovery attempt 3 in 4s", fields));
+		},
+		[](StatusLog& log, Lines&) {
+			const std::array fields{ear::DiagnosticField{"ms", 10000}};
+			log.nodeDiagnostic("desk",
+		                       said("ear.readiness-missed", "the card never started: Pro24", fields, "desk.playback"));
+		},
+		[](StatusLog& log, Lines&) {
+			const std::array fields{ear::DiagnosticField{"transitions", 4}, ear::DiagnosticField{"windowMs", 600000}};
+			log.nodeDiagnostic("desk",
+		                       said("ear.health-flapping", "failed after running 4 times in 10 min", fields, {}, true));
+		},
 		[](StatusLog& log, Lines&) { log.stopped(); },
 	};
 }

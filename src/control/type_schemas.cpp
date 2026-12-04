@@ -211,6 +211,20 @@ json encodeMeter(const MeterDeclaration& meter) {
 	return out;
 }
 
+/// What a type's failed nodes do by themselves (feature recovery, docs/control-port.md#type-schemas): {"kind"}, and a
+/// cap's "attempts".
+json encodeRecovery(RecoveryPolicy policy) {
+	switch (policy.kind) {
+	case RecoveryPolicy::Kind::backoff:
+		return {{"kind", "backoff"}};
+	case RecoveryPolicy::Kind::none:
+		return {{"kind", "none"}};
+	case RecoveryPolicy::Kind::attempts:
+		return {{"kind", "attempts"}, {"attempts", policy.attempts}};
+	}
+	return {{"kind", "backoff"}};
+}
+
 json encodeTypeSchema(const TypeSchema& schema) {
 	json settings = json::array();
 	for (const SettingRow* row : schema.settings) settings.push_back(encodeRow(*row));
@@ -233,6 +247,7 @@ json encodeTypeSchema(const TypeSchema& schema) {
 	        {"inputs", std::move(inputs)},
 	        {"outputs", std::move(outputs)},
 	        {"reconfigureMs", schema.reconfigureDeadline.count()},
+	        {"recovery", encodeRecovery(schema.recovery)},
 	        {"status", std::move(status)},
 	        {"events", std::move(events)},
 	        {"actions", std::move(actions)},

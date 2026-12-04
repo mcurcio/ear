@@ -43,6 +43,5 @@ it is not needed yet ([testing.md](../testing.md#the-client-queue-under-status))
 
 ### Reserved, not designed
 
-`ear.realtime-overrun` (`codeUs`, `cycleUs`); timestamped events; `writer::companion`, status a
-companion writes, which is slice 8's ([`recovery.md`](recovery.md)); the `note` record's removal once `file` moves
+`ear.realtime-overrun` (`codeUs`, `cycleUs`); timestamped events; the `note` record's removal once `file` moves
 its notes to status and events (`sendspin` and `airplay` already have).

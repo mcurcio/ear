@@ -192,7 +192,8 @@ TEST_CASE("A value that breaks its declaration fails the node with the rule's te
 		running(h);
 		newest().set<link>("sideways");
 		h.drain();
-		CHECK(h.phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(h.phase() == "recovering");
 		CHECK(h.health().reason->detail == "status link: \"sideways\" is not one of its values");
 	}
 	SECTION("a number outside its range") {
@@ -210,7 +211,8 @@ TEST_CASE("The queue holds 1024 records: more are dropped and counted, a loss ne
 	for (std::int64_t i = 1; i <= 1100; ++i) newest().set<count>(i % 2 == 0 ? 2 : 1);
 	newest().handle().lost("gone");
 	h.drain();
-	CHECK(h.phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(h.phase() == "recovering");
 	const auto dropped = std::ranges::find_if(h->diagnostics(), [](const auto& seen) {
 		return seen.code == "ear.records-dropped" && seen.subject == "queue";
 	});
@@ -345,7 +347,8 @@ TEST_CASE("A configuration whose configure failed resets the status once", "[rep
 	REQUIRE_FALSE(h.parse(NodeSettings::object()));
 	h.add();
 	h.blockReady();
-	REQUIRE(h.phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	REQUIRE(h.phase() == "recovering");
 	h.drain();
 	CHECK(std::ranges::count_if(h->reported(), [](const std::string& line) { return line.starts_with("reset"); }) == 1);
 	CHECK(std::ranges::count_if(h.statusRecord(), [](const SeenStatus& record) { return record.reset; }) == 1);

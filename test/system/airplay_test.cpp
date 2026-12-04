@@ -520,6 +520,46 @@ TEST_CASE("With airplay2 and nqptp running, an airplay node lists _raop._tcp and
 	REQUIRE(status == 0);
 }
 
+TEST_CASE("An airplay node whose shairport-sync is killed after it ran fails lost and tries again by itself a second "
+          "later, running again with a new shairport-sync",
+          "[system][airplay][recovery]") {
+	TempDirectory directory;
+	writeGraph(directory);
+	Ear ear(directory, {"node kitchen running"});
+	ChildProcess& process = ear.process();
+	// The program is ear's child: setpriv, which executes shairport-sync in its place (docs/writing-a-node-type.md#programs),
+	// so either name is the one process.
+	const auto programOf = [&] {
+		std::vector<pid_t> found;
+		const std::string parent = ") parent " + std::to_string(process.pid());
+		for (const std::string& entry : processesOf(process.pid(), "shairport-sync"))
+			if (entry.ends_with("(shairport-sync" + parent) || entry.ends_with("(setpriv" + parent))
+				found.push_back(static_cast<pid_t>(std::stol(entry)));
+		return found;
+	};
+	const std::vector<pid_t> before = programOf();
+	INFO("ear (" << process.pid() << ") printed:\n" << process.output());
+	REQUIRE(before.size() == 1);
+	const std::optional<pid_t> first = before.front();
+	const std::size_t from = process.records().size();
+	::kill(*first, SIGKILL);
+	const auto lost = process.waitForLineStartingWith("node kitchen failed lost: ", deadline);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(lost);
+	CHECK(lost->find("shairport-sync was killed by signal 9") != std::string::npos);
+	// It had run, so the cause is likely passing: the shortest wait (docs/architecture.md#recovery).
+	CHECK(process.waitForLineStartingWith("node kitchen recovering in 1s (attempt 1): ", deadline));
+	CHECK(process.waitForLine("node kitchen starting: recovery attempt 1", deadline));
+	const auto running = process.waitForRecord(
+		[](const json& r) { return r.value("msg", "") == "node kitchen running"; }, deadline, from);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(running);
+	const std::vector<pid_t> now = programOf();
+	REQUIRE(now.size() == 1);
+	CHECK(now.front() != *first);
+	REQUIRE(ear.stop() == 0);
+}
+
 TEST_CASE("With airplay2 and no nqptp, an airplay node fails start-failed in shairport-sync's own words",
           "[system][airplay][nqptp]") {
 	TempDirectory directory;
@@ -537,9 +577,10 @@ TEST_CASE("With airplay2 and no nqptp, an airplay node fails start-failed in sha
 	REQUIRE(ear.stop() == 0);
 }
 
-TEST_CASE("With airplay2, nqptp stopping removes the node's channel, and ear ends shairport-sync and fails the node "
-          "lost in the removal's words, and once nqptp runs again node.restart brings it back running and listed",
-          "[system][airplay][nqptp]") {
+TEST_CASE(
+	"With airplay2, nqptp stopping removes the node's channel, and ear ends shairport-sync and fails the node "
+	"lost in the removal's words, then its own retry fails without nqptp and node.restart brings it back once it runs",
+	"[system][airplay][nqptp]") {
 	Nqptp nqptp(nqptpDeadline);
 	TempDirectory directory;
 	writeAirplay2Graph(directory);
@@ -555,7 +596,16 @@ TEST_CASE("With airplay2, nqptp stopping removes the node's channel, and ear end
 	CHECK(lost);
 	CHECK(processesOf(process.pid(), "shairport-sync") == std::vector<std::string>{});
 
-	// The operator's recovery (docs/node-types.md#airplay-2-and-nqptp): nqptp started again, then node.restart.
+	// It had run, so it tries again by itself after 1 s; without nqptp that attempt fails before it rests, so it then
+	// waits 60 s (docs/architecture.md#recovery). Once it waits, nothing of it runs until asked or that minute ends.
+	REQUIRE(process.waitForLineStartingWith("node kitchen recovering in 1s (attempt 1): ", deadline));
+	const auto waiting = process.waitForLineStartingWith("node kitchen recovering in 60s (attempt 2): ", deadline);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(waiting);
+	CHECK(processesOf(process.pid(), "shairport-sync") == std::vector<std::string>{});
+
+	// The operator's quicker way back (docs/node-types.md#airplay-2-and-nqptp): nqptp started again, then
+	// node.restart, which skips the wait.
 	Nqptp again(nqptpDeadline);
 	const std::size_t from = process.records().size();
 	Rpc rpc(ear.port());

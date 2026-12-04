@@ -100,7 +100,8 @@
   color: var(--pb-muted);
 }
 
-.inspector-line {
+.inspector-line,
+.inspector-last-failure {
   margin: 4px 0 0;
   font-size: var(--pb-text-sm);
   color: var(--pb-muted);

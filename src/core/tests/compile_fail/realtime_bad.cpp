@@ -21,15 +21,17 @@ constexpr auto worker = loop::strand<"worker">;
 constexpr std::string_view modes[] = {"quiet", "loud"};
 constexpr auto level = status::number<"level">(writer::rt, 0, 10);
 constexpr auto connected = status::flag<"connected">(writer::loop(worker));
+constexpr auto fromWire = bank::insideInput<"from_wire">;
+constexpr auto heard = status::flag<"heard">(writer::companion(fromWire, CompanionFact::receiving));
 constexpr auto modeArg = arg::choice<"mode">(modes);
 constexpr auto clipped =
 	event::of<"clipped">(EventSeverity::warn, "clipped {n} in {mode}", arg::number<"n">(0, 100), modeArg);
 constexpr auto said = event::of<"said">(EventSeverity::info, "said {what}", arg::text<"what">());
 constexpr auto overrun = log::code<"overrun">(LogLevel::debug, "overrun by {n}", arg::number<"n">(0, 100));
 constexpr TypeSpec spec{.settings = table,
-                        .banks = Banks<in, out>{},
+                        .banks = Banks<in, out, fromWire>{},
                         .loops = Loops<worker>{},
-                        .status = StatusTable<level, connected>{},
+                        .status = StatusTable<level, connected, heard>{},
                         .events = EventTable<clipped, said>{},
                         .logCodes = LogCodes<overrun>{}};
 
@@ -90,8 +92,14 @@ struct Probe {
 #ifdef EAR_CASE_report_of_other_spec
 		report.set<otherLevel>(3);
 #endif
+#ifdef EAR_CASE_report_set_companion_field
+		// A companion's field is the framework's copy of its fact.
+		report.set<heard>(true);
+#endif
 	}
-	static Members<spec> ports(const CheckedOf<spec>&) { return {in(members(1)), out(members(1))}; }
+	static Members<spec> ports(const CheckedOf<spec>&) {
+		return {in(members(1)), out(members(1)), fromWire(members(1))};
+	}
 	Configured configure(CreateOf<spec>& cx, const CheckedOf<spec>&) {
 #ifdef EAR_CASE_pass_through_with_rt
 		// A pass-through writes no rt field and no log code: the spec could never be served.

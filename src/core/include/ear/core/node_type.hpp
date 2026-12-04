@@ -98,6 +98,18 @@ struct FailureReason {
 	friend bool operator==(const FailureReason&, const FailureReason&) = default;
 };
 std::string_view failureCode(FailureReason::Code code) noexcept; // "engine-refused" | "start-failed" | "lost"
+/// What a type's failed node does by itself (docs/architecture.md#recovery): try again after a wait (backoff, the
+/// default), never (none), or at most `attempts` times in a row (a cap), after which it stays failed until asked.
+struct RecoveryPolicy {
+	enum class Kind { backoff, none, attempts };
+	Kind kind = Kind::backoff;
+	std::uint32_t attempts = 0; // Kind::attempts only: at least 1
+	/// Whether recovery attempt `attempt` (from 1, counted since the node last ran unbroken) may be made.
+	constexpr bool allows(std::uint32_t attempt) const noexcept {
+		return kind == Kind::backoff || (kind == Kind::attempts && attempt <= attempts);
+	}
+	friend bool operator==(const RecoveryPolicy&, const RecoveryPolicy&) = default;
+};
 struct AudioFormat {
 	SampleRate rate;
 	std::uint32_t maxBlock;
@@ -271,6 +283,10 @@ public:
 	/// Call `action` (its index in actionsDeclared, a call), on its loop's thread with the loop's state and the
 	/// arguments its table's walk made: the handler's answer. NodeHost calls it only for a call.
 	virtual std::expected<void, std::string> runCall(std::size_t action, void* state, CheckedSettings&& args) const;
+	/// What the node does by itself once it failed (docs/architecture.md#recovery): its spec's `.lifecycle.recovery`
+	/// (backoff unless the spec says otherwise). A config written without a spec, which only a test makes, never
+	/// recovers unless it says so here.
+	virtual RecoveryPolicy recovery() const noexcept { return {RecoveryPolicy::Kind::none}; }
 };
 /// How one setting is written in the graph file: the keeper reads it with knobly's reader of this
 /// kind and writes a JSON value of this kind back. The one home of each key's kind.
@@ -297,8 +313,9 @@ struct SettingDeclaration {
 	SettingKind kind;
 };
 /// What a type declares, as the control port's types.get says it (docs/writing-a-node-type.md#the-type-schema): its name, its
-/// setting rows in the walk's order, its banks in declaration order, its in-place deadline, and its status fields,
-/// events, actions and meters in declaration order. Every member views static storage (the type's spec), so a schema outlives nothing.
+/// setting rows in the walk's order, its banks in declaration order, its in-place deadline, its status fields, events,
+/// actions and meters in declaration order, and what its failed nodes do by themselves. Every member views static
+/// storage (the type's spec), so a schema outlives nothing.
 struct TypeSchema {
 	std::string_view name;
 	std::span<const SettingRow* const> settings;
@@ -308,6 +325,7 @@ struct TypeSchema {
 	std::span<const EventDeclaration> events{};
 	std::span<const ActionDeclaration> actions{};
 	std::span<const MeterDeclaration> meters{};
+	RecoveryPolicy recovery{};
 };
 namespace spec_detail {
 template <const auto& Spec, class Type> class SpecNodeType; // lifecycle.hpp
@@ -347,6 +365,8 @@ public:
 	/// How long a change in place may take before it falls back to a restart (the spec's `.lifecycle`:
 	/// docs/architecture.md#changes-in-place).
 	std::chrono::milliseconds reconfigureDeadline() const noexcept { return reconfigureDeadline_; }
+	/// What the type's failed nodes do by themselves (the spec's `.lifecycle`: docs/architecture.md#recovery).
+	RecoveryPolicy recovery() const noexcept { return recovery_; }
 	/// The type's schema, from its spec's table and banks: the same every call; pure.
 	TypeSchema schema() const noexcept;
 
@@ -357,7 +377,7 @@ private:
 	                  std::span<const BankDeclaration> banks = {},
 	                  std::span<const StatusDeclaration* const> status = {},
 	                  std::span<const EventDeclaration> events = {}, std::span<const ActionDeclaration> actions = {},
-	                  std::span<const MeterDeclaration> meters = {}) noexcept;
+	                  std::span<const MeterDeclaration> meters = {}, RecoveryPolicy recovery = {}) noexcept;
 	/// The one customisation point. Called only with what the table's walk made.
 	virtual MadeConfig makeConfig(const NodeName& node, CheckedSettings settings) const = 0;
 	const AnySettingsTable* table_;            // static storage: the spec's table
@@ -368,5 +388,6 @@ private:
 	std::span<const EventDeclaration> events_;         // static storage: the spec's EventTable::declared
 	std::span<const ActionDeclaration> actions_;       // static storage: the spec's ActionTable::declared
 	std::span<const MeterDeclaration> meters_;         // static storage: the spec's MeterTable::declared
+	RecoveryPolicy recovery_;
 };
 } // namespace ear

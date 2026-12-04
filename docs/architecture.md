@@ -733,6 +733,7 @@ standard output show.
 | `disabled` | `disabled` | Silent, with no configuration |
 | `failed` | `failed` | Torn down after a failure; `reason` says why |
 | `reconfiguring` | `reconfiguring` | Applying new settings in place, from `running` or `stopped`, without a restart ([changes in place](#changes-in-place)) |
+| `recovering` | `recovering` | Failed, its configuration gone, waiting to try again by itself; `reason` says why it failed ([recovery](#recovery)) |
 
 `added`, `configured` and `starting` normally last milliseconds. **What the graph wants** of a
 node (`wanted`) is `disabled` when its block in `ear.conf` says `disabled true;`, else `stopped`
@@ -1036,9 +1037,10 @@ the block does it). The plan's `NodeChange` carries the ports before and after.
 
 ### Failures
 
-A failure tears the node's configuration down at once and keeps its block and routes; the node
-stays `failed` until asked (`node.start` or `node.restart`, which retry it, a change of a key that
-is not live ([retunes](#retunes)), or its removal). Recovery that retries by itself is not built yet.
+A failure tears the node's configuration down at once and keeps its block and routes; the node is
+`failed` while its configuration closes. Then it [recovers](#recovery) by itself, unless its type
+says otherwise; one that does not stays `failed` until asked (`node.start` or `node.restart`, which
+retry it, a change of a key that is not live ([retunes](#retunes)), or its removal).
 
 | Code | When |
 |---|---|
@@ -1048,6 +1050,56 @@ is not live ([retunes](#retunes)), or its removal). Recovery that retries by its
 
 A lost **block** is final (`blockLost: true`): the node cannot be restarted (`not-restartable`,
 reason `block-lost`) until it is removed and added again or ear restarts.
+
+### Recovery
+
+Once a failed node's configuration is gone (or leaked at the close deadline), the node is
+`recovering`: it waits, then is configured again from empty with its newest settings (cause
+`recovery`, with its `attempt`), resting `stopped` if a stop is held. Each node keeps its own
+wait on a main-loop timer, so one node's backoff never delays another's.
+
+- **The wait** is keyed on when the failure came, never on its code. After the node had rested
+  (`running`, `stopped`, or `reconfiguring` from either): 1 s, doubling to 60 s. Before it rested
+  (a path that cannot open, a claim refused, a companion never ready): 60 s from the first attempt,
+  so a cause fixed by hand is picked up within a minute without hammering the host. Once the node
+  has run a minute unbroken, the attempt count and the wait reset; a change in place begins the
+  minute again, as it begins a new run. The count is the node's: a disable and an enable keep it
+  (only a removal starts it afresh), so a node enabled again that soon fails waits where it left
+  off. An enable whose configuration fails is retried as any start that fails. It never gives up: an operator
+  who does not want it disables the node. A node that fails at a steady rate just past its reset
+  (every 61 s) never waits longer than the first wait, writes a `node` record a minute, and
+  `ear.health-flapping` names it.
+- **The operator's word skips it**: `node.start`, `node.restart` and a change of a key that is not
+  live configure at once, keeping the count; a [retune](#retunes) skips nothing. A disable or a
+  removal cancels the wait. The count goes up when a wait begins, so a wait skipped this way still
+  counts as an attempt toward `recovery::attempts(n)`.
+- **Never recovering**: a node whose block was lost (final), a disabled node, and every node once
+  the data loop is wedged. A failed node whose policy or spent cap means no attempt of its own will
+  come says so on the wire (`waitsForStart`, [control-port.md](control-port.md#node-health)); one
+  with a lost block, or on a wedged loop, does not, since no start retries it. One window is not
+  closed: ear judges the loop wedged only when a barrier is overdue (about 5 s), so an attempt that
+  falls between a node's code hanging on the data thread and that judgment configures, links and
+  invokes into the hung loop, and blocks the main loop for good (only the
+  [watchdog](#bounds-the-wedged-data-loop-and-the-watchdog) says so). An operator's restart had the
+  same window; recovery makes it reachable unasked.
+- **A type's policy** (`Lifecycle::recovery`,
+  [writing-a-node-type.md](writing-a-node-type.md#the-spec)) is `recovery::backoff()` unless the
+  type says `recovery::none()` (failed until asked) or `recovery::attempts(n)` (at most `n` in a row,
+  then failed until asked).
+- **Seen**: the health's `attempt`, `retryIn` and `retryAt` (when its attempt is due, on the timers' clock, so the
+  control port sends what is left) while recovering, and `lastFailure` in every phase after the first failure; a `node` record on entering `recovering` and `starting: recovery attempt
+  <n>` when it tries; `ear.recovery-attempt` for each wait, and `ear.health-flapping` while it keeps
+  failing after running ([output-records.md](output-records.md#diagnostic)).
+
+*Why the wait keys on the phase:* a node that ran and died hit something passing (a library that
+crashed, a card unplugged), worth trying again soon; one that never started has a cause in its
+settings or the host, which a retry every second would only repeat. *Why never giving up is safe:*
+the internal clock always drives and every card follows it ([the timing model](#the-timing-model)),
+and each node's failure and retries are its own ([isolation](#isolation)), so a node that keeps
+failing costs only its own audio. The exceptions declare `recovery::none()`: `card`, whose retry
+could stall ear itself ([node-types.md](node-types.md#card) says why), and `file`, whose retry would
+reopen its recording and truncate what it had written ([node-types.md](node-types.md#file)). The
+waits and the flapping threshold are first choices, to be tuned on the hardware.
 
 ### Fades
 
@@ -1330,7 +1382,7 @@ of the process: the record, not the process's end, says when ear's stop is done.
 
 These are designed or wanted but not in the code: routes naming a whole bank; a reshape in
 place of a configuration with companions ([reshapes](#reshapes): the companions on resized inside banks would be
-replaced make-before-break, each new one handed over in one invoke, so a bank never holds two at once); recovery of failed nodes; sound cards opened off the main loop; an internal
+replaced make-before-break, each new one handed over in one invoke, so a bank never holds two at once); sound cards opened off the main loop; an internal
 clock anchored to one card; serving PipeWire's socket (for a program that can only be a PipeWire client; its nodes would be engine companions, marked by the socket's peer credentials); a login on port 7777; automatic card retry and hotplug; `@include`; undo; changing the graph
 frequency or block size while ear runs; arm64 images (which wait on a port added to a running block on the data loop: [engine.md](engine.md#the-one-data-loop-and-invokes)); a fault caught at the callback boundary
 failing only the node that owns it (today it ends the process); the `sendspin` library's log lines attributed to their node;

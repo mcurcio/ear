@@ -111,6 +111,17 @@ inline std::optional<int> waitForStop(ChildProcess& ear) {
 	return ear.waitForExit(exitDeadline);
 }
 
+/// A record's `t`, UTC to the microsecond (docs/output-records.md#the-envelope).
+using RecordTime = std::chrono::sys_time<std::chrono::microseconds>;
+
+inline std::optional<RecordTime> recordTime(const json& record) {
+	std::istringstream text(record.value("t", ""));
+	RecordTime t;
+	text >> std::chrono::parse("%FT%TZ", t);
+	if (!text) return std::nullopt;
+	return t;
+}
+
 /// How long ear took between two of its records, by their own order and `t`: from the first whose msg `from` accepts to
 /// the first after it whose msg `to` accepts. `t` is UTC wall time (docs/output-records.md#the-envelope), the only
 /// time a record carries; a clock step inside a test's few seconds is no realistic risk, and a negative span is
@@ -118,20 +129,13 @@ inline std::optional<int> waitForStop(ChildProcess& ear) {
 inline std::optional<std::chrono::microseconds> recordsSpan(const ChildProcess& ear,
                                                             const std::function<bool(const std::string&)>& from,
                                                             const std::function<bool(const std::string&)>& to) {
-	const auto timeOf = [](const json& record) -> std::optional<std::chrono::sys_time<std::chrono::microseconds>> {
-		std::istringstream text(record.value("t", ""));
-		std::chrono::sys_time<std::chrono::microseconds> t;
-		text >> std::chrono::parse("%FT%TZ", t);
-		if (!text) return std::nullopt;
-		return t;
-	};
 	const auto& records = ear.records();
 	const auto first = std::ranges::find_if(records, [&](const json& r) { return from(r.value("msg", "")); });
 	if (first == records.end()) return std::nullopt;
 	const auto last = std::find_if(first + 1, records.end(), [&](const json& r) { return to(r.value("msg", "")); });
 	if (last == records.end()) return std::nullopt;
-	const auto begun = timeOf(*first);
-	const auto ended = timeOf(*last);
+	const auto begun = recordTime(*first);
+	const auto ended = recordTime(*last);
 	if (!begun || !ended) return std::nullopt;
 	return *ended - *begun;
 }
@@ -189,17 +193,6 @@ inline std::ostream& operator<<(std::ostream& out, const LostCycles& lost) {
 	for (const auto& [name, node] : lost.nodes)
 		out << "; node " << name << " missed " << node.missed << ", overran " << node.overruns;
 	return out;
-}
-
-/// A record's `t`, UTC to the microsecond (docs/output-records.md#the-envelope).
-using RecordTime = std::chrono::sys_time<std::chrono::microseconds>;
-
-inline std::optional<RecordTime> recordTime(const json& record) {
-	std::istringstream text(record.value("t", ""));
-	RecordTime t;
-	text >> std::chrono::parse("%FT%TZ", t);
-	if (!text) return std::nullopt;
-	return t;
 }
 
 /// The wall clock as records read it.

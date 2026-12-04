@@ -227,7 +227,8 @@ TEST_CASE("Rtp: a receiver that never runs fails the node engine-refused after 5
 	harness->advance(std::chrono::milliseconds(4'999));
 	CHECK(harness.phase() == "configuring");
 	harness->advance(std::chrono::milliseconds(1));
-	CHECK(harness.phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(harness.phase() == "recovering");
 	REQUIRE(harness.health().reason);
 	CHECK(harness.health().reason->code == ear::FailureReason::Code::engineRefused);
 	CHECK(harness.health().reason->detail == "the RTP receiver never ran (UDP port 6000 held?)");
@@ -265,6 +266,54 @@ bool toldStopping(Harness& harness) {
 	                           [](const ear::NodeHealth& one) { return one.phase == ear::NodePhase::stopping; });
 }
 } // namespace
+
+TEST_CASE("Rtp: receiving is what its receiver tells, a status the framework copies, never its health",
+          "[rtp][status]") {
+	auto harness = runningOk(settingsWith());
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false)); // nothing told yet: its initial value
+	harness->told("from_rtp", ear::CompanionFact::receiving, true);
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(true));
+	harness->told("from_rtp", ear::CompanionFact::receiving, false);
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
+	// No sender is not a failure: the node runs on, silent.
+	CHECK(harness.phase() == "running");
+	// A restart makes a new receiver and puts the field back to its initial value until that one tells.
+	harness->told("from_rtp", ear::CompanionFact::receiving, true);
+	harness.drain();
+	REQUIRE(harness.restart().has_value());
+	harness.ready(rtp::fromRtp);
+	harness.drain();
+	CHECK(harness.phase() == "running");
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
+}
+
+TEST_CASE("Rtp: receiving follows the receiver that holds the bank, never a dropped replacement's word",
+          "[rtp][status][reconfigure]") {
+	auto harness = runningOk(settingsWith());
+	harness->told("from_rtp", ear::CompanionFact::receiving, false); // no sender on the old port
+	harness.drain();
+	REQUIRE(harness.status<rtp::receiving>() == ear::StatusValue(false));
+	REQUIRE(harness.change(settingsWith({{"port", 5006}})) == ear::NodeOutcome::reconfigure);
+	REQUIRE(harness.phase() == "reconfiguring");
+	// The replacement holds the bank from its making: it told nothing yet, so the field is its initial value.
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
+	harness->told("from_rtp", ear::CompanionFact::receiving, true); // the module's own "true" before any packet
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(true));
+	// A newer change back to the applied port supersedes it before its commit point. The replacement that said true
+	// goes, and every rtp change attaches a receiver of its own, so a third one holds the bank: it has told nothing,
+	// so the field is its initial value again, never the dropped replacement's true.
+	const auto made = harness->companions().size();
+	REQUIRE(harness.change(settingsWith()) != ear::NodeOutcome::restart);
+	harness.drain();
+	REQUIRE(harness->companions().size() == made + 1);
+	CHECK(harness->companions()[made - 1].destroyed);
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
+}
 
 TEST_CASE("Rtp: a port changed in place replaces the receiver make-before-break, stream held until the new one is "
           "ready, the old one destroyed then",
@@ -323,7 +372,8 @@ TEST_CASE("Rtp: channels still restarts, and a refused new port falls back to a 
 			       one.cause->reason == ear::NodeCause::FellBack::resourceRefused;
 		});
 		CHECK(stopped != harness->healths().end());
-		CHECK(harness.phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(harness.phase() == "recovering");
 		CHECK(harness.health().reason->detail.find("5006") != std::string::npos);
 	}
 }

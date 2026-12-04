@@ -232,6 +232,9 @@ public:
 	/// The engine companion on `bank` is lost: the node fails engine-refused with `detail`. std::logic_error for a sink
 	/// or a source, which the framework never loses (their type's code says lost through the node's handle).
 	void lose(std::string_view bank, std::string detail);
+	/// The engine companion on `bank` tells a fact of its kind (EngineCompanionEvents::told), as an RTP receiver tells
+	/// receiving. std::logic_error for a sink or a source, or when no engine companion on `bank` is alive.
+	void told(std::string_view bank, CompanionFact fact, bool value);
 	/// With autoComplete off: every fade-out waiting is acknowledged (its faded outputs at zero at once, as a block not
 	/// processing acknowledges them); the oldest request posted (a drive or a silence) completes. std::logic_error when
 	/// none waits: a cycle that ended a fade-out at zero acknowledged it, and a drive applied while it waited cancelled

@@ -35,8 +35,11 @@ inline constexpr auto play = bank::input<"play">;
 inline constexpr auto capture = bank::output<"capture">;
 inline constexpr auto fromCard = bank::insideInput<"from_card">;
 inline constexpr auto toCard = bank::insideOutput<"to_card">;
+/// A card never recovers by itself (docs/node-types.md#card): reopening a wedged USB device on ear's main loop may block
+/// the whole of ear, which is not checked on the hardware yet.
 inline constexpr TypeSpec spec{.settings = SettingsTable<cardRow, playbackRow, captureRow>{"card"},
-                               .banks = Banks<play, capture, fromCard, toCard>{}};
+                               .banks = Banks<play, capture, fromCard, toCard>{},
+                               .lifecycle = Lifecycle{.recovery = recovery::none()}};
 using Checked = CheckedOf<spec>;
 
 struct Card {

@@ -243,7 +243,8 @@ subject, chosen by the selection (`selection.ts`, `selection.test.ts`):
   running into the diagnostics and the log around it: the inspector's widgets want structured areas of their own;
 - one node: **Node**: its name and type, its state pill as the box draws it, its line, the
   how long it has been in its phase (patchbay's `RelativeTime` of its `since`: "for 3 minutes", the time itself its
-  tooltip), the lifecycle bar (patchbay's `ButtonGroup`: the buttons joined in one row, one Tab stop with the arrow
+  tooltip), with feature `recovery` its newest failure once it is past it ("last failed: `start-failed` cannot open
+  nope/u.wav, 3 minutes ago", from `lastFailure`; while failed or recovering, its line says it), the lifecycle bar (patchbay's `ButtonGroup`: the buttons joined in one row, one Tab stop with the arrow
   keys between them; a refusal shown under it as well as in a toast), its type's
   actions ([below](#actions)), its settings form ([below](#the-settings-form)) or, by the Form/Text
   choice, its knobly box (or JSON settings), its status, its ports with a "Connect to" choice each
@@ -427,6 +428,12 @@ A node gone whose sinks dropped frames over its whole life (`node.gone`'s `dropp
 dropped-frames 4096 frames dropped over its life", `notices.ts`'s `noticeOfGone`), as nothing else says it once the
 node is gone; the deprecated `node.stopped` before it says the same and raises none, and a node that dropped nothing
 raises none.
+
+A node that enters `recovering` (feature `recovery`) raises an info toast about it, read when the reader is free
+(`desk failed, retrying in 4 s (attempt 3): engine-refused card lost`), only as it enters that phase (`editor.ts`
+passes the phase it had before the `node.state`), never for another `node.state` while it stays there. Its key is its
+node, so a node that fails again within 5 s counts that toast up rather than raising another: at most one per node per
+5 s.
 
 A change in place that could not finish raises a warning toast of its own, about its node, from the `node.state` that
 begins its fallback (`fpp could not apply port in place, so it restarted: fell-back deadline 10s passed`): the node
@@ -1030,8 +1037,8 @@ may not change).
 
 - **The state is a stripe and a pill.** NodeBox's 4 px stripe down the box's left edge and a pill in its status slot
   (patchbay's `Pill`: a dot and the word, with a failure's code after it in monospace, `StatePill.tsx`) take the
-  state's tone (`health.ts`'s `stateTone`): ok running, warn starting, stopping and an unknown state, err failed,
-  quiet stopped, off disabled, and the accent reconfiguring. The word is always there, so the state is never colour
+  state's tone (`health.ts`'s `stateTone`): ok running, warn starting, stopping, recovering and an unknown state, err
+  failed, quiet stopped, off disabled, and the accent reconfiguring. The word is always there, so the state is never colour
   alone. A failed box (`failed`) has an `--pb-err` border and its header on `--pb-err-soft`, its line in `--pb-err`. A
   disabled one (`disabled`) has a dashed border, a hatched stripe and muted words. `configuring` pulses the dot only,
   never the text, and not at all under reduced motion (the Pill's `pulse`).
@@ -1173,10 +1180,26 @@ enabled buttons; its tests cover every phase. The rules it follows:
   names the keys it applies and those next ("reconfiguring port; latencyMs next"), and Start is
   off while it lasts. Stop, Restart and Disable stay on, each saying what it does to the change:
   "ends the change and stops", "ends the change and restarts", "ends the change and disables".
+- **A recovering node is not given up on** (feature `recovery`, [architecture.md](architecture.md#recovery)): `warn`,
+  never `failed`'s `err`, its dot pulsing while it waits. Its line counts down to its attempt with the failure it is in
+  ("retry in 4 s (attempt 3): card lost", then "retrying (attempt 3): card lost" once due). `retryInMs` is what was
+  left when ear sent the message, so the graph store stamps the instant the wait ends, on the browser's monotonic
+  clock (a step of its wall clock moves no wait), as that message arrives (`GraphStore.retryLeftMs`), and the box and
+  the panel both count down from that one stamp: a page loaded or a panel opened mid-wait says what the box says. Only
+  a message that tells the wait stamps it again (a snapshot, a `node.state` about the node, or one whose `retryInMs`,
+  `attempt` or `since` differ); its counters, status, companions, settings, a diagnostic or a gesture keep the stamp,
+  since they copy a `retryInMs` that is stale by then. Each view redraws at its next whole second (`useRetryLeft`).
+  Start and Restart try now ("try now": a retry, the wait skipped), Stop makes its attempt rest stopped, and once asked
+  the line says so ("retry in 4 s (attempt 3), then rests stopped: card lost") and Stop is off; Disable stays on; it
+  has no configuration, so no type action. A failed node that will not try again by itself says so on its line
+  ("cannot open hw:CARD=MOTU; waits for Start") only when ear says `waitsForStart` (its type never does, `card`'s or
+  `file`'s, or its cap of attempts is spent), so no one waits for an attempt that will not come; nothing stands in
+  for ear's word, since a node of such a type can also fail where Start does not help (a wedged loop).
 - **The box always says why a node is silent:** what it waits for (from `waitingFor`: "waiting for
   fpp.rtp", "waiting for the previous desk to stop", "waiting for the engine"), why it is
   stopping or configuring (from `cause`: "restarting: settings changed (card)", "restarting: ports
-  changed (playback)", "configuring: trying again", "restarting: could not apply port in place"),
+  changed (playback)", "configuring: trying again", "configuring: recovery attempt 2", "restarting: could not
+  apply port in place"),
   or a failure's detail.
 - **Fast phases do not flicker:** a starting phase's line shows only once the editor has seen the
   phase for 250 ms, measured on the browser's clock, never against the server's `since`.
@@ -1184,7 +1207,7 @@ enabled buttons; its tests cover every phase. The rules it follows:
   node reads zeros, which its meters show. One node's phase changes nothing on another's box.
 - **Actions follow the phase:** nothing while `stopping`; Start and Restart are refused when the
   block is lost (`blockLost`: restart ear); Start, Stop and Restart are refused while disabled
-  ("enable it first"); a failed node offers Start ("try again"). A phase this editor does not know
+  ("enable it first"); a failed node offers Start ("try again"), a recovering one Start and Restart ("try now"). A phase this editor does not know
   is drawn by its word and offers only what cannot harm.
 
 ## Companions
@@ -1251,7 +1274,8 @@ a diagnostic is drawn by its own words.
 - **A badge per active diagnostic** in the box's footer, before the companions: patchbay's
   `Badge` in the warn tone with its `WarnMark`, its words from its code and subject ("flapping: connection"; an
   unknown code by its own name with the `ear.` dropped), its tooltip the diagnostic's sentence, how often, and for
-  flapping its threshold. An observation is never badged. The warning sign is hidden from screen readers; the list is
+  a status field's flapping its threshold ("11 changes in 10 s"; `ear.health-flapping`'s sentence already says how
+  many failures in how long). An observation is never badged. The warning sign is hidden from screen readers; the list is
   labelled "diagnostics", so flapping is never shown by colour alone.
 - **The node panel** lists every status field in words (a flag yes or no, `null` unknown, a number at its field's
   `decimals` with its `unit` after it, "48000 Hz", `activity.ts`'s `valueWords`; the box's fields and callouts the

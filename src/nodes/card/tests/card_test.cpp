@@ -3,6 +3,8 @@
 // docs/writing-a-node-type.md#testing-a-type: named inside banks, the framework's pass-through, its class over a real
 // NodeHost). The engine side of a card (AlsaSoundCards) is tested in
 // src/pipewire/tests/sound_card_test.cpp.
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -147,6 +149,12 @@ TEST_CASE("Card's configure asks for one sound card per direction, each joined t
 	CHECK(harness->health().reason->code == ear::FailureReason::Code::engineRefused);
 	CHECK(harness->health().reason->detail == "card lost");
 	CHECK(harness.companion(card::toCard).destroyed);
+	// A card does not try again by itself: reopening a wedged USB device could block ear's main loop
+	// (docs/node-types.md#card). It stays failed until asked, however long it waits.
+	harness->advance(std::chrono::minutes{5});
+	CHECK(harness.phase() == "failed");
+	CHECK(std::ranges::none_of(harness->healths(),
+	                           [](const ear::NodeHealth& one) { return one.phase == ear::NodePhase::recovering; }));
 
 	auto playback = added({{"card", "Test"}, {"playback", 1}});
 	REQUIRE(cardsOf(playback).size() == 1);

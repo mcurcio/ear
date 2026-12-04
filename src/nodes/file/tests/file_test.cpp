@@ -222,6 +222,7 @@ TEST_CASE("File: an open past its 5 s bound fails the node start-failed, and the
 	harness->node().advance(ear::recordingBound - std::chrono::milliseconds{1});
 	CHECK(harness->phase() == "configuring");
 	harness->node().advance(std::chrono::milliseconds{1});
+	// It failed, and stays failed: a file node never tries again by itself (docs/node-types.md#file).
 	CHECK(harness->phase() == "failed");
 	REQUIRE(harness->health().reason);
 	CHECK(harness->health().reason->code == ear::FailureReason::Code::startFailed);
@@ -232,6 +233,21 @@ TEST_CASE("File: an open past its 5 s bound fails the node start-failed, and the
 	CHECK(ranAt(*harness, "release recording rec.wav") < (*harness)->ioJobs().size());
 }
 
+TEST_CASE("File never recovers by itself: a failed file node stays failed and waits for Start, so no retry truncates "
+          "its recording",
+          "[file][recovery]") {
+	auto harness = parsed("missing-dir/rec.wav");
+	harness->failRecordingOpen("missing-dir/rec.wav", "No such file or directory");
+	harness->add();
+	REQUIRE(harness->phase() == "failed");
+	CHECK(harness->health().waitsForStart);
+	// A retry would configure afresh, which opens the path with truncation (docs/node-types.md#file).
+	harness->node().advance(std::chrono::minutes{5});
+	CHECK(harness->phase() == "failed");
+	CHECK(std::ranges::none_of(harness->node().healths(),
+	                           [](const ear::NodeHealth& one) { return one.phase == ear::NodePhase::recovering; }));
+}
+
 TEST_CASE("File: a path the folder refuses fails the node start-failed at its open, and its consumer never begins",
           "[file]") {
 	auto harness = parsed("missing-dir/rec.wav");
@@ -239,6 +255,7 @@ TEST_CASE("File: a path the folder refuses fails the node start-failed at its op
 
 	harness->add();
 
+	// It failed, and stays failed: a file node never tries again by itself (docs/node-types.md#file).
 	CHECK(harness->phase() == "failed");
 	REQUIRE(harness->health().reason);
 	CHECK(harness->health().reason->code == ear::FailureReason::Code::startFailed);
@@ -266,6 +283,7 @@ TEST_CASE("File: a WAV libsndfile cannot open fails the node start-failed from i
 
 	// The sink was made and its consumer's begin said lost before `begun`: the node never reached configured.
 	CHECK(madeSink(*harness));
+	// It failed, and stays failed: a file node never tries again by itself (docs/node-types.md#file).
 	CHECK(harness->phase() == "failed");
 	REQUIRE(harness->health().reason);
 	CHECK(harness->health().reason->code == ear::FailureReason::Code::startFailed);
@@ -404,6 +422,7 @@ TEST_CASE("File: a sink whose consumer has not begun within 5 s fails the node s
 	}
 	SECTION("its consumer never begins") {
 		harness->node().advance(std::chrono::milliseconds(1));
+		// It failed, and stays failed: a file node never tries again by itself (docs/node-types.md#file).
 		CHECK(harness->phase() == "failed");
 		REQUIRE(harness->health().reason);
 		CHECK(harness->health().reason->code == ear::FailureReason::Code::startFailed);

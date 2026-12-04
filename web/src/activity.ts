@@ -126,8 +126,12 @@ function sentenceOf(diagnostic: NodeDiagnostic): string {
   return typeof diagnostic.detail === "string" ? diagnostic.detail : diagnostic.msg;
 }
 
-/** For flapping, its threshold ("; 6 changes in 10 s"); "" otherwise. */
+/**
+ * For a status field's flapping, its threshold ("; 6 changes in 10 s"); "" otherwise. ear.health-flapping counts
+ * failures, not changes, and its sentence already says how many in how long ("failed after running 4 times in 10 min").
+ */
 function limitOf(diagnostic: NodeDiagnostic): string {
+  if (diagnostic.code === "ear.health-flapping") return "";
   return typeof diagnostic.transitions === "number" && typeof diagnostic.windowMs === "number"
     ? `; ${diagnostic.transitions} changes in ${diagnostic.windowMs / 1000} s`
     : "";

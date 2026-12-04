@@ -4,7 +4,7 @@
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"types.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:0123456789abcdef\"}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:2c6abdcbae2e422d\"}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"types.get\",\"params\":{\"ifNoneMatch\":\"fnv1a64:2e65e527f5b4cfef\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"types.get\",\"params\":{\"since\":\"yesterday\"}}"
   ],
   "messages": [
@@ -35,7 +35,8 @@
           "meters",
           "sound-cards",
           "logs",
-          "graph-diagnostics"
+          "graph-diagnostics",
+          "recovery"
         ],
         "graphFrequency": 48000,
         "nodes": [],
@@ -43,7 +44,7 @@
         "realtime": false,
         "routes": [],
         "scheduling": "SCHED_OTHER",
-        "typeSchemaHash": "fnv1a64:2c6abdcbae2e422d",
+        "typeSchemaHash": "fnv1a64:2e65e527f5b4cfef",
         "types": [
           "airplay",
           "card",
@@ -69,7 +70,7 @@
       "jsonrpc": "2.0",
       "id": 2,
       "result": {
-        "hash": "fnv1a64:2c6abdcbae2e422d",
+        "hash": "fnv1a64:2e65e527f5b4cfef",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -120,6 +121,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "restart",
@@ -219,6 +223,9 @@
               "capture"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "none"
+            },
             "settings": [
               {
                 "change": "restart",
@@ -278,6 +285,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -424,6 +434,9 @@
               "high"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -496,6 +509,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -541,6 +557,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -683,6 +702,9 @@
             "name": "file",
             "outputs": [],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "none"
+            },
             "settings": [
               {
                 "change": "restart",
@@ -734,6 +756,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -851,6 +876,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -1003,6 +1031,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -1094,6 +1125,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -1268,6 +1302,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -1396,6 +1433,9 @@
               "stream"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -1456,7 +1496,19 @@
                 "unit": "milliseconds"
               }
             ],
-            "status": []
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "packets arrive from a sender",
+                "initial": false,
+                "kind": "flag",
+                "name": "receiving"
+              }
+            ]
           },
           {
             "actions": [],
@@ -1477,6 +1529,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -1647,6 +1702,9 @@
               "from"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -1881,6 +1939,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "live",
@@ -1953,6 +2014,9 @@
               "noise"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [],
             "status": []
           }
@@ -1963,7 +2027,7 @@
       "jsonrpc": "2.0",
       "id": 3,
       "result": {
-        "hash": "fnv1a64:2c6abdcbae2e422d",
+        "hash": "fnv1a64:2e65e527f5b4cfef",
         "protocol": 1,
         "typeSchemas": [
           {
@@ -2014,6 +2078,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "restart",
@@ -2113,6 +2180,9 @@
               "capture"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "none"
+            },
             "settings": [
               {
                 "change": "restart",
@@ -2172,6 +2242,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -2318,6 +2391,9 @@
               "high"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -2390,6 +2466,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -2435,6 +2514,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -2577,6 +2659,9 @@
             "name": "file",
             "outputs": [],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "none"
+            },
             "settings": [
               {
                 "change": "restart",
@@ -2628,6 +2713,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -2745,6 +2833,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -2897,6 +2988,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -2988,6 +3082,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -3162,6 +3259,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -3290,6 +3390,9 @@
               "stream"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -3350,7 +3453,19 @@
                 "unit": "milliseconds"
               }
             ],
-            "status": []
+            "status": [
+              {
+                "display": "box",
+                "flapsAbove": {
+                  "transitions": 10,
+                  "windowMs": 10000
+                },
+                "help": "packets arrive from a sender",
+                "initial": false,
+                "kind": "flag",
+                "name": "receiving"
+              }
+            ]
           },
           {
             "actions": [],
@@ -3371,6 +3486,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -3541,6 +3659,9 @@
               "from"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "inPlace",
@@ -3775,6 +3896,9 @@
               "out"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [
               {
                 "change": "live",
@@ -3847,6 +3971,9 @@
               "noise"
             ],
             "reconfigureMs": 10000,
+            "recovery": {
+              "kind": "backoff"
+            },
             "settings": [],
             "status": []
           }
@@ -3858,7 +3985,7 @@
       "id": 4,
       "result": {
         "protocol": 1,
-        "hash": "fnv1a64:2c6abdcbae2e422d",
+        "hash": "fnv1a64:2e65e527f5b4cfef",
         "notModified": true
       }
     },
@@ -3898,7 +4025,8 @@
       "meters",
       "sound-cards",
       "logs",
-      "graph-diagnostics"
+      "graph-diagnostics",
+      "recovery"
     ],
     "graphFrequency": 48000,
     "nodes": [],
@@ -3906,7 +4034,7 @@
     "realtime": false,
     "routes": [],
     "scheduling": "SCHED_OTHER",
-    "typeSchemaHash": "fnv1a64:2c6abdcbae2e422d",
+    "typeSchemaHash": "fnv1a64:2e65e527f5b4cfef",
     "types": [
       "airplay",
       "card",

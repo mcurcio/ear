@@ -196,11 +196,26 @@ export function noticeOfRefusal(asked: Asked, error: unknown): NoticeInput {
 }
 
 /**
- * The toast a node.state raises, if any: a change in place that could not finish, so the node restarts with the new
- * settings, which ear.conf holds ("fpp could not apply port in place, so it restarted: fell-back deadline 10s passed",
- * docs/editor.md#toasts). Only the stopping that begins the fallback raises it.
+ * The toast a node.state raises, if any (docs/editor.md#toasts): a change in place that could not finish, so the node
+ * restarts with the new settings, which ear.conf holds ("fpp could not apply port in place, so it restarted: fell-back
+ * deadline 10s passed"), raised by the stopping that begins the fallback; and a node that failed and is trying again by
+ * itself (feature recovery: "desk failed, retrying in 4 s (attempt 3): engine-refused card lost"), an info toast raised
+ * only as it enters recovering (`before`, its phase before this node.state), keyed by its node so the queue's 5 s rule
+ * folds a node failing again within 5 s into a count.
  */
-export function noticeOfState(state: Notifications["node.state"]): NoticeInput | undefined {
+export function noticeOfState(state: Notifications["node.state"], before?: string): NoticeInput | undefined {
+  if (state.phase === "recovering" && before !== "recovering") {
+    const wait = state.retryInMs !== undefined ? `, retrying in ${Math.ceil(state.retryInMs / 1000)} s` : ", retrying";
+    const attempt = state.attempt !== undefined ? ` (attempt ${state.attempt})` : "";
+    return {
+      severity: "info",
+      code: "recovering",
+      what: state.name,
+      verb: `failed${wait}${attempt}`,
+      detail: state.reason !== undefined ? `${state.reason.code} ${state.reason.detail}` : "",
+      subject: { kind: "node", node: state.name },
+    };
+  }
   const restart = state.phase === "stopping" && state.cause?.kind === "restarting" ? state.cause.restart : undefined;
   if (restart?.kind !== "fell-back") return undefined;
   const keys = restart.keys !== undefined && restart.keys.length > 0 ? restart.keys.join(", ") : "its settings";

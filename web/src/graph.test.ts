@@ -111,23 +111,23 @@ describe("the graph reducer", () => {
         since: "2026-11-09T10:00:02.000000Z",
         wanted: "running",
         blockLost: false,
-        attempt: 3,
+        unheardOf: 3,
       } as unknown as Extract<ServerMessage, { method: "node.state" }>["params"],
     };
     const desk = replay([waiting, running], start)!.nodes.find((node) => node.name === "desk")!;
     expect(desk.phase).toBe("running");
     expect(desk.cause).toBeUndefined();
     expect(desk.waitingFor).toBeUndefined();
-    expect("attempt" in desk).toBe(false);
+    expect("unheardOf" in desk).toBe(false);
     expect(desk.settings).toStrictEqual({ card: "MOTU", playback: 2 });
   });
 
   it("keeps a snapshot node's spec and the health members it knows, so an unknown one never goes stale", () => {
     const snapshot = messagesOf(fixtures.lifecycle.messages)[0] as unknown as { jsonrpc: "2.0"; id: number; result: Graph };
     const withExtra = structuredClone(snapshot);
-    (withExtra.result.nodes[0] as unknown as Record<string, unknown>).attempt = 3;
+    (withExtra.result.nodes[0] as unknown as Record<string, unknown>).unheardOf = 3;
     const desk = replay([withExtra as unknown as ServerMessage])!.nodes[0]!;
-    expect("attempt" in desk).toBe(false);
+    expect("unheardOf" in desk).toBe(false);
     expect(desk).toStrictEqual(snapshot.result.nodes[0]);
   });
 
@@ -143,6 +143,34 @@ describe("the graph reducer", () => {
       disabled,
     );
     expect("disabled" in enabled!.nodes.find((node) => node.name === "porch")!).toBe(false);
+  });
+
+  it("keeps a recovering node's attempt, wait and failure, and only its last failure once it runs (lifecycle.json)", () => {
+    const messages = messagesOf(fixtures.lifecycle.messages);
+    const recovering = messages.findIndex((message) => {
+      if (!("method" in message) || message.method !== "node.state") return false;
+      const { name, phase } = message.params as { name: string; phase?: string };
+      return name === "drop" && phase === "recovering";
+    });
+    expect(recovering).toBeGreaterThan(0);
+    const waiting = replay(messages.slice(0, recovering + 1))!.nodes.find((node) => node.name === "drop")!;
+    expect(waiting).toMatchObject({
+      state: "recovering",
+      attempt: 1,
+      retryInMs: 60000,
+      reason: { code: "start-failed" },
+      lastFailure: { code: "start-failed", t: "2026-11-09T10:00:00.670000Z" },
+    });
+    const running = replay(messages)!.nodes.find((node) => node.name === "drop")!;
+    expect(running.phase).toBe("running");
+    expect("attempt" in running).toBe(false);
+    expect("retryInMs" in running).toBe(false);
+    expect("reason" in running).toBe(false);
+    expect(running.lastFailure).toStrictEqual({
+      code: "start-failed",
+      detail: "cannot open nope/u.wav: No such file or directory",
+      t: "2026-11-09T10:00:00.710000Z",
+    });
   });
 
   it("tells the store's listeners only when the graph changed", () => {
@@ -162,5 +190,107 @@ describe("rateLabel", () => {
     expect(rateLabel(44100)).toBe("44.1 kHz");
     expect(rateLabel(11025)).toBe("11.025 kHz");
     expect(rateLabel(768000)).toBe("768 kHz");
+  });
+});
+
+describe("a recovering node's wait in the graph store", () => {
+  // The snapshot fixture's drop is 40 s into a 60 s wait when ear sends it: retryInMs is what was left then.
+  const snapshot = messagesOf(fixtures.snapshot.messages)[0]!;
+
+  it("is stamped once, as the message that brought it arrives, and counts down from there", () => {
+    const store = new GraphStore();
+    store.apply(snapshot, 1_000);
+    expect(store.retryLeftMs("drop", 1_000)).toBe(20_000);
+    expect(store.retryLeftMs("drop", 6_000)).toBe(15_000);
+    expect(store.retryLeftMs("drop", 30_000)).toBe(0); // due: never below zero
+    expect(store.retryLeftMs("noise", 6_000)).toBeUndefined(); // it does not wait
+  });
+
+  it("keeps its stamp through a message about another node, and takes a new one from a message about it", () => {
+    const store = new GraphStore();
+    store.apply(snapshot, 0);
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        method: "node.state",
+        params: { name: "noise", state: "stopped", phase: "stopped", wanted: "stopped", blockLost: false },
+      } as ServerMessage,
+      5_000,
+    );
+    expect(store.retryLeftMs("drop", 5_000)).toBe(15_000);
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        method: "node.state",
+        params: {
+          name: "drop",
+          state: "recovering",
+          phase: "recovering",
+          wanted: "stopped",
+          blockLost: false,
+          attempt: 1,
+          retryInMs: 14_000, // left when ear sent it, a second later than the browser thought
+        },
+      } as ServerMessage,
+      5_000,
+    );
+    expect(store.retryLeftMs("drop", 5_000)).toBe(14_000);
+  });
+
+  // Every message that touches a waiting node without telling its wait copies the node's old retryInMs, which is stale
+  // by the time it arrives: the countdown keeps its stamp through each.
+  const touching: [string, unknown][] = [
+    ["counters.changed", { graph: {}, nodes: { drop: { xruns: 1 } } }],
+    ["node.diagnostic", { name: "drop", code: "ear.health-flapping", subject: "drop", severity: "warn", active: false }],
+    ["node.statusChanged", { name: "drop", fields: { receiving: false } }],
+    ["node.companionsChanged", { name: "drop", companions: [] }],
+    ["node.updated", { name: "drop", settings: { path: "other.wav" } }],
+    ["gesture.changed", { gesture: "g1", phase: "begin", value: -3, reach: [{ name: "drop", key: "gainDb" }] }],
+  ];
+  it.each(touching)("keeps its stamp through %s about it, which does not tell the wait", (method, params) => {
+    const store = new GraphStore();
+    store.apply(snapshot, 0);
+    const before = store.get();
+    store.apply({ jsonrpc: "2.0", method, params } as ServerMessage, 10_000);
+    expect(store.get()).not.toBe(before); // the message did change the node
+    expect(store.retryLeftMs("drop", 10_000)).toBe(10_000);
+  });
+
+  it("takes a new stamp from a node.state about it even when it says the same retryInMs", () => {
+    const store = new GraphStore();
+    store.apply(snapshot, 0);
+    const drop = store.get()!.nodes.find((node) => node.name === "drop")!;
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        method: "node.state",
+        params: {
+          name: "drop",
+          state: "recovering",
+          phase: "recovering",
+          wanted: drop.wanted,
+          blockLost: false,
+          attempt: drop.attempt,
+          retryInMs: drop.retryInMs,
+          ...(drop.since !== undefined ? { since: drop.since } : {}),
+        },
+      } as ServerMessage,
+      5_000,
+    );
+    expect(store.retryLeftMs("drop", 5_000)).toBe(drop.retryInMs);
+  });
+
+  it("forgets it once the node no longer waits", () => {
+    const store = new GraphStore();
+    store.apply(snapshot, 0);
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        method: "node.state",
+        params: { name: "drop", state: "starting", phase: "configuring", wanted: "running", blockLost: false },
+      } as ServerMessage,
+      20_000,
+    );
+    expect(store.retryLeftMs("drop", 20_000)).toBeUndefined();
   });
 });

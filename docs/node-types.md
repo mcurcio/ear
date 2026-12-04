@@ -725,6 +725,10 @@ node file rec { path "take1.wav"; }
   none while it is stopped: a stop closes nothing, a start appends again. The file is complete once
   its configuration is torn down (a restart, a disable, a removal, or ear stopping). A restart
   finishes the old file and truncates and opens the path afresh.
+- **A failed file node stays failed** (`recovery::none()`): it never
+  [recovers](architecture.md#recovery) by itself, and waits for `node.start` or `node.restart`.
+  *Why:* a retry configures afresh, which would truncate the recording it was writing, and an
+  hour's take would be lost to a failure nobody saw.
 - **Drops.** A full ring drops frames and counts them; the count is the `dropped=` of the node's
   `removed` record and `droppedFrames` on `node.gone`. A short write (a full disk) is said once, as
   a note, `write-short <path>: <reason>`.
@@ -781,8 +785,10 @@ route music:out.right desk:play.2;
   cannot read <path>: <why>`; so does a pass in which no track could be played, `lost: no track of the list could be
   played`. A track that will not open or decode is skipped with `track-skipped` and the next plays. A folder with no
   audio file in it is no failure: its state is `empty`. A host with no media folder (a test's) fails the node
-  `start-failed: configure threw: no media folder in this host`. Failures do not recover by themselves
-  ([`design/recovery.md`](design/recovery.md)): `node.restart` plays the list again.
+  `start-failed: configure threw: no media folder in this host`. A failed node tries again by itself, after the
+  [wait](architecture.md#recovery) for a node that had rested (the list is read only once the node runs, so a path
+  that cannot be listed fails it after it rested), and plays the list from its top. `node.restart` plays it again at
+  once.
 
 ### The player's status, events and actions
 
@@ -847,8 +853,12 @@ node card mic  { card USB2; capture 1; }
   open, or is lost later (unplugged, a rate the kernel refuses, a link that fails), makes the node
   `failed engine-refused: <detail>`; its block and routes stay, and the rest of the graph keeps its
   clock. A card that opens but whose PCM has not run within 10 s fails it `engine-refused: the card
-  never started: <card id>` ([engine.md](engine.md#readiness-deadlines)). There is no automatic retry: `node.restart` or `node.start` opens the card afresh, as
-  does `node.update` with changed settings; an update with the same settings changes nothing.
+  never started: <card id>` ([engine.md](engine.md#readiness-deadlines)). A card node never
+  [recovers](architecture.md#recovery) by itself (`recovery::none()`): `node.restart` or `node.start`
+  opens the card afresh, as does `node.update` with changed settings; an update with the same
+  settings changes nothing. *Why:* a card that failed because its USB device wedged would be opened
+  again on ear's main loop every minute, and whether that open can block the whole of ear (the
+  limit below) is not yet checked on the hardware.
 - A **stopped** card keeps its device open and plays the block's silence; a **disabled** one
   releases the device, so another program may use it.
 - Changing `playback` or `capture` changes the node's ports, so the node is replaced (its routes
@@ -900,6 +910,12 @@ node rtp fpp { address "0.0.0.0"; port 5004; format "L24"; channels 2; rate 48kh
   A host name is refused because looking it up blocks the main loop (15 s for `fpp.local` once).
 - **No packets is not a failure.** With no sender the node is `running` and silent (its meters show
   it). A sender that restarts (a new SSRC) is heard again.
+- **Status:** `receiving` (a flag, on the node's box): whether packets arrive, the receiver's own
+  word, copied by the framework ([writing-a-node-type.md](writing-a-node-type.md#status-fields)).
+  It turns `false` between one and two seconds after the last packet, and `true` at the next. A
+  receiver starts out saying it receives, before any packet, so a node with no sender reads
+  `receiving` for about a second after it starts, until the module's first check
+  ([engine.md](engine.md#rtp-receivers)).
 - **One node per UDP port.** The port is the node's [claim](writing-a-node-type.md#claims), judged
   before its receiver is made. A second `rtp` node on it fails at once,
   `node fpp2 failed start-failed: cannot bind UDP port 5004: held by node fpp`, even when the two
@@ -907,8 +923,9 @@ node rtp fpp { address "0.0.0.0"; port 5004; format "L24"; channels 2; rate 48kh
   program holds fails the node at once with the kernel's reason,
   `node fpp failed start-failed: cannot bind UDP port 5004: Address already in use`; on a multicast
   `address`, a program that shares the port with `SO_REUSEADDR` (a monitor listening to the group)
-  is left to share it, as PipeWire's receiver would ([engine.md](engine.md#rtp-receivers)). Free the port,
-  then `node.start` or `node.restart` retries it. A node removed and another added on its port in one
+  is left to share it, as PipeWire's receiver would ([engine.md](engine.md#rtp-receivers)). Free the port
+  and the node runs at its next attempt, after the [wait](architecture.md#recovery) for a node that
+  never rested, or at once on `node.start` or `node.restart`. A node removed and another added on its port in one
   edit, or two nodes swapping ports, wait for the old one to let go (`ear.claim-wait`, `waitingFor`
   `claim`), then run.
 - **A program that takes the port after ear checked it** (between the claim's probe and the
@@ -942,7 +959,7 @@ it can play audio into the graph. Keep it reachable only from the sender's netwo
   its nodes: anyone who reaches port 7777 can add receivers until the pod runs out of memory.
 
 **Not built:** a failure for a port taken between ear's probe and the receiver's bind (ear binding
-the port itself and handing it over, or a PipeWire that reports it); a "receiving" status from the module's `rtp.receiving`; multicast
+the port itself and handing it over, or a PipeWire that reports it); multicast
 tested, and a multicast-capable pod network; a larger datagram (`net.mtu`) for many channels, and
 a `latencyMs` bound tied to the ring (`latencyMs * rate / 1000 * channels * bytesPerSample` under
 4 MiB); packet handling on a data loop of its own (`context.data-loops` and the module's
@@ -1067,8 +1084,8 @@ touched. The node writes no `note` records.
 |---|---|---|
 | No server, or the server gone | `running`, outputs silent, inputs dropped; `connection` back to `dialling` or `listening` | Nothing: it redials |
 | The listening port is held by another program or another `sendspin` node | `failed start-failed: cannot listen on port <p>: held by node <n>` or `: <reason>` | `node.update` to a free port. A program taking the port just after the check is not caught: the library only logs, and retries every 5 s |
-| A key file it cannot trust | `failed start-failed: sendspin-<node>.key: <detail>`, before it ran | Fix or delete the file, then `node.restart` or `node.start`; a change of settings or a restart of ear also retries |
-| The library dying | `failed lost: the Sendspin client died: <what>` (or `the Sendspin client did not start`) | `node.restart` or `node.start` |
+| A key file it cannot trust | `failed start-failed: sendspin-<node>.key: <detail>`, before it ran, then `recovering` | Fix or delete the file: it tries again by itself after each [wait](architecture.md#recovery) for a node that never rested; `node.restart` or `node.start` (or a change of settings) tries at once |
+| The library dying | `failed lost: the Sendspin client died: <what>` (or `the Sendspin client did not start`), then `recovering` | Nothing: it tries again by itself after the [wait](architecture.md#recovery) for a node that had rested; `node.restart` tries at once |
 | The mDNS socket cannot open | Listening, not advertising; the `advertise-failed` event | Give the server the URL |
 | A later key write fails | The `key-write-failed` event | Fix the folder; pair again |
 
@@ -1581,12 +1598,12 @@ route kitchen:out.2 desk:play.2;
 
 | What | The node | What to do |
 |---|---|---|
-| shairport-sync ends | `failed start-failed:` or `lost: shairport-sync exited with status <n>[: <line>]` (or `was killed by signal <n> (SIG<abbrev>)`) | Read its `log` lines; `node.restart` |
+| shairport-sync ends | `failed start-failed:` or `lost: shairport-sync exited with status <n>[: <line>]` (or `was killed by signal <n> (SIG<abbrev>)`), then `recovering` | Read its `log` lines; it tries again by itself after its [wait](architecture.md#recovery), or `node.restart` now |
 | shairport-sync cannot start (missing, not executable) | `failed start-failed: cannot start shairport-sync: <why>` | Run the image ear ships in |
-| AirPlay 2 with no nqptp running | `failed start-failed: shairport-sync exited with status 1: fatal error: The NQPTP service can not be found. NQPTP must be installed and running to provide AirPlay 2 service.` | Start nqptp ([below](#airplay-2-and-nqptp)), then `node.restart` |
-| AirPlay 2, nqptp stopped or restarted while the node runs | `failed lost: shairport-sync was ended: shared memory /ear-<node>, which it needs, was removed` | Start nqptp, then `node.restart` |
+| AirPlay 2 with no nqptp running | `failed start-failed: shairport-sync exited with status 1: fatal error: The NQPTP service can not be found. NQPTP must be installed and running to provide AirPlay 2 service.`, then `recovering` | Start nqptp ([below](#airplay-2-and-nqptp)): the node tries again by itself after its [wait](architecture.md#recovery), or `node.restart` it now |
+| AirPlay 2, nqptp stopped or restarted while the node runs | `failed lost: shairport-sync was ended: shared memory /ear-<node>, which it needs, was removed`, then `recovering` | Start nqptp: it tries again by itself ([below](#airplay-2-and-nqptp)); or `node.restart` it once nqptp runs |
 | AirPlay 2, shairport-sync up but its channel never appears | `failed start-failed: shairport-sync did not start, or find /ear-<node>, within 5 s` | Check that nqptp shares ear's `/dev/shm` |
-| The pipe receiver never runs | `failed engine-refused: ...` ([engine.md](engine.md#readiness-deadlines)) | `node.restart` |
+| The pipe receiver never runs | `failed engine-refused: ...` ([engine.md](engine.md#readiness-deadlines)), then `recovering` | It tries again by itself after each [wait](architecture.md#recovery); `node.restart` tries at once |
 | No free TCP port | `failed start-failed: cannot find a free TCP port: <why>` | Free some |
 | The mDNS socket cannot open | `running`; the `advertise-failed` event, its instance field `""` | A sender must be given the address |
 
@@ -1664,7 +1681,9 @@ ships in does not hold it: you run it beside ear.
   be found. NQPTP must be installed and running to provide AirPlay 2 service.`
 - **Restarting or stopping nqptp** removes every channel it made, which fails every AirPlay 2 node
   `lost`: `shairport-sync was ended: shared memory /ear-<node>, which it needs, was removed`. Each
-  needs `node.restart` once nqptp runs again, until recovery's retries are built.
+  tries again by itself, after the [wait](architecture.md#recovery) for a node that had rested, then, while nqptp is
+  still down, the longer wait for one that never rested after each attempt; `node.restart` once nqptp runs again
+  brings it back at once.
 - **An nqptp killed by `SIGKILL`** leaves its channels in `/dev/shm`. ear cannot see that: its AirPlay
   2 nodes stay `running` and silent. Start nqptp again and `node.restart` each.
 - **At most 16 AirPlay 2 node names per nqptp run:** nqptp keeps a channel until it exits, so renaming
@@ -1701,7 +1720,7 @@ checked by hand ([testing.md](testing.md#what-ci-does-not-prove)).
   ([testing.md](testing.md#what-ci-does-not-prove)).
 - Several speakers on one machine ("i will want multiple shairport instances", 2026-10-29) is why each
   node runs its own program, with its own ports, identity and listing; a node that fails fails alone
-  (recovery's "does not effect the graph globally", 2026-11-08).
+  ("some node stopping/reconfiguring/failing does not effect the graph globally", the maintainer, 2026-11-08).
 
 **Costs.** A young upstream: shairport-sync's `metadata` mDNS hand-off is first in 5.6.3 (2026-11-10),
 in no Debian release, so ear builds it from source, and the images are bigger. A listing puts ear on
@@ -1716,8 +1735,7 @@ starting nqptp.
 
 **Not built:** the sender's volume as a value ear knows (a status field, or a live row the editor
 could move: [live-follow-ons.md](design/live-follow-ons.md#values-a-node-learns-itself)), passwords, track information, Home app pairing,
-remote control, 96 and 192 kHz, multichannel, arm64, a lip-sync offset, recovery's retries (a room
-lost with nqptp returns only on `node.restart`); a test pinning the pipe module's 8192 frames; ear's
+remote control, 96 and 192 kHz, multichannel, arm64, a lip-sync offset; a test pinning the pipe module's 8192 frames; ear's
 probe of the RTSP port racing shairport-sync's bind (another process may take the port between the
 two, failing the node).
 

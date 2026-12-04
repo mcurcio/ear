@@ -65,6 +65,10 @@ struct NodeRemoved {
 struct NodeChanged {
 	NodeHealth health;
 	std::chrono::system_clock::time_point since; // when its phase began
+	/// When health.lastFailure was heard, on the wall clock (the gateway's, the same in every node.state of it).
+	std::optional<std::chrono::system_clock::time_point> lastFailureAt{};
+	/// recovering: what was left of its wait when the gateway sent this (health.retryAt less now).
+	std::optional<std::chrono::milliseconds> retryLeft{};
 };
 /// Deprecated (protocol 1 sends it, then node.gone; it goes at protocol 2: docs/control-port.md#notifications).
 struct NodeStopped {

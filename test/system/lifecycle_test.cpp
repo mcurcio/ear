@@ -5,7 +5,10 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <optional>
 #include <string>
 #include <system_error>
 
@@ -66,6 +69,24 @@ json nodeNamed(const json& graph, const std::string& name) {
 	for (const auto& node : graph["nodes"])
 		if (node["name"] == name) return node;
 	return nullptr;
+}
+
+/// A failure before the node rested waits this long before it tries again by itself (docs/architecture.md#recovery).
+constexpr auto firstWaitBeforeRest = std::chrono::seconds(60);
+
+/// The test ALSA configuration copied into `directory` and named in ALSA_CONFIG_PATH, so a test can add a card to it
+/// while ear runs: alsa-lib reads its configuration again when a file in the path changed, at the next open.
+std::filesystem::path useOwnAlsaConfig(const TempDirectory& directory) {
+	const auto source = std::filesystem::path(__FILE__).parent_path() / "../../src/pipewire/tests/alsa/alsa.conf";
+	REQUIRE(std::filesystem::exists(source));
+	const auto own = directory.path() / "alsa.conf";
+	std::filesystem::copy_file(source, own);
+	// alsa-lib reads its configuration again when a file's mtime changed, compared to the whole second: the copy is
+	// dated an hour back, so a card the test appends in the same second as the copy is always read.
+	std::filesystem::last_write_time(own, std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+	::setenv("ALSA_CONFIG_PATH", own.c_str(), 1);
+	::setenv("EAR_ALSA_OUT", directory.path().c_str(), 1);
+	return own;
 }
 
 /// Whether `out` has `line` as a whole line before position `before`.
@@ -268,14 +289,107 @@ TEST_CASE("An rtp node on a UDP port another socket holds fails start-failed at 
 	CHECK(*failed == "node fpp failed start-failed: " + reason);
 	CHECK(out.find("node fpp running") == std::string::npos);
 	CHECK(out.find("node fpp still configuring after ") == std::string::npos);
+	// failed lasts until its configuration has closed; then it waits to try again: read the graph once it does.
+	REQUIRE(ear.process().waitForLineStartingWith("node fpp recovering in 60s (attempt 1): ", deadline));
 
 	Rpc rpc(ear.port());
 	const json graph = rpc.call("graph.get")["result"];
 	INFO(graph.dump());
 	const json fpp = nodeNamed(graph, "fpp");
-	CHECK(fpp["state"] == "failed");
+	// It failed before it rested, so it waits 60 s to try again by itself, its reason kept
+	// (docs/architecture.md#recovery).
+	CHECK(fpp["state"] == "recovering");
 	CHECK(fpp["reason"] == json{{"code", "start-failed"}, {"detail", reason}});
 	CHECK_FALSE(fpp.contains("waitingFor"));
+	CHECK(ear.stop(rpc) == 0);
+}
+
+TEST_CASE("An rtp node on a UDP port another socket holds tries again by itself 60 s after it failed, and runs once "
+          "the socket let go",
+          "[system][lifecycle][rtp][recovery]") {
+	TempDirectory directory;
+	std::optional<HeldUdpPort> held(std::in_place);
+	const std::string port = std::to_string(held->port());
+	writeGraphFile(directory, graphFileText("node rtp fpp { address \"0.0.0.0\"; port " + port +
+	                                        "; format \"L24\"; channels 2; }\n"));
+	Ear ear(directory, {"node fpp failed ", true});
+	ChildProcess& process = ear.process();
+	// It failed before it ever rested, so the cause is likely the host's or its settings': the longest wait, from the
+	// first attempt (docs/architecture.md#recovery).
+	const auto recovering = process.waitForLineStartingWith("node fpp recovering in 60s (attempt 1): ", deadline);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(recovering);
+	CHECK(*recovering ==
+	      "node fpp recovering in 60s (attempt 1): cannot bind UDP port " + port + ": Address already in use");
+
+	held.reset(); // the other program lets go of the port, and nobody asks ear for anything
+	REQUIRE(process.waitForLine("node fpp starting: recovery attempt 1", firstWaitBeforeRest + deadline));
+	// Its timer never fires early: by ear's own records, the attempt comes no sooner than the wait after the record
+	// that began it (less a millisecond for `t`'s rounding), however late this test read either.
+	const auto waited = recordsSpan(
+		process, [](const std::string& msg) { return msg.starts_with("node fpp recovering in 60s (attempt 1): "); },
+		[](const std::string& msg) { return msg == "node fpp starting: recovery attempt 1"; });
+	REQUIRE(waited);
+	CHECK(*waited >= firstWaitBeforeRest - std::chrono::milliseconds(1));
+	const bool running = process.waitForLine("node fpp running", deadline);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(running);
+
+	Rpc rpc(ear.port());
+	const json graph = rpc.call("graph.get")["result"];
+	INFO(graph.dump());
+	const json fpp = nodeNamed(graph, "fpp");
+	CHECK(fpp["state"] == "running");
+	CHECK_FALSE(fpp.contains("reason"));
+	// The failure it recovered from stays, for the editor to say what last went wrong.
+	CHECK(fpp["lastFailure"]["code"] == "start-failed");
+	CHECK(fpp["lastFailure"]["detail"] == "cannot bind UDP port " + port + ": Address already in use");
+	CHECK(ear.stop(rpc) == 0);
+}
+
+TEST_CASE("A card that cannot open stays failed, its type recovering only when asked, and node.start runs it once the "
+          "card is there",
+          "[system][lifecycle][card][recovery]") {
+	TempDirectory directory;
+	const auto alsa = useOwnAlsaConfig(directory);
+	// Card "Later" is not in the ALSA configuration yet: it cannot open, as a card that is unplugged.
+	writeGraphFile(directory, noiseToRec("record.left", "node card desk { card \"Later\"; playback 2; }\n"
+	                                                    "route noise:noise.mono desk:play.1;\n"));
+	Ear ear(directory, {"node desk failed ", true});
+	ChildProcess& process = ear.process();
+	const auto failed = process.lineStartingWith("node desk failed ");
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(failed);
+	CHECK(failed->starts_with("node desk failed engine-refused: "));
+
+	Rpc rpc(ear.port());
+	// card declares no recovery: reopening a wedged USB device on the main loop might block the whole of ear
+	// (docs/node-types.md#card). Its schema says so, for a client to tell the operator it waits to be started.
+	const json types = rpc.call("types.get")["result"];
+	json cardSchema;
+	for (const auto& type : types["typeSchemas"])
+		if (type["name"] == "card") cardSchema = type;
+	INFO(types.dump());
+	CHECK(cardSchema["recovery"] == json{{"kind", "none"}});
+	const json before = nodeNamed(rpc.call("graph.get")["result"], "desk");
+	INFO(before.dump());
+	CHECK(before["state"] == "failed");
+	CHECK_FALSE(before.contains("retryInMs"));
+
+	// The card is plugged in, and the operator starts the node.
+	std::ofstream(alsa, std::ios::app) << "\npcm.card_Later {\n\ttype plug\n\tslave.pcm \"card_Test\"\n}\n";
+	const std::size_t from = process.records().size();
+	const json started = rpc.call("node.start", {{"name", "desk"}});
+	INFO(started.dump());
+	CHECK(started["result"] == json{{"applied", "retry"}});
+	const auto running =
+		process.waitForRecord([](const json& r) { return r.value("msg", "") == "node desk running"; }, deadline, from);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(running);
+	// Nothing tried again by itself between the failure and the start.
+	INFO("ear printed:\n" << process.output());
+	CHECK(process.output().find("node desk recovering") == std::string::npos);
+	CHECK(process.output().find("node desk starting: retry") != std::string::npos);
 	CHECK(ear.stop(rpc) == 0);
 }
 

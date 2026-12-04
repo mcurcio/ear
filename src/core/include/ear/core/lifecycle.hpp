@@ -1107,6 +1107,7 @@ public:
 	std::span<const LogCodeDeclaration> logCodesDeclared() const override { return LogCodesOf<Spec>::declared; }
 	std::span<const ActionDeclaration> actionsDeclared() const override { return ActionsOf<Spec>::declared; }
 	std::span<const MeterDeclaration> metersDeclared() const override { return MetersOf<Spec>::declared; }
+	RecoveryPolicy recovery() const noexcept override { return Spec.lifecycle.recovery; }
 	std::span<const SettingRow* const> settingRows() const override { return Spec.settings.rows(); }
 	std::vector<std::uint64_t> liveValues() const override { return settings_.parsedLive(); }
 	std::expected<void, std::string> checkLive(std::span<const std::uint64_t> live) const override {
@@ -1162,12 +1163,15 @@ template <const auto& Spec, class Type> class SpecNodeType final : public NodeTy
 	static_assert(Spec.lifecycle.reconfigureDeadline >= reconfigureDeadlineLeast &&
 	                  Spec.lifecycle.reconfigureDeadline <= reconfigureDeadlineMost,
 	              "a type's reconfigureDeadline is 1 s to 60 s");
+	static_assert(Spec.lifecycle.recovery.kind != RecoveryPolicy::Kind::attempts ||
+	                  Spec.lifecycle.recovery.attempts >= 1,
+	              "a type's recovery cap is at least one attempt");
 
 public:
 	SpecNodeType() noexcept
 		: NodeType(Spec.settings, StoresOf<Spec>::declared, Spec.lifecycle.reconfigureDeadline, BanksOf<Spec>::declared,
 	               StatusOf<Spec>::declared, EventsOf<Spec>::declared, ActionsOf<Spec>::declared,
-	               MetersOf<Spec>::declared) {}
+	               MetersOf<Spec>::declared, Spec.lifecycle.recovery) {}
 
 private:
 	/// The table's walk passed: the class's check, a rule across settings, then the config.

@@ -15,37 +15,18 @@
 import { NodeBox, type PortSpec } from "@mcurcio/patchbay/graph";
 import { Badge, WarnMark } from "@mcurcio/patchbay/primitives";
 import type { Node, NodeProps } from "@xyflow/react";
-import { useEffect, useState } from "react";
 import { boxCallout, boxLine, boxStatus, diagnosticBadges, type DiagnosticBadge } from "../activity";
 import { handleId, type Direction } from "../connect";
-import { describeHealth, startingLineDelayMs, stateTone } from "../health";
+import { describeHealth, stateTone } from "../health";
 import { boxKnobs, boxMeters, nodePorts } from "../layout";
 import type { GraphNode } from "../protocol";
 import { CompanionStrip } from "./CompanionStrip";
 import { NodeCounterMark } from "./Counters";
-import { useCompanionBadges, useGraph, useNodeCounters, useNodeSchema } from "./hooks";
+import { useCompanionBadges, useGraph, useNodeCounters, useNodeSchema, usePhaseSeen, useRetryLeft } from "./hooks";
 import { Knob, useLiveDisabled } from "./LiveControls";
 import { PortMeter } from "./Meter";
 import { StatePill } from "./StatePill";
 import { TypeMeter, useMetersEmpty } from "./TypeMeter";
-
-/**
- * How long this box has shown the node in its phase, on the browser's clock from when the phase (or a new since,
- * a phase entered again) arrived; the box is drawn again once a starting phase's hidden line is due.
- */
-function usePhaseSeen(phase: string, since: string | undefined): number {
-  const [seen, setSeen] = useState(() => ({ phase, since, at: Date.now() }));
-  const [, redraw] = useState(0);
-  const current = seen.phase === phase && seen.since === since ? seen : { phase, since, at: Date.now() };
-  useEffect(() => {
-    if (current !== seen) setSeen(current);
-    const due = current.at + startingLineDelayMs - Date.now();
-    if (!(due > 0)) return undefined;
-    const timer = setTimeout(() => redraw((n) => n + 1), due);
-    return () => clearTimeout(timer);
-  }, [current, seen]);
-  return Date.now() - current.at;
-}
 
 export type EarNodeData = { node: GraphNode };
 export type EarFlowNode = Node<EarNodeData, "ear">;
@@ -81,10 +62,10 @@ function DiagnosticBadges({ badges }: { badges: DiagnosticBadge[] }) {
 }
 
 export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
-  const health = describeHealth(node, usePhaseSeen(node.phase, node.since));
+  const schema = useNodeSchema(node);
+  const health = describeHealth(node, usePhaseSeen(node), useRetryLeft(node));
   const companions = useCompanionBadges(node);
   const { mark } = useNodeCounters(node);
-  const schema = useNodeSchema(node);
   const status = boxStatus(node, schema);
   const graph = useGraph();
   // Feature meters: a row of readings per meter the type declares, after every port row (docs/editor.md#type-meters).

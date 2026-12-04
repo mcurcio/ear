@@ -17,6 +17,7 @@ import {
 } from "../counters";
 import type { ConnectionView, Editor } from "../editor";
 import type { GraphState } from "../graph";
+import { nextRedrawMs } from "../health";
 import type { LogView } from "../logs";
 import type { GraphFileState } from "../graphFile";
 import type { NoticesView } from "../notices";
@@ -115,6 +116,45 @@ export function useLog(): LogView {
     useCallback((listener) => logs.subscribe(listener), [logs]),
     () => logs.get(),
   );
+}
+
+/**
+ * How long this view has shown the node in its phase, on the browser's clock from when the phase (or a new since, a
+ * phase entered again) arrived; the view is drawn again when its line next changes on its own (health.ts's
+ * nextRedrawMs: a starting phase's hidden line once due, a recovering node's countdown each whole second), one timer
+ * at a time.
+ */
+export function usePhaseSeen(node: GraphNode): number {
+  const { phase, since } = node;
+  const [seen, setSeen] = useState(() => ({ phase, since, at: Date.now() }));
+  const [drawn, redraw] = useState(0);
+  const current = seen.phase === phase && seen.since === since ? seen : { phase, since, at: Date.now() };
+  // A recovering node's countdown is useRetryLeft's, from the store's one stamp: only the starting line is timed here.
+  const due = node.phase === "recovering" ? undefined : nextRedrawMs(node, Date.now() - current.at);
+  useEffect(() => {
+    if (current !== seen) setSeen(current);
+    if (due === undefined) return undefined;
+    const timer = setTimeout(() => redraw((n) => n + 1), due);
+    return () => clearTimeout(timer);
+  }, [current, seen, due, drawn]);
+  return Date.now() - current.at;
+}
+
+/**
+ * What is left of a recovering node's wait, from the graph store's one stamp (GraphStore.retryLeftMs), so its box and
+ * its panel count the same; the view redraws at each whole second until it is due.
+ */
+export function useRetryLeft(node: GraphNode): number | undefined {
+  const { graph } = useEditor();
+  const [drawn, redraw] = useState(0);
+  const left = node.phase === "recovering" ? graph.retryLeftMs(node.name) : undefined;
+  const due = left !== undefined && left > 0 ? left % 1000 || 1000 : undefined;
+  useEffect(() => {
+    if (due === undefined) return undefined;
+    const timer = setTimeout(() => redraw((n) => n + 1), due);
+    return () => clearTimeout(timer);
+  }, [due, drawn]);
+  return left;
 }
 
 /** The node's type's schema, when the editor holds the set the Graph names (types.ts); undefined otherwise. */

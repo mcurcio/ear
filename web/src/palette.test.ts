@@ -101,12 +101,12 @@ describe("the commands", () => {
       if (state !== null) expect(() => commandsOf(context(state!))).not.toThrow();
     }
     const graph = state!;
-    const recovering = graph.nodes.find((node) => node.state === "recovering")!;
-    expect(recovering).toBeDefined();
+    const unknown = graph.nodes.find((node) => node.state === "hibernating")!;
+    expect(unknown).toBeDefined();
     const commands = commandsOf(context(graph));
-    expect(labels(commands)).toContain(`Go to ${recovering.name}`);
-    expect(offered(commands, recovering.name)).toStrictEqual(enabledActions(recovering));
-    expect(offered(commands, recovering.name).size).toBeGreaterThan(0);
+    expect(labels(commands)).toContain(`Go to ${unknown.name}`);
+    expect(offered(commands, unknown.name)).toStrictEqual(enabledActions(unknown));
+    expect(offered(commands, unknown.name).size).toBeGreaterThan(0);
     expect(graph.routes.some((route) => route.status === "held")).toBe(true);
     expect(labels(commands)).toContain("Remove route noise:noise.mono → rec:record.left");
     const invented = { ...graph, features: [...(graph.features ?? []), "invented-feature"] };

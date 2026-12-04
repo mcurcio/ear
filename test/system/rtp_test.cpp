@@ -242,6 +242,56 @@ TEST_CASE("With no sender the rtp node runs and its meters show silence", "[syst
 	CHECK(exitStatus == 0);
 }
 
+TEST_CASE("An rtp node's receiving says whether packets arrive: true while a sender sends, false within two seconds "
+          "of its last packet, the node running throughout",
+          "[system][rtp][status]") {
+	TempDirectory directory;
+	const std::uint16_t port = freeUdpPort();
+	writeGraph(directory, port);
+	auto ear = runEar(directory);
+	const bool ready = waitForLines(ear, runningAndLinked);
+	INFO("ear printed:\n" << ear.output());
+	REQUIRE(ready);
+	const auto receiving = [&](bool value, std::size_t from, std::chrono::milliseconds patience) {
+		return ear.waitForRecord(
+			[&](const json& r) {
+				return r.value("kind", "") == "status" && r.value("node", "") == "fpp" &&
+			           r.value("field", "") == "receiving" && r.contains("to") && r["to"] == value;
+			},
+			patience, from);
+	};
+	// No sender yet: the receiver's first word is that it receives, until its first tick finds no packet
+	// (docs/engine.md#rtp-receivers).
+	const auto quiet = receiving(false, 0, deadline);
+	INFO("ear printed:\n" << ear.output());
+	REQUIRE(quiet);
+
+	const std::size_t from = ear.records().size();
+	RtpSender sender(port, RtpPcm::l24, graphFrequency, RtpTone{{750.0, 1500.0}, amplitude});
+	sender.send(graphFrequency * 3);
+	REQUIRE(receiving(true, from, deadline));
+	REQUIRE(sender.waitSent(deadline));
+	const auto lastSent = wallNow(); // on the clock of the record's `t`
+	const std::size_t sending = ear.records().size();
+	const auto stopped = receiving(false, sending, deadline);
+	INFO("ear printed:\n" << ear.output());
+	REQUIRE(stopped);
+	// Between one and two of the receiver's 1 s ticks after the last packet, and a second more for a loaded host, by
+	// when ear wrote the record rather than when this test read it.
+	const auto said = recordTime(*stopped);
+	REQUIRE(said);
+	const auto after = *said - lastSent;
+	INFO("receiving false " << std::chrono::duration_cast<std::chrono::milliseconds>(after).count()
+	                        << " ms after the last packet");
+	CHECK(after <= std::chrono::seconds(3));
+	// Status, never health: the node ran throughout.
+	CHECK_FALSE(ear.lineStartingWith("node fpp failed"));
+	CHECK_FALSE(ear.lineStartingWith("node fpp stopping"));
+
+	ear.signal(SIGTERM);
+	CHECK(waitForStop(ear) == 0);
+}
+
 // Claims (docs/node-types.md#rtp; docs/writing-a-node-type.md#claims): an rtp node's UDP port has one holder, judged
 // before its receiver is made (a port another program holds: lifecycle_test.cpp).
 

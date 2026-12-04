@@ -146,14 +146,30 @@ inline ear::GraphView graphView(int playback, const std::string& recPath) {
 	return view;
 }
 
-/// snapshot.json's graph, as GraphStatus reads it and the gateway fills it: a card that failed, a running node the
-/// gateway was told of (its since), a node ear.conf disables, a running node that missed cycles and overran, a file
-/// node that failed, and the graph's counters.
+/// The steady clock's reading the snapshot is stamped at, so what is left of a wait and a failure's t are fixed.
+inline constexpr std::chrono::steady_clock::time_point fixtureSteady{std::chrono::hours(1)};
+
+/// snapshot.json's graph, as GraphStatus reads it and the gateway fills it: a file node recovering 40 s into its 60 s
+/// wait (its t and the 20 s left stamped as the gateway stamps them, at its second clock reading), a card that failed,
+/// a running node the gateway was told of (its since), a node ear.conf disables, a running node that missed cycles and
+/// overran, a file node that failed, and the graph's counters.
 inline ear::GraphView snapshotView() {
 	using ear::NodeState;
 	using Code = ear::FailureReason::Code;
 	ear::GraphView view{
 		{{ear::SampleRate::fixed<48000>(), 256}, true, "SCHED_FIFO 88"}, {"card", "file", "white"}, {}, {}};
+	const ear::FailureReason cannotOpenU{Code::startFailed, "cannot open nope/u.wav: No such file or directory"};
+	ear::NodeHealth drop = health("drop", NodeState::recovering, cannotOpenU);
+	drop.phase = ear::NodePhase::recovering;
+	drop.attempt = 1;
+	drop.retryIn = std::chrono::seconds(60);
+	drop.retryAt = fixtureSteady + std::chrono::seconds(20);
+	drop.lastFailure = ear::NodeHealth::LastFailure{cannotOpenU, fixtureSteady - std::chrono::seconds(40)};
+	view.nodes.push_back({{"drop", "file", {{"path", "nope/u.wav"}}},
+	                      ear::Ports{{{ear::Direction::input, "record", {"left", "right"}}}},
+	                      drop});
+	view.nodes.back().lastFailureAt = reading(1) - std::chrono::seconds(40);
+	view.nodes.back().retryLeft = std::chrono::seconds(20);
 	view.nodes.push_back(
 		{{"motu", "card", {{"card", "Pro24"}, {"playback", 2}}},
 	     ear::Ports{{{ear::Direction::input, "play", {"1", "2"}}}},

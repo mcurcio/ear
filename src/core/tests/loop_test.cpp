@@ -204,7 +204,8 @@ TEST_CASE("Staged work never runs after a configuration that failed first, and a
 	SECTION("a loop that cannot start") {
 		auto h = fresh({.refuseLoops = "Resource temporarily unavailable"});
 		h->add();
-		CHECK(h->phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(h->phase() == "recovering");
 		CHECK(failure(*h) == "start-failed: cannot start loop worker: Resource temporarily unavailable");
 		// The framework held the state by then: it frees it on the main loop, before the instance it may read.
 		CHECK(count("worker destroyed on the main loop") == 1);
@@ -214,7 +215,8 @@ TEST_CASE("Staged work never runs after a configuration that failed first, and a
 		// The state never left configure (a failed answer carries none), so only the staged work is the framework's.
 		auto h = fresh({}, {.failConfigure = true});
 		h->add();
-		CHECK(h->phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(h->phase() == "recovering");
 		CHECK(failure(*h) == "start-failed: nope");
 		CHECK(h->node().loops().empty()); // no step was asked
 	}
@@ -228,13 +230,15 @@ TEST_CASE("An answer given a state or a pass-through that was moved from fails t
 	SECTION("a state") {
 		auto h = fresh({}, {.movedState = true});
 		h->add();
-		CHECK(h->phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(h->phase() == "recovering");
 		CHECK(failure(*h) == "start-failed: configure threw: applied given a state of loop worker that was moved from");
 	}
 	SECTION("a pass-through") {
 		auto h = fresh({}, {.movedPairs = true});
 		h->add();
-		CHECK(h->phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(h->phase() == "recovering");
 		CHECK(failure(*h) == "start-failed: configure threw: applied given a pass-through that was moved from");
 	}
 	CHECK(count("staged post") == 0);

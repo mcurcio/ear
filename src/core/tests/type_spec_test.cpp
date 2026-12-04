@@ -265,7 +265,8 @@ TEST_CASE("The harness readies and loses a sound card configure asked for", "[ty
 	CHECK(harness.output(toDevice, 0)[15] == 0.75F);
 	CHECK(harness.output(out, 0)[0] == 0.125F);
 	harness.lose(toDevice, "card gone");
-	CHECK(harness.phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(harness.phase() == "recovering");
 	CHECK(harness->health().reason->code == FailureReason::Code::engineRefused);
 	CHECK(harness->health().reason->detail == "card gone");
 	CHECK(harness.companion(toDevice).destroyed);
@@ -454,7 +455,8 @@ TEST_CASE("A configure that answers failed fails the node start-failed with its 
 	Harness harness;
 	REQUIRE_FALSE(harness.parse({{"mode", "fail"}}));
 	harness.add();
-	CHECK(harness.phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(harness.phase() == "recovering");
 	CHECK(harness->health().reason == FailureReason{FailureReason::Code::startFailed, "asked to"});
 }
 

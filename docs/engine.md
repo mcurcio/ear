@@ -91,7 +91,7 @@ arguments, `rtp_receivers.cpp`), `RTP stream` (its `stream.props`), `pipe receiv
   found by their nodes' ids, and a port row is the name of the port PipeWire's held id is on that
   node. The RTP receiver's rows are read from its node (`source.ip` and `source.port` as
   `rtp.source.ip` and `rtp.source.port`) and from the module's arguments as PipeWire parsed them;
-  `remote.name` and `stream.props` are held only there. The RTP stream's
+  `remote.name`, `stream.props` and `cleanup.sec` are held only there. The RTP stream's
   `adapter.auto-port-config` is consumed by the stream's own adapter and never reaches the node:
   it is read in the arguments, and its effect is checked as the node's exact ports (one
   `receive_AUX<n>` per channel, no monitor or control port). The pipe receiver's rows are read
@@ -161,6 +161,7 @@ and a filter's connect flags.
 | RTP receiver | `source.port` | the rtp node's port | The `rtp` node's port ([RTP receivers](#rtp-receivers)) | the UDP port the socket binds | "L24 at the graph rate: channel 1 reaches from_rtp.1 and channel 2 from_rtp.2" |
 | RTP receiver | `sess.media` | `audio` | Audio ([RTP receivers](#rtp-receivers)) | nothing | "L24 at the graph rate: channel 1 reaches from_rtp.1 and channel 2 from_rtp.2" |
 | RTP receiver | `sess.latency.msec` | the rtp node's latencyMs | The receive buffer, declared upstream of the bank as `beyond` it, since rtp-source reports none ([latency](#latency-per-bank-pair)) | the ring's target fill, rounded down to whole packets | "A real receiver's buffer beyond from_rtp reaches stream whole: the told capture latency's least and most are both the buffer once the receiver is linked and reports its own" |
+| RTP receiver | `cleanup.sec` | `1` | How often the module checks whether packets arrived since its last check, flipping its node's `rtp.receiving`, which the `rtp` node's `receiving` status copies; the default 60 s would leave a stopped sender `receiving` for up to two minutes. 1 is the least: the module arms its timer with these whole seconds alone, so `0` disarms it and `rtp.receiving` never turns `false` (`module-rtp-source.c:668-669, 700-703`). It changes only that property: ear does not set `stream.may-pause`, so a standby never pauses the stream ([RTP receivers](#rtp-receivers)) | `receiving` false within two seconds of the last packet | "A receiver tells receiving once packets arrive, and not receiving within two cleanup ticks of the last" |
 | RTP receiver | `sess.ignore-ssrc` | `true` | By default the receiver locks onto the first packet's SSRC and drops every other for good, so a sender that restarts (FPP) is never heard again (`module-rtp/audio.c:131-136, 199-206`) ([RTP receivers](#rtp-receivers)) | no lock on the first sender's SSRC | "A sender that restarts with a new SSRC is heard again" |
 | RTP receiver | `audio.format` | `S16BE or S24BE` | L16 or L24, big-endian on the wire ([RTP receivers](#rtp-receivers)) | the payload's sample format | "L16 sent at 44100 into the 48000 graph is resampled" |
 | RTP receiver | `audio.rate` | the rtp node's rate | The sender's rate ([RTP receivers](#rtp-receivers)) | the receiver resamples it to the graph's | "L16 sent at 44100 into the 48000 graph is resampled" |
@@ -940,8 +941,9 @@ always has a recording, so its sink's consumer begins once the file is open.
 | A program's start | 5 s | `start-failed: <name> did not start within 5 s` (a refusal before it, at once: `start-failed: cannot start <name>: <why>`) |
 
 Each deadline is an input of its own when its timer fires, and judges then: if its configuration is
-still the current one, still readying (not torn down, not failed) and the companion not ready, the
-node fails. Readiness heard first, even in the same main-loop turn, wins, and a companion's
+still the current one, still readying (not torn down, not failed) and the item not ready, the
+node fails, said first as the observation `ear.readiness-missed` (its `ms` the bound, its subject the
+item: [output-records.md](output-records.md#diagnostic)). Readiness heard first, even in the same main-loop turn, wins, and a companion's
 readiness cancels its timer. A timer that fires more than 250 ms late (the main loop stalled) posts
 its judgement to the main loop once more, so a ready the stall held back, dispatched behind the
 timer, lands first. An engine companion never made, because its block was not ready by the
@@ -949,9 +951,10 @@ deadline, fails the node `engine-refused: <node>.<suffix> was never made: the no
 ready within <n> s` rather than blaming the card or the port. The failure tears the configuration
 down as any other: the flush destroys an engine companion made or not (destroying one tells nothing,
 so its `lost` never comes), and a sink is closed (a `begin` still running finishes first; the close deadline covers one that
-never returns). Meanwhile `waitingFor` shows `claim`, `store`, `recording`, `loop`, `companion`, `consumer` or `program` after 2 s. A failed node is
-retried only by `node.start`, `node.restart` or a change until recovery is built; a USB card that
-takes longer than 10 s to start fails.
+never returns). Meanwhile `waitingFor` shows `claim`, `store`, `recording`, `loop`, `companion`, `consumer` or `program` after 2 s. A failed node tries
+again by itself ([architecture.md](architecture.md#recovery)), or at once on `node.start`,
+`node.restart` or a change; a `card` node only when asked ([node-types.md](node-types.md#card)). A USB
+card that takes longer than 10 s to start fails.
 
 ### Companions in a node's list
 
@@ -1118,8 +1121,8 @@ words. A node that never runs is proved through a test-only stand-in shape (pipe
 [module-run converter](#module-run-converters) whose `ModuleRun<RtpReceiverShape>`
 (`rtp_receivers.cpp`) holds what is RTP's own. Its arguments are built in one place from parsed
 values only (an `RtpAddress`, an enum, ranged numbers, the engine node name): the `RTP receiver` and
-`RTP stream` rows of [the table](#properties-ear-sets), which say why each. `cleanup.sec` (60),
-`net.mtu` (1280), packet times and `local.ifname` are left at their defaults. Its node's ports are
+`RTP stream` rows of [the table](#properties-ear-sets), which say why each. `net.mtu` (1280), packet
+times and `local.ifname` are left at their defaults. Its node's ports are
 `receive_AUX<n>` (a `node.network` stream's), and its words are `RTP receiver` and `rtp-source`.
 PipeWire keeps the jitter buffer, the tracking of the sender's clock and the resampler.
 
@@ -1142,9 +1145,17 @@ PipeWire keeps the jitter buffer, the tracking of the sender's clock and the res
   `SO_REUSEADDR`, so another program sharing the port that way (a monitor on the group) is left to
   share it, as the module would, and one holding it alone fails the node. Only a program that binds
   the port between the probe and the module's bind still reaches the 5 s deadline.
-- **No packets is not a failure.** The module never destroys itself; after `cleanup.sec` without
-  packets it sets the node property `rtp.receiving = false` (a bound node proxy sees it, the registry
-  does not; `module-rtp-source.c:456-481`). ear does not read it.
+- **No packets is not a failure.** The module never destroys itself. It says whether packets arrive
+  in its node's property `rtp.receiving` (a bound node proxy sees it, the registry does not): `true`
+  from the start, before any packet ("fake it till we make it", `module-rtp-source.c:664-666`);
+  `false` once a `cleanup.sec` tick finds no packet since the tick before (`:456-481`), so between
+  one and two ticks after the last; `true` again at the next packet (`:214-216`, `:187`). The
+  receiver's body reads it from its node's info and tells it, each change, as the companion's fact
+  `receiving`, which the `rtp` node's `receiving` status copies
+  ([writing-a-node-type.md](writing-a-node-type.md#status-fields), [node-types.md](node-types.md#rtp)).
+  The property starts `true` before any packet (`:666`) and its first check comes one tick after the
+  receiver is loaded (`:694-703`), so with `cleanup.sec` 1 a node with no sender reads `receiving`
+  for about a second after its receiver starts, plus the time its proxy takes to bind.
 - **Datagram size.** The receiver reads into a buffer of `net.mtu` bytes (1280,
   `module-rtp-source.c:715-716`); a longer datagram is cut short and garbled.
 - **Any sequence mismatch resyncs**: a packet lost or out of order (`unexpected seq`) zeroes the

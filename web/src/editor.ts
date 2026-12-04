@@ -119,6 +119,11 @@ export class Editor {
     this.client = new RpcClient({
       ...clientOptions,
       onMessage: (message) => {
+        // A node's phase before this node.state: a toast for entering a phase is raised once (notices.ts).
+        const before =
+          "method" in message && message.method === "node.state"
+            ? this.graph.get()?.nodes.find((node) => node.name === (message.params as { name: string }).name)?.phase
+            : undefined;
         this.graph.apply(message);
         this.file.apply(message);
         this.gestures.apply(message);
@@ -144,7 +149,7 @@ export class Editor {
         const raised = this.activity.apply(message);
         if (raised !== undefined) this.notices.add(raised);
         if ("method" in message && message.method === "node.state") {
-          const notice = noticeOfState(message.params as Notifications["node.state"]);
+          const notice = noticeOfState(message.params as Notifications["node.state"], before);
           if (notice !== undefined) this.notices.add(notice);
         }
         // node.stopped (deprecated) says the same just before; only node.gone's is told, so it is one toast.

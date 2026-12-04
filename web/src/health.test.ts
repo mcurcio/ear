@@ -1,8 +1,16 @@
 // health.ts against docs/editor.md#a-nodes-health: every phase's word, style, line and enabled actions; a starting
-// phase's line hidden for the first 250 ms the editor shows it; an unknown state and phase drawn by their word.
-import { describe, expect, it } from "vitest";
-import { describeHealth, startingLineDelayMs, statePulses, stateTone } from "./health";
-import type { GraphNode } from "./protocol";
+// phase's line hidden for the first 250 ms the editor shows it; a recovering node's countdown; an unknown state and
+// phase drawn by their word.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  describeHealth,
+  nextRedrawMs,
+  startingLineDelayMs,
+  statePulses,
+  stateTone,
+} from "./health";
+import { GraphStore } from "./graph";
+import type { GraphNode, ServerMessage } from "./protocol";
 
 const since = "2026-11-09T10:00:00.000000Z";
 const at = 0; // ms the editor has seen the phase
@@ -66,6 +74,9 @@ describe("describeHealth", () => {
     expect(describeHealth(node({ phase: "configuring", cause: { kind: "enabling" } }), long).line).toBe(
       "configuring: enabled",
     );
+    expect(describeHealth(node({ phase: "configuring", cause: { kind: "recovery", attempt: 2 } }), long).line).toBe(
+      "configuring: recovery attempt 2",
+    );
     expect(describeHealth(node({ phase: "configuring", cause: { kind: "retry" } }), long).line).toBe(
       "configuring: trying again",
     );
@@ -127,8 +138,8 @@ describe("describeHealth", () => {
   });
 
   it("an unknown state and phase are drawn by their word, neutrally", () => {
-    const view = describeHealth(node({ state: "recovering", phase: "recovering" }), long);
-    expect(view.word).toBe("recovering");
+    const view = describeHealth(node({ state: "hibernating", phase: "hibernating" }), long);
+    expect(view.word).toBe("hibernating");
     const phaseOnly = describeHealth(node({ state: "mystery", phase: "retuning" }), long);
     expect(phaseOnly.word).toBe("retuning");
     // An unknown phase of a known state keeps the state's word and style.
@@ -185,5 +196,113 @@ describe("stateTone and statePulses", () => {
     expect(statePulses(node({ phase: "configuring" }))).toBe(true);
     expect(statePulses(node({ phase: "added" }))).toBe(false);
     expect(statePulses(node({ state: "running", phase: "running" }))).toBe(false);
+  });
+});
+
+describe("a recovering node", () => {
+  const reason = { code: "engine-refused", detail: "card lost" };
+  const recovering = (retryInMs?: number) =>
+    node({ state: "recovering", phase: "recovering", reason, attempt: 3, ...(retryInMs !== undefined ? { retryInMs } : {}) });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is warn, not failed's err, its dot pulsing, and counts down to its attempt with the failure", () => {
+    const view = describeHealth(recovering(4000), 0);
+    expect(view.word).toBe("recovering");
+    expect(stateTone(recovering(4000))).toBe("warn");
+    expect(statePulses(recovering(4000))).toBe(true);
+    expect(view.line).toBe("retry in 4 s (attempt 3): card lost");
+    expect(describeHealth(recovering(4000), 3001).line).toBe("retry in 1 s (attempt 3): card lost");
+    expect(describeHealth(recovering(4000), 4000).line).toBe("retrying (attempt 3): card lost");
+    // An ear that sends no wait: no countdown.
+    expect(describeHealth(recovering(), 0).line).toBe("retrying (attempt 3): card lost");
+  });
+
+  it("says once a stop is asked that its attempt will rest stopped, and Stop is spent", () => {
+    const stopping = { ...recovering(4000), wanted: "stopped" as const };
+    const view = describeHealth(stopping, 0);
+    expect(view.line).toBe("retry in 4 s (attempt 3), then rests stopped: card lost");
+    expect(view.actions.stop).toEqual({ enabled: false, why: "its attempt will rest stopped" });
+    expect(view.actions.start.why).toBe("try now");
+  });
+
+  it("offers Start and Restart to try now, Stop and Disable; never Enable", () => {
+    const view = describeHealth(recovering(4000), 0);
+    expect(enabled(view)).toEqual(["start", "stop", "restart", "disable"]);
+    expect(view.actions.start.why).toBe("try now");
+    expect(view.actions.restart.why).toBe("try now");
+  });
+
+  it("redraws once at each whole second of its countdown, then never until ear says", () => {
+    expect(nextRedrawMs(recovering(4000), 0)).toBe(1000);
+    expect(nextRedrawMs(recovering(4000), 500)).toBe(500);
+    expect(nextRedrawMs(recovering(4000), 3999)).toBe(1);
+    expect(nextRedrawMs(recovering(4000), 4000)).toBeUndefined();
+    expect(nextRedrawMs(recovering(), 0)).toBeUndefined();
+    expect(nextRedrawMs(node({ phase: "configuring" }), 0)).toBe(startingLineDelayMs);
+    expect(nextRedrawMs(node({ phase: "configuring" }), startingLineDelayMs)).toBeUndefined();
+    expect(nextRedrawMs(node({ state: "running", phase: "running" }), 0)).toBeUndefined();
+  });
+
+  it("counts down on fake timers as the box's one timer does: one line per second, then retrying", () => {
+    vi.useFakeTimers();
+    const shown = recovering(2500);
+    const began = Date.now();
+    const lines: string[] = [];
+    const draw = () => {
+      const seen = Date.now() - began;
+      lines.push(describeHealth(shown, seen).line);
+      const due = nextRedrawMs(shown, seen);
+      if (due !== undefined) setTimeout(draw, due);
+    };
+    draw();
+    vi.runAllTimers();
+    expect(lines).toEqual([
+      "retry in 3 s (attempt 3): card lost",
+      "retry in 2 s (attempt 3): card lost",
+      "retry in 1 s (attempt 3): card lost",
+      "retrying (attempt 3): card lost",
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("counts from the graph store's one stamp, so a panel opened mid-wait says what the box says", () => {
+    // The panel is opened 40 s into a 60 s wait: the box has counted since the snapshot, the panel only now mounts.
+    const store = new GraphStore();
+    const waiting = { ...recovering(60_000), name: "desk" };
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        result: { protocol: 1, features: [], graphFrequency: 48000, blockSize: 256, nodes: [waiting], routes: [] },
+      } as unknown as ServerMessage,
+      0,
+    );
+    const left = store.retryLeftMs("desk", 40_000);
+    const box = describeHealth(waiting, 40_000, left);
+    const panel = describeHealth(waiting, Infinity, left); // it saw the phase only now
+    expect(box.line).toBe("retry in 20 s (attempt 3): card lost");
+    expect(panel.line).toBe(box.line);
+    expect(nextRedrawMs(waiting, 0, left)).toBe(1000);
+  });
+});
+
+describe("a failed node that will not try again by itself", () => {
+  const reason = { code: "engine-refused", detail: "cannot open hw:CARD=MOTU" };
+  it("says it waits for Start when ear says so: a type that never recovers, or a cap spent", () => {
+    const failed = node({ state: "failed", phase: "failed", reason, waitsForStart: true });
+    expect(describeHealth(failed).line).toBe("cannot open hw:CARD=MOTU; waits for Start");
+  });
+  it("says only why when ear does not say so: the failed before recovering, a wedged loop, a lost block", () => {
+    // ear's word is the only one: a type that never recovers can still fail where Start will not help (a wedged loop).
+    const brief = node({ state: "failed", phase: "failed", reason, waitsForStart: false });
+    expect(describeHealth(brief, long).line).toBe("cannot open hw:CARD=MOTU");
+    const unsaid = node({ state: "failed", phase: "failed", reason });
+    expect(describeHealth(unsaid, long).line).toBe("cannot open hw:CARD=MOTU");
+    // A lost block cannot be started at all: no promise of Start.
+    const lost = node({ state: "failed", phase: "failed", reason, blockLost: true, waitsForStart: true });
+    expect(describeHealth(lost, long).line).toBe("cannot open hw:CARD=MOTU");
   });
 });

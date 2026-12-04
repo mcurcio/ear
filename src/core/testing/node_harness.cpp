@@ -957,6 +957,8 @@ struct NodeHarness::Impl final : NodeHealthListener,
 		                                         CheckedSettings&& args) const override {
 			return inner->runCall(action, state, std::move(args));
 		}
+		// The type's own policy, so a type's tests see the recovery ear gives it (docs/architecture.md#recovery).
+		RecoveryPolicy recovery() const noexcept override { return inner->recovery(); }
 		Impl& harness;
 		std::unique_ptr<const NodeConfig> inner;
 	};
@@ -1460,6 +1462,18 @@ void NodeHarness::lose(std::string_view bank, std::string detail) {
 	EngineCompanionEvents* events = impl_->engineEvents.at(index);
 	if (events == nullptr) throw std::logic_error("no engine companion on " + std::string(bank) + " is alive");
 	events->lost(std::move(detail));
+	impl_->settle();
+}
+
+void NodeHarness::told(std::string_view bank, CompanionFact fact, bool value) {
+	CompanionFake& fake = companion(bank);
+	if (!isEngineKind(fake.kind))
+		throw std::logic_error("the " + std::string(companionKindName(fake.kind)) + " on " + std::string(bank) +
+		                       " tells no fact: only an engine companion does");
+	const auto index = static_cast<std::size_t>(&fake - impl_->companionList.data());
+	EngineCompanionEvents* events = impl_->engineEvents.at(index);
+	if (events == nullptr) throw std::logic_error("no engine companion on " + std::string(bank) + " is alive");
+	events->told(fact, value);
 	impl_->settle();
 }
 

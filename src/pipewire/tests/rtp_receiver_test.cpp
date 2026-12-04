@@ -172,7 +172,17 @@ public:
 		linksAtLost = nodeId ? registry_.linksOf(*nodeId).size() : 0;
 		waiter_.wake();
 	}
+	void told(CompanionFact fact, bool value) override {
+		if (fact == CompanionFact::receiving) receiving.push_back({value, std::chrono::steady_clock::now()});
+		waiter_.wake();
+	}
 	bool settled() const { return readyCount > 0 || lostDetail.has_value(); }
+	/// Each receiving the receiver told, in order, and when it was heard.
+	struct Told {
+		bool value;
+		std::chrono::steady_clock::time_point at;
+	};
+	std::vector<Told> receiving;
 
 	std::function<void()> onReady; // told inside ready(), to read the engine at that moment
 	int readyCount = 0;
@@ -568,6 +578,37 @@ TEST_CASE("A sender that restarts with a new SSRC is heard again", "[rtp][ssrc]"
 		graph.recorder.onsetFrom(mark) +
 		static_cast<std::size_t>(FrameClock(ear::SampleRate::fixed<kRate>()).frames(kReceiverStartSettle));
 	judgeTones(graph, second, from, {Tone{500.0, 750.0}, Tone{1000.0, 1500.0}}, from);
+	CHECK_FALSE(events.lostDetail.has_value());
+}
+
+TEST_CASE("A receiver tells receiving once packets arrive, and not receiving within two cleanup ticks of the last",
+          "[rtp][receiving]") {
+	Graph graph;
+	ReceiverEvents events(graph.waiter, graph.registry);
+	const std::uint16_t port = ear::test::freeUdpPort();
+	const auto receiver = graph.makeReceiver(port, RtpEncoding::l24, kRate, events);
+	REQUIRE(graph.waiter.until([&] { return events.settled(); }));
+	REQUIRE(events.lostDetail.value_or("") == "");
+	// No sender: the module's first word is "true", which it keeps until a tick finds no packet since the last
+	// (module-rtp-source.c), so not receiving comes within two ticks of the receiver's start.
+	REQUIRE(graph.waiter.until([&] { return !events.receiving.empty() && !events.receiving.back().value; }));
+
+	RtpSender sender(port, RtpPcm::l24, kRate, RtpTone{{750.0, 1500.0}, kAmplitude});
+	const std::size_t before = events.receiving.size();
+	sender.send(kRate * 2); // two seconds: more than one tick, so the receiver says receiving while it plays
+	REQUIRE(graph.waiter.until([&] { return events.receiving.size() > before && events.receiving.back().value; }));
+	REQUIRE(sender.waitSent(10s));
+	const auto lastSent = std::chrono::steady_clock::now();
+	REQUIRE(graph.waiter.until([&] { return !events.receiving.back().value; }));
+	// A tick that finds a packet since the last keeps it; the next finds none (cleanup.sec 1, the property table's):
+	// within two ticks of the last packet, and a second more for a loaded host's main loop.
+	const auto after = events.receiving.back().at - lastSent;
+	INFO("not receiving " << std::chrono::duration_cast<std::chrono::milliseconds>(after).count()
+	                      << " ms after the last packet");
+	CHECK(after <= 3s);
+	// Each change was told once: the values alternate.
+	for (std::size_t at = 1; at < events.receiving.size(); ++at)
+		CHECK(events.receiving[at].value != events.receiving[at - 1].value);
 	CHECK_FALSE(events.lostDetail.has_value());
 }
 

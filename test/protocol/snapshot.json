@@ -1,5 +1,5 @@
 {
-  "description": "graph.get and graph.subscribe answer with the whole graph (docs/control-port.md): engine facts, node types, every wanted node with its state (a failed one with its reason) and every wanted route with its status (a refused one with its detail); with the feature counters, the graph's counters and each node's (docs/control-port.md#counters), read with the rest; with the feature companions, each node's companion list (docs/control-port.md#companions): rec's sink, the rest none. Names in name order, routes in route order.",
+  "description": "graph.get and graph.subscribe answer with the whole graph (docs/control-port.md): engine facts, node types, every wanted node with its state (a failed one with its reason; a recovering one with its attempt, retryInMs, what is left of its wait when it was sent, and lastFailure) and every wanted route with its status (a refused one with its detail); with the feature counters, the graph's counters and each node's (docs/control-port.md#counters), read with the rest; with the feature companions, each node's companion list (docs/control-port.md#companions): rec's sink, the rest none. Names in name order, routes in route order.",
   "requests": [
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.get\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"graph.subscribe\"}"
@@ -26,7 +26,8 @@
           "meters",
           "sound-cards",
           "logs",
-          "graph-diagnostics"
+          "graph-diagnostics",
+          "recovery"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -39,6 +40,43 @@
         ],
         "typeSchemaHash": "fnv1a64:0123456789abcdef",
         "nodes": [
+          {
+            "attempt": 1,
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [
+              "record.left",
+              "record.right"
+            ],
+            "lastFailure": {
+              "code": "start-failed",
+              "detail": "cannot open nope/u.wav: No such file or directory",
+              "t": "2026-11-09T09:59:20.010000Z"
+            },
+            "name": "drop",
+            "outputs": [],
+            "phase": "recovering",
+            "reason": {
+              "code": "start-failed",
+              "detail": "cannot open nope/u.wav: No such file or directory"
+            },
+            "retryInMs": 20000,
+            "settings": {
+              "path": "nope/u.wav"
+            },
+            "state": "recovering",
+            "status": {},
+            "type": "file",
+            "wanted": "running"
+          },
           {
             "name": "motu",
             "type": "card",
@@ -249,7 +287,8 @@
           "meters",
           "sound-cards",
           "logs",
-          "graph-diagnostics"
+          "graph-diagnostics",
+          "recovery"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -262,6 +301,43 @@
         ],
         "typeSchemaHash": "fnv1a64:0123456789abcdef",
         "nodes": [
+          {
+            "attempt": 1,
+            "blockLost": false,
+            "companions": [],
+            "counters": {
+              "driverChanges": 0,
+              "missedCycles": 0,
+              "overruns": 0,
+              "repositions": 0
+            },
+            "diagnostics": [],
+            "gestures": [],
+            "inputs": [
+              "record.left",
+              "record.right"
+            ],
+            "lastFailure": {
+              "code": "start-failed",
+              "detail": "cannot open nope/u.wav: No such file or directory",
+              "t": "2026-11-09T09:59:20.010000Z"
+            },
+            "name": "drop",
+            "outputs": [],
+            "phase": "recovering",
+            "reason": {
+              "code": "start-failed",
+              "detail": "cannot open nope/u.wav: No such file or directory"
+            },
+            "retryInMs": 20000,
+            "settings": {
+              "path": "nope/u.wav"
+            },
+            "state": "recovering",
+            "status": {},
+            "type": "file",
+            "wanted": "running"
+          },
           {
             "name": "motu",
             "type": "card",
@@ -470,7 +546,8 @@
       "meters",
       "sound-cards",
       "logs",
-      "graph-diagnostics"
+      "graph-diagnostics",
+      "recovery"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -483,6 +560,43 @@
     ],
     "typeSchemaHash": "fnv1a64:0123456789abcdef",
     "nodes": [
+      {
+        "attempt": 1,
+        "blockLost": false,
+        "companions": [],
+        "counters": {
+          "driverChanges": 0,
+          "missedCycles": 0,
+          "overruns": 0,
+          "repositions": 0
+        },
+        "diagnostics": [],
+        "gestures": [],
+        "inputs": [
+          "record.left",
+          "record.right"
+        ],
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T09:59:20.010000Z"
+        },
+        "name": "drop",
+        "outputs": [],
+        "phase": "recovering",
+        "reason": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory"
+        },
+        "retryInMs": 20000,
+        "settings": {
+          "path": "nope/u.wav"
+        },
+        "state": "recovering",
+        "status": {},
+        "type": "file",
+        "wanted": "running"
+      },
       {
         "name": "motu",
         "type": "card",

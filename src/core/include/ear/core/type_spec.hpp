@@ -109,6 +109,21 @@ template <class T> inline constexpr bool isBankHandle = false;
 template <spec_detail::BankName Name, Direction Dir, PortBank::Reach Reach>
 inline constexpr bool isBankHandle<BankHandle<Name, Dir, Reach>> = true;
 
+namespace writer {
+/// The engine companion on inside bank `Bank` (one of the spec's banks: TypeSpec checks it), its fact `fact` copied into
+/// the field by the framework each time the companion tells it; nothing else writes the field
+/// (docs/writing-a-node-type.md#status-fields).
+template <class Bank> consteval Writer companion(Bank, CompanionFact fact) {
+	static_assert(isBankHandle<Bank>, "writer::companion takes a bank handle");
+	static_assert(Bank::reach == PortBank::Reach::inside,
+	              "writer::companion names an inside bank, where a companion joins");
+	return Writer{.kind = Writer::Kind::companion,
+	              .bank = Bank::name,
+	              .output = Bank::direction == Direction::output,
+	              .fact = fact};
+}
+} // namespace writer
+
 namespace bank {
 /// A routable output bank: routes name its ports ("<bank>.<member>").
 template <spec_detail::BankName Name>
@@ -160,16 +175,48 @@ template <auto... Handles> inline constexpr bool isBanks<Banks<Handles...>> = tr
 /// an instantiation external linkage even in an unnamed namespace, so two files' `(anonymous namespace)::spec` would be
 /// one symbol and the linker would keep one type's code for both. Io, Members, makeNodeType and SettingsTable refuse
 /// one in an unnamed namespace (linkage::named, settings_table.hpp).
+/// A type's recovery policy (docs/architecture.md#recovery): its failed nodes try again by themselves after a wait
+/// (backoff, every type's unless it says otherwise), never (none: failed until asked), or at most `attempts` times in a
+/// row (a cap of at least 1, checked when the type is made), after which they stay failed until asked.
+namespace recovery {
+constexpr RecoveryPolicy backoff() noexcept { return {RecoveryPolicy::Kind::backoff}; }
+constexpr RecoveryPolicy none() noexcept { return {RecoveryPolicy::Kind::none}; }
+constexpr RecoveryPolicy attempts(std::uint32_t attempts) noexcept {
+	return {RecoveryPolicy::Kind::attempts, attempts};
+}
+} // namespace recovery
 /// A spec's lifecycle settings (TypeSpec's `.lifecycle`, after `.loops`): how long a change in place may take before it
-/// falls back to a restart (docs/architecture.md#changes-in-place), 1 s to 60 s, checked when the type is made.
+/// falls back to a restart (docs/architecture.md#changes-in-place), 1 s to 60 s, and what its failed nodes do by
+/// themselves (docs/architecture.md#recovery), each checked when the type is made.
 struct Lifecycle {
 	std::chrono::milliseconds reconfigureDeadline = std::chrono::seconds(10);
+	RecoveryPolicy recovery = recovery::backoff();
 };
 /// The shortest and the longest deadline a type may declare for a change in place.
 inline constexpr std::chrono::milliseconds reconfigureDeadlineLeast = std::chrono::seconds(1);
 inline constexpr std::chrono::milliseconds reconfigureDeadlineMost = std::chrono::seconds(60);
 
 namespace spec_detail {
+/// Whether each writer::companion field of `Fields` is a flag, as every companion fact is.
+template <class Fields> consteval bool companionWritersFlags() {
+	for (const StatusDeclaration* field : Fields::declared)
+		if (field->writer.kind == writer::Writer::Kind::companion && field->kind != ValueKind::flag) return false;
+	return true;
+}
+/// Whether each writer::companion field of `Fields` names an inside bank of `BankList`, of its handle's direction: a
+/// bank of that name that is routable, or faces the other way, has no companion of the field's (a name alone could
+/// match a routable bank, and a Writer made by hand carries no handle).
+template <class Fields, class BankList> consteval bool companionWritersKnown() {
+	for (const StatusDeclaration* field : Fields::declared) {
+		if (field->writer.kind != writer::Writer::Kind::companion) continue;
+		if (std::ranges::none_of(BankList::declared, [&](const BankDeclaration& bank) {
+				return bank.name == field->writer.bank && bank.reach == PortBank::Reach::inside &&
+			           (bank.direction == Direction::output) == field->writer.output;
+			}))
+			return false;
+	}
+	return true;
+}
 /// Whether each writer::loop field of `Fields` names a loop of `LoopList`.
 template <class Fields, class LoopList> consteval bool loopWritersKnown() {
 	for (const StatusDeclaration* field : Fields::declared) {
@@ -204,6 +251,10 @@ struct TypeSpec {
 	              "(docs/writing-a-node-type.md#change-marks)");
 	static_assert(spec_detail::loopWritersKnown<StatusList, LoopList>(),
 	              "a writer::loop status field names one of its spec's loops");
+	static_assert(spec_detail::companionWritersFlags<StatusList>(),
+	              "a writer::companion status field is a flag, as every companion fact is");
+	static_assert(spec_detail::companionWritersKnown<StatusList, BankList>(),
+	              "a writer::companion status field names one of its spec's inside banks, of its direction");
 	static_assert(spec_detail::callLoopsKnown<ActionList, LoopList>(), "a call names one of its spec's loops");
 	Settings settings;
 	BankList banks;

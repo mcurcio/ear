@@ -258,10 +258,12 @@ TEST_CASE("A retune of a failed node moves its live values and does not retry it
 	REQUIRE_FALSE(h.parse({{"fail", true}}));
 	h.add();
 	h.blockReady();
-	REQUIRE(h.phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	REQUIRE(h.phase() == "recovering");
 	REQUIRE(configures == 1);
 	REQUIRE(h.change({{"fail", true}, {"level", -12.0}}) == NodeOutcome::retune);
-	CHECK(h.phase() == "failed");
+	// Not retried: a retune skips no wait (docs/architecture.md#retunes), so it still waits.
+	CHECK(h.phase() == "recovering");
 	CHECK(configures == 1);
 	CHECK(liveLevel(h) == bits(-12.0));
 	REQUIRE(h.change({{"level", -12.0}}) == NodeOutcome::restart); // a key that is not live: retried
@@ -278,12 +280,14 @@ TEST_CASE("A gesture on a failed node moves its live values without a retry, and
 	REQUIRE_FALSE(h.parse({{"fail", true}}));
 	h.add();
 	h.blockReady();
-	REQUIRE(h.phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	REQUIRE(h.phase() == "recovering");
 	Gestures gestures(h->liveTarget(), h->timers());
 	const std::uint32_t member = table.liveIndexOf("level").value();
 	const std::string g = gestures.open(GestureOpen{1, {{{"node", "level"}, member}}, -90.0, 24.0, 1, -6.0});
 	gestures.move(g, 1, 1, -12.0);
-	CHECK(h.phase() == "failed");
+	// Not retried: a retune skips no wait (docs/architecture.md#retunes), so it still waits.
+	CHECK(h.phase() == "recovering");
 	CHECK(configures == 1);
 	CHECK(liveLevel(h) == bits(-12.0));
 	// Another key's change retries it, seeded from the live values: the hand plays from the first block.

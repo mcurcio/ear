@@ -26,7 +26,11 @@ inline constexpr auto pathRow = setting::required("path", setting::text<nonEmpty
                                     .restarts("file has no change in place yet");
 inline constexpr auto record = bank::input<"record">;
 inline constexpr auto writer = bank::insideOutput<"writer">; // the sink's bank: no route names it, never faded
-inline constexpr TypeSpec spec{.settings = SettingsTable<pathRow>{"file"}, .banks = Banks<record, writer>{}};
+/// A file node never recovers by itself (docs/node-types.md#file): a retry configures afresh, which truncates the
+/// recording it was writing.
+inline constexpr TypeSpec spec{.settings = SettingsTable<pathRow>{"file"},
+                               .banks = Banks<record, writer>{},
+                               .lifecycle = Lifecycle{.recovery = recovery::none()}};
 using Checked = CheckedOf<spec>;
 inline constexpr std::chrono::seconds ringLength{2}; // the sink's ring
 

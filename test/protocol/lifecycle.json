@@ -1,5 +1,5 @@
 {
-  "description": "A node's whole life on the wire (docs/control-port.md#fixtures; the phases slice 3a has): node.added (added), then a node.state for every change of any health member, each carrying state, phase, since (when the phase began: it moves only with the phase), wanted and blockLost, and cause, waitingFor and reason when the health has them. A stop and a start (no graphFile.changed or node.updated: they edit nothing); a restart (stopping with cause restarting, its reply, then configuring with cause action); a disable and an enable (node.updated with applied and disabled; stopping with cause disabling, then disabled; configuring with cause enabling); node.start on a disabled node refused node-disabled; a node configured while stopped (it rests stopped again); a node added disabled (node.added says disabled, and its first node.state says it again, for a client that reads a state only from node.state); a failed node stopped (one node.state, wanted stopped), retried by node.start and by node.restart (applied retry); a restart during a restart (unchanged); a block lost (blockLost) and the refusals not-restartable block-lost; a name added back waiting for its older node (waitingFor older-node) and refused not-restartable not-started; a removal (node.stopped, then node.gone; ignored by the client, which dropped the node at node.removed); node.restart of a disabled node refused node-disabled; node.stop on a node still configuring (one node.state, the same phase, wanted stopped), then waiting for its program (waitingFor program, named by the program, its last readiness step), which rests stopped once configured. Every reply comes after the node.state its request caused in that turn. A change in place (node.updated with applied reconfigure, then node.state reconfiguring with keys, the keys it applies, then the reply): from stopped it ends stopped, from running it ends running; a newer change during the commit's invoke is next, and taken as a fresh change once it ends (keys the newer ones); one that cannot finish falls back to a restart with the newest settings (stopping with cause restarting, its own kind fell-back with keys, reason and detail, then configuring with that cause). A change of ports (feature reshape): node.updated with applied reshape, inPlace false, the ports added and removed and the node's new inputs and outputs, the same node kept; then a restart whose own kind is reshape (its keys, and the ports added and removed), and configuring with that cause.",
+  "description": "A node's whole life on the wire (docs/control-port.md#fixtures; the phases slice 3a has): node.added (added), then a node.state for every change of any health member, each carrying state, phase, since (when the phase began: it moves only with the phase), wanted and blockLost, and cause, waitingFor and reason when the health has them. A stop and a start (no graphFile.changed or node.updated: they edit nothing); a restart (stopping with cause restarting, its reply, then configuring with cause action); a disable and an enable (node.updated with applied and disabled; stopping with cause disabling, then disabled; configuring with cause enabling); node.start on a disabled node refused node-disabled; a node configured while stopped (it rests stopped again); a node added disabled (node.added says disabled, and its first node.state says it again, for a client that reads a state only from node.state); a failed node stopped (one node.state, wanted stopped), retried by node.start and by node.restart (applied retry); a restart during a restart (unchanged); a block lost (blockLost) and the refusals not-restartable block-lost; a name added back waiting for its older node (waitingFor older-node) and refused not-restartable not-started; a removal (node.stopped, then node.gone; ignored by the client, which dropped the node at node.removed); node.restart of a disabled node refused node-disabled; node.stop on a node still configuring (one node.state, the same phase, wanted stopped), then waiting for its program (waitingFor program, named by the program, its last readiness step), which rests stopped once configured. Every reply comes after the node.state its request caused in that turn. A change in place (node.updated with applied reconfigure, then node.state reconfiguring with keys, the keys it applies, then the reply): from stopped it ends stopped, from running it ends running; a newer change during the commit's invoke is next, and taken as a fresh change once it ends (keys the newer ones); one that cannot finish falls back to a restart with the newest settings (stopping with cause restarting, its own kind fell-back with keys, reason and detail, then configuring with that cause). A change of ports (feature reshape): node.updated with applied reshape, inPlace false, the ports added and removed and the node's new inputs and outputs, the same node kept; then a restart whose own kind is reshape (its keys, and the ports added and removed), and configuring with that cause. Recovery (feature recovery): a node added that fails before it rested is failed, then recovering with attempt 1, retryInMs and its failure kept as reason; lastFailure (code, detail, and t, when ear heard it) from its first failure on; the wait ends in configuring with cause recovery and its attempt, which fails again (a new lastFailure and t), then recovering with attempt 2; node.start skips the wait (configuring with cause retry, then the reply applied retry) and the node runs, its lastFailure kept.",
   "requests": [
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"graph.subscribe\"}",
     "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"node.add\",\"params\":{\"name\":\"noise\",\"type\":\"white\"}}",
@@ -31,7 +31,9 @@
     "{\"jsonrpc\":\"2.0\",\"id\":29,\"method\":\"node.start\",\"params\":{\"name\":\"fpp\"}}",
     "{\"jsonrpc\":\"2.0\",\"id\":30,\"method\":\"node.update\",\"params\":{\"name\":\"fpp\",\"settings\":{\"address\":\"0.0.0.0\",\"port\":5008,\"format\":\"L24\",\"channels\":2}}}",
     "{\"jsonrpc\":\"2.0\",\"id\":31,\"method\":\"node.update\",\"params\":{\"name\":\"fpp\",\"settings\":{\"address\":\"0.0.0.0\",\"port\":5008,\"format\":\"L16\",\"channels\":2}}}",
-    "{\"jsonrpc\":\"2.0\",\"id\":32,\"method\":\"node.update\",\"params\":{\"name\":\"porch\",\"settings\":{\"card\":\"USB3\",\"playback\":3}}}"
+    "{\"jsonrpc\":\"2.0\",\"id\":32,\"method\":\"node.update\",\"params\":{\"name\":\"porch\",\"settings\":{\"card\":\"USB3\",\"playback\":3}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":33,\"method\":\"node.add\",\"params\":{\"name\":\"drop\",\"type\":\"file\",\"settings\":{\"path\":\"nope/u.wav\"}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":34,\"method\":\"node.start\",\"params\":{\"name\":\"drop\"}}"
   ],
   "messages": [
     {
@@ -55,7 +57,8 @@
           "meters",
           "sound-cards",
           "logs",
-          "graph-diagnostics"
+          "graph-diagnostics",
+          "recovery"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -1606,6 +1609,241 @@
         "wanted": "running",
         "blockLost": false
       }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.added",
+      "params": {
+        "blockLost": false,
+        "companions": [],
+        "counters": {
+          "driverChanges": 0,
+          "missedCycles": 0,
+          "overruns": 0,
+          "repositions": 0
+        },
+        "diagnostics": [],
+        "gestures": [],
+        "inputs": [
+          "record.left",
+          "record.right"
+        ],
+        "name": "drop",
+        "outputs": [],
+        "phase": "added",
+        "settings": {
+          "path": "nope/u.wav"
+        },
+        "since": "2026-11-09T10:00:00.660000Z",
+        "state": "starting",
+        "status": {},
+        "type": "file",
+        "wanted": "running"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "blockLost": false,
+        "name": "drop",
+        "phase": "configuring",
+        "since": "2026-11-09T10:00:00.670000Z",
+        "state": "starting",
+        "wanted": "running"
+      }
+    },
+    {
+      "id": 33,
+      "jsonrpc": "2.0",
+      "result": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "blockLost": false,
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.670000Z"
+        },
+        "name": "drop",
+        "phase": "failed",
+        "reason": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory"
+        },
+        "since": "2026-11-09T10:00:00.680000Z",
+        "state": "failed",
+        "wanted": "running"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "attempt": 1,
+        "blockLost": false,
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.670000Z"
+        },
+        "name": "drop",
+        "phase": "recovering",
+        "reason": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory"
+        },
+        "retryInMs": 60000,
+        "since": "2026-11-09T10:00:00.700000Z",
+        "state": "recovering",
+        "wanted": "running"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "blockLost": false,
+        "cause": {
+          "attempt": 1,
+          "kind": "recovery"
+        },
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.670000Z"
+        },
+        "name": "drop",
+        "phase": "configuring",
+        "since": "2026-11-09T10:00:00.710000Z",
+        "state": "starting",
+        "wanted": "running"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "blockLost": false,
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.710000Z"
+        },
+        "name": "drop",
+        "phase": "failed",
+        "reason": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory"
+        },
+        "since": "2026-11-09T10:00:00.720000Z",
+        "state": "failed",
+        "wanted": "running"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "attempt": 2,
+        "blockLost": false,
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.710000Z"
+        },
+        "name": "drop",
+        "phase": "recovering",
+        "reason": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory"
+        },
+        "retryInMs": 60000,
+        "since": "2026-11-09T10:00:00.740000Z",
+        "state": "recovering",
+        "wanted": "running"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "blockLost": false,
+        "cause": {
+          "kind": "retry"
+        },
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.710000Z"
+        },
+        "name": "drop",
+        "phase": "configuring",
+        "since": "2026-11-09T10:00:00.750000Z",
+        "state": "starting",
+        "wanted": "running"
+      }
+    },
+    {
+      "id": 34,
+      "jsonrpc": "2.0",
+      "result": {
+        "applied": "retry"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "blockLost": false,
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.710000Z"
+        },
+        "name": "drop",
+        "phase": "configured",
+        "since": "2026-11-09T10:00:00.760000Z",
+        "state": "starting",
+        "wanted": "running"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "blockLost": false,
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.710000Z"
+        },
+        "name": "drop",
+        "phase": "starting",
+        "since": "2026-11-09T10:00:00.770000Z",
+        "state": "starting",
+        "wanted": "running"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "node.state",
+      "params": {
+        "blockLost": false,
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.710000Z"
+        },
+        "name": "drop",
+        "phase": "running",
+        "since": "2026-11-09T10:00:00.780000Z",
+        "state": "running",
+        "wanted": "running"
+      }
     }
   ],
   "graph": {
@@ -1626,7 +1864,8 @@
       "meters",
       "sound-cards",
       "logs",
-      "graph-diagnostics"
+      "graph-diagnostics",
+      "recovery"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,
@@ -1666,6 +1905,38 @@
           "overruns": 0,
           "repositions": 0,
           "driverChanges": 0
+        },
+        "companions": [],
+        "status": {},
+        "diagnostics": [],
+        "gestures": []
+      },
+      {
+        "name": "drop",
+        "type": "file",
+        "settings": {
+          "path": "nope/u.wav"
+        },
+        "inputs": [
+          "record.left",
+          "record.right"
+        ],
+        "outputs": [],
+        "state": "running",
+        "phase": "running",
+        "since": "2026-11-09T10:00:00.780000Z",
+        "wanted": "running",
+        "blockLost": false,
+        "lastFailure": {
+          "code": "start-failed",
+          "detail": "cannot open nope/u.wav: No such file or directory",
+          "t": "2026-11-09T10:00:00.710000Z"
+        },
+        "counters": {
+          "driverChanges": 0,
+          "missedCycles": 0,
+          "overruns": 0,
+          "repositions": 0
         },
         "companions": [],
         "status": {},

@@ -27,7 +27,16 @@ export interface HealthView {
 /** A starting phase's line shows only once the phase has lasted this long (fast phases do not flicker). */
 export const startingLineDelayMs = 250;
 
-const knownStates = new Set(["starting", "running", "stopping", "stopped", "disabled", "failed", "reconfiguring"]);
+const knownStates = new Set([
+  "starting",
+  "running",
+  "stopping",
+  "stopped",
+  "disabled",
+  "failed",
+  "reconfiguring",
+  "recovering",
+]);
 
 /** The state pill's tone (patchbay's Pill); its box's stripe and its minimap box take the same tone. */
 export type StateTone = "ok" | "warn" | "err" | "quiet" | "off" | "accent";
@@ -40,20 +49,54 @@ const stateTones: Record<string, StateTone> = {
   stopped: "quiet",
   disabled: "off",
   reconfiguring: "accent",
+  // Failed but not given up on: trying again by itself (docs/editor.md#a-nodes-health), never failed's red.
+  recovering: "warn",
 };
 
 /**
  * The pill's tone: running ok; starting and stopping warn; failed err; stopped quiet and disabled off (the silence
- * asked for, never a fault); reconfiguring the accent (a change in place, not a warning); a state this editor does not
- * know warn, as its style class is.
+ * asked for, never a fault); reconfiguring the accent (a change in place, not a warning); recovering warn (a failure
+ * ear is trying again by itself, not one given up on); a state this editor does not know warn, as its style class is.
  */
 export function stateTone(node: GraphNode): StateTone {
   return (knownStates.has(node.state) ? stateTones[node.state] : undefined) ?? "warn";
 }
 
-/** The pill's dot pulses while the node configures (the word never does). */
+/** The pill's dot pulses while the node configures or waits to try again (the word never does). */
 export function statePulses(node: GraphNode): boolean {
-  return node.phase === "configuring";
+  return node.phase === "configuring" || node.phase === "recovering";
+}
+
+/**
+ * What is left of a recovering node's wait: `retryLeftMs` when the graph store stamped it (GraphStore.retryLeftMs, one
+ * stamp for every view), else its retryInMs counted from when this view saw the phase.
+ */
+function leftOf(node: GraphNode, seenMs: number, retryLeftMs?: number): number | undefined {
+  if (retryLeftMs !== undefined) return retryLeftMs;
+  return node.retryInMs === undefined ? undefined : node.retryInMs - seenMs;
+}
+
+/** A recovering node's wait in words: "retry in 4 s (attempt 3)", or "retrying (attempt 3)" once it is due. */
+function retryWords(node: GraphNode, seenMs: number, retryLeftMs?: number): string {
+  const attempt = node.attempt !== undefined ? ` (attempt ${node.attempt})` : "";
+  const left = leftOf(node, seenMs, retryLeftMs);
+  return left !== undefined && left > 0 ? `retry in ${Math.ceil(left / 1000)} s${attempt}` : `retrying${attempt}`;
+}
+
+/**
+ * When the node's line next changes on its own, in ms from now, for one timer per box: a starting phase's hidden line
+ * once it is due, a recovering node's countdown at its next whole second; undefined when nothing changes until ear
+ * says so.
+ */
+export function nextRedrawMs(node: GraphNode, seenMs: number, retryLeftMs?: number): number | undefined {
+  if (node.phase === "configuring" || node.phase === "configured" || node.phase === "starting")
+    return seenMs < startingLineDelayMs ? startingLineDelayMs - seenMs : undefined;
+  if (node.phase === "recovering") {
+    const left = leftOf(node, seenMs, retryLeftMs);
+    if (left === undefined || !(left > 0)) return undefined;
+    return left % 1000 || 1000;
+  }
+  return undefined;
 }
 
 const on: ActionAvailability = { enabled: true };
@@ -99,6 +142,8 @@ function causeWords(cause: NodeCause): string {
       return "configuring: restart invoked";
     case "retry":
       return "configuring: trying again";
+    case "recovery":
+      return cause.attempt !== undefined ? `configuring: recovery attempt ${cause.attempt}` : "configuring: recovery";
     case "enabling":
       return "configuring: enabled";
     case "fell-back":
@@ -142,9 +187,10 @@ function waitingWords(waits: WaitingFor[]): string {
 /**
  * `seenMs`: how long the editor has seen the node in this phase, measured on the browser's own clock from when the
  * phase arrived (never against the server's `since`, which another clock wrote); a starting phase's line is hidden
- * for its first 250 ms. Infinity (the default) shows it at once.
+ * for its first 250 ms, and a recovering node's countdown runs from it. Infinity (the default) shows a starting line at
+ * once. `retryLeftMs`: what is left of a recovering node's wait, from the graph store's one stamp.
  */
-export function describeHealth(node: GraphNode, seenMs: number = Infinity): HealthView {
+export function describeHealth(node: GraphNode, seenMs: number = Infinity, retryLeftMs?: number): HealthView {
   const known = knownStates.has(node.state);
   const word = known ? node.state : node.phase;
   const waits = node.waitingFor ?? [];
@@ -235,10 +281,14 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
           enable: { enabled: true, why: enableWhy },
         },
       };
-    case "failed":
+    case "failed": {
+      const detail = node.reason?.detail ?? "failed";
       return {
         word,
-        line: node.reason?.detail ?? "failed",
+        // It will not try again by itself (a type that never does, card's; or one whose cap is spent): ear says so
+        // (waitsForStart), and so does the line, so no one waits for an attempt that will not come. Nothing else
+        // stands in for ear's word: a type that recovers can still fail for good (a wedged loop).
+        line: node.waitsForStart === true && !lost ? `${detail}; waits for Start` : detail,
         actions: {
           start: lost ? off(lostWhy) : { enabled: true, why: "try again" },
           stop: on,
@@ -247,6 +297,25 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity): Heal
           enable,
         },
       };
+    }
+    case "recovering": {
+      // Waiting to try again by itself: Start tries now (a retry, the wait skipped), as Restart does; Stop makes the
+      // attempt rest stopped (it still configures, then rests), and once asked the line says so; it has no
+      // configuration, so no type action (actions.ts).
+      const detail = node.reason?.detail;
+      const rests = willRest ? ", then rests stopped" : "";
+      return {
+        word,
+        line: `${retryWords(node, seenMs, retryLeftMs)}${rests}${detail !== undefined ? `: ${detail}` : ""}`,
+        actions: {
+          start: { enabled: true, why: "try now" },
+          stop: willRest ? off("its attempt will rest stopped") : { enabled: true, why: "its attempt rests stopped" },
+          restart: { enabled: true, why: "try now" },
+          disable,
+          enable,
+        },
+      };
+    }
     default:
       // A phase this editor does not know: its word, neutral, and only what cannot harm.
       return {

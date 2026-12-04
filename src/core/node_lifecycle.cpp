@@ -30,6 +30,8 @@ NodeState stateOf(NodePhase phase) noexcept {
 		return NodeState::failed;
 	case NodePhase::reconfiguring:
 		return NodeState::reconfiguring;
+	case NodePhase::recovering:
+		return NodeState::recovering;
 	}
 	return NodeState::failed;
 }
@@ -56,6 +58,8 @@ std::string_view phaseName(NodePhase phase) noexcept {
 		return "failed";
 	case NodePhase::reconfiguring:
 		return "reconfiguring";
+	case NodePhase::recovering:
+		return "recovering";
 	}
 	return "unknown";
 }
@@ -76,6 +80,8 @@ std::string_view stateName(NodeState state) noexcept {
 		return "failed";
 	case NodeState::reconfiguring:
 		return "reconfiguring";
+	case NodeState::recovering:
+		return "recovering";
 	}
 	return "unknown";
 }
@@ -114,6 +120,8 @@ std::string_view causeName(NodeCause::Kind kind) noexcept {
 		return "fell-back";
 	case NodeCause::Kind::reshape:
 		return "reshape";
+	case NodeCause::Kind::recovery:
+		return "recovery";
 	}
 	return "unknown";
 }
@@ -393,6 +401,8 @@ void ConfigurationMachine::reset() noexcept {
 	started_ = false;
 	driven_ = false;
 	rested_ = false;
+	everRested_ = false;
+	restedBeforeDrive_ = false;
 	stopAsked_ = false;
 	changeFrom_ = ConfigState::none;
 }
@@ -417,6 +427,7 @@ void ConfigurationMachine::throwStart() {
 	if (state_ != ConfigState::driving && changeFrom_ != ConfigState::driving) return;
 	started_ = false;
 	rested_ = false;
+	everRested_ = restedBeforeDrive_; // a rest before this drive (stopped) still counts for recovery's wait
 }
 
 /// A driven code goes silent: a fade first, or a silence at once when no output is faded.
@@ -496,9 +507,11 @@ std::vector<ConfigAction> ConfigurationMachine::on(const ConfigInput& input) {
 		}
 		if (event == ConfigEvent::rest) {
 			rested_ = true;
+			everRested_ = true;
 			return {};
 		}
 		if (event == ConfigEvent::drive) {
+			restedBeforeDrive_ = rested_;
 			driven_ = true;
 			state_ = arming;
 			return {post(Kind::drive)};
@@ -514,6 +527,7 @@ std::vector<ConfigAction> ConfigurationMachine::on(const ConfigInput& input) {
 			}
 			started_ = true;
 			rested_ = true;
+			everRested_ = true;
 			state_ = driving;
 			return {{Kind::start}};
 		}
@@ -688,6 +702,11 @@ Health derive(const DeriveFacts& f) {
 	} else if (f.failure || (h.blockLost && !f.disabled)) {
 		h.phase = NodePhase::failed;
 		h.reason = f.failure ? *f.failure : Failure{f.blockLossCode, f.blockLossDetail};
+		if (f.recovering) {
+			h.phase = NodePhase::recovering;
+			h.attempt = f.attempt;
+			h.retryIn = f.retryIn;
+		}
 	} else if (f.config == ConfigState::none && f.disabled) {
 		h.phase = NodePhase::disabled;
 	} else if (stoppingConfig(f.config) || (f.config == ConfigState::arming && f.stopAsked) ||
@@ -712,8 +731,19 @@ Health derive(const DeriveFacts& f) {
 	} else {
 		h.phase = NodePhase::running;
 	}
+	h.lastFailure = f.lastFailure;
+	h.waitsForStart = h.phase == NodePhase::failed && f.waitsForStart;
 	h.state = stateOf(h.phase);
 	return h;
+}
+
+std::chrono::milliseconds recoveryWait(std::uint32_t attempt, bool afterRest) noexcept {
+	if (!afterRest) return recoveryLongestWait;
+	if (attempt <= 1) return recoveryFirstWait;
+	// 1 s, 2 s, 4 s ... doubling to the longest; from the seventh attempt it is the longest, so the shift stays small.
+	if (attempt > 7) return recoveryLongestWait;
+	return std::min<std::chrono::milliseconds>(recoveryFirstWait * (std::int64_t{1} << (attempt - 1)),
+	                                           recoveryLongestWait);
 }
 
 // ---- The aggregate ----
@@ -732,7 +762,12 @@ DeriveFacts NodeAggregate::facts() const {
 	        configuredTold_,
 	        blockLossCode_,
 	        config_.changing() ? changeKeys_ : std::vector<std::string>{},
-	        config_.changing() ? pendingKeys_ : std::vector<std::string>{}};
+	        config_.changing() ? pendingKeys_ : std::vector<std::string>{},
+	        recovering_,
+	        attempt_,
+	        waitFor_,
+	        lastFailure_,
+	        failure_.has_value() && !recovering_ && !retryAsked_ && !wedged_ && !recovery_.allows(attempt_ + 1)};
 }
 
 Health NodeAggregate::health() const { return derive(facts()); }
@@ -753,7 +788,17 @@ bool NodeAggregate::waitingForBlock() const {
 	return health().phase == NodePhase::starting && block_.state() != BlockState::ready;
 }
 
-bool NodeAggregate::failed() const { return health().phase == NodePhase::failed; }
+bool NodeAggregate::failed() const {
+	const NodePhase phase = health().phase;
+	return phase == NodePhase::failed || phase == NodePhase::recovering;
+}
+
+/// Every failure the aggregate applies goes through here, so the newest is kept, with whether the node had rested.
+void NodeAggregate::setFailure(Failure failure, bool afterRest) {
+	lastFailure_ = failure;
+	failedAfterRest_ = afterRest;
+	failure_ = std::move(failure);
+}
 
 /// Rule 3: a newer intent replaces the one in flight only if it ranks higher (remove over disable over fail over
 /// restart over stop); with none in flight any intent is set.
@@ -774,8 +819,16 @@ void NodeAggregate::tell(Actions& out) {
 	for (;;) {
 		const Health now = health();
 		if (told_ && *told_ == now) return;
+		const bool wasRunning = told_ && told_->phase == NodePhase::running;
 		out.emplace_back(Tell{now});
 		told_ = now;
+		// Running began: once it runs unbroken for a minute, recovery's count and wait reset. Only a node that has
+		// tried to recover has anything to reset.
+		if (now.phase == NodePhase::running && !wasRunning) {
+			++runningGeneration_;
+			if (attempt_ > 0)
+				out.emplace_back(RecoveryTimer{RecoveryTimer::Kind::healthy, runningGeneration_, recoveryHealthyAfter});
+		}
 		// Row 10: configured is told once, then derived again (starting).
 		if (now.phase != NodePhase::configured) return;
 		configuredTold_ = true;
@@ -814,7 +867,9 @@ void NodeAggregate::onConfig(ConfigInput input, Actions& out) {
 			intent_ = Intent::none; // the stop rested (T7)
 			if (heldFault_) {       // and a fault held during it fails the node before its rest is told
 				intent_ = Intent::fail;
-				failure_ = std::move(heldFault_);
+				// Whether it had rested is the configuration's when the fault came: a stop asked before the first drive
+				// rests a node that never ran, whose failure waits the longest (docs/architecture.md#recovery).
+				setFailure(std::move(*heldFault_), heldFaultAfterRest_);
 				heldFault_.reset();
 			}
 		}
@@ -866,8 +921,37 @@ void NodeAggregate::beginChange(Actions& out) {
 	askConfig(ConfigEvent::changeAsked, out);
 }
 
-/// Rule 1, in its order, until nothing more applies.
+/// Rule 1 until nothing more applies, then recovery, which waits for whatever rule 1 leaves failed.
 void NodeAggregate::converge(Actions& out) {
+	settle(out);
+	recover(out);
+}
+
+/// A failed node whose configuration is gone (or leaked) waits to try again, if its type's policy allows another
+/// attempt: never for a lost block, a disabled or removed node, on a wedged loop, or while a retry is already asked.
+void NodeAggregate::recover(Actions& out) {
+	const BlockState block = block_.state();
+	if (goneTold_ || recovering_ || !failure_ || retryAsked_ || disabled_ || wedged_ || intent_ == Intent::remove ||
+	    config_.state() != ConfigState::none || (block != BlockState::made && block != BlockState::ready))
+		return;
+	if (!recovery_.allows(attempt_ + 1)) return; // the cap: failed until asked
+	++attempt_;
+	waitFor_ = recoveryWait(attempt_, failedAfterRest_);
+	recovering_ = true;
+	++recoveryGeneration_;
+	tell(out);
+	out.emplace_back(RecoveryTimer{RecoveryTimer::Kind::wait, recoveryGeneration_, waitFor_});
+}
+
+/// The wait in flight ends unused: asked to start, restart or change, disabled, removed, or its block lost.
+void NodeAggregate::cancelRecovery(Actions& out) {
+	if (!recovering_) return;
+	recovering_ = false;
+	out.emplace_back(RecoveryTimer{RecoveryTimer::Kind::cancel, recoveryGeneration_});
+}
+
+/// Rule 1, in its order, until nothing more applies.
+void NodeAggregate::settle(Actions& out) {
 	using enum ConfigState;
 	for (;;) {
 		if (goneTold_) return;
@@ -881,7 +965,7 @@ void NodeAggregate::converge(Actions& out) {
 			if (intent_ == Intent::restart) intent_ = Intent::none; // its cause stays for configuring
 			if (wedged_) {
 				// Nothing can be driven on a wedged loop: the node fails instead of configuring.
-				failure_ = Failure{FailureCode::engineRefused, std::string(wedgedDetail)};
+				setFailure(Failure{FailureCode::engineRefused, std::string(wedgedDetail)}, false);
 				tell(out);
 				return;
 			}
@@ -943,6 +1027,7 @@ Actions NodeAggregate::add(const AddFacts& add) {
 	olderNode_ = add.olderNode;
 	wedged_ = add.wedged;
 	queued_ = add.queued;
+	recovery_ = add.recovery;
 	onBlock(add.wedged       ? BlockEvent::addedWedged
 	        : add.olderBlock ? BlockEvent::addedBehindOlder
 	                         : BlockEvent::added,
@@ -985,6 +1070,8 @@ Actions NodeAggregate::blockLost(std::string detail, FailureCode code) {
 	if (before != BlockState::made && before != BlockState::ready) return out;
 	blockLossCode_ = code;
 	// The block's loss replaces any failure's reason, and nothing is configured again.
+	cancelRecovery(out);
+	lastFailure_ = Failure{code, detail};
 	failure_.reset();
 	heldFault_.reset();
 	retryAsked_ = false;
@@ -1012,6 +1099,7 @@ Actions NodeAggregate::change(Queued queued, std::vector<std::string> keys, Chan
 	if (disabled_) return out; // stored for the enable
 	if (failed()) {
 		if (block_.state() != BlockState::lost) { // T15 once the failed configuration is gone
+			cancelRecovery(out);                  // the operator's change skips the wait; the count is kept
 			retryAsked_ = true;
 			why_ = settingsCause(std::move(keys));
 		}
@@ -1054,7 +1142,8 @@ Actions NodeAggregate::disable() {
 	if (goneTold_ || intent_ == Intent::remove || disabled_) return out;
 	disabled_ = true;
 	stopHeld_ = false; // the node's stop, if held, is dropped (T20)
-	failure_.reset();  // T21
+	cancelRecovery(out);
+	failure_.reset(); // T21
 	retryAsked_ = false;
 	heldFault_.reset();
 	if (config_.state() != ConfigState::none) {
@@ -1081,6 +1170,7 @@ Actions NodeAggregate::remove() {
 	Actions out;
 	if (goneTold_ || intent_ == Intent::remove) return out;
 	intent_ = Intent::remove;
+	cancelRecovery(out);
 	if (config_.state() != ConfigState::none) askConfig(ConfigEvent::teardownAsked, out);
 	destroyIfUndriven(out);
 	tell(out);
@@ -1107,7 +1197,8 @@ Operated NodeAggregate::start() {
 	if (failed()) {
 		if (block_.state() == BlockState::lost)
 			return {std::unexpected(LifecycleRefusal{Code::notRestartable, LifecycleRefusal::Reason::blockLost}), {}};
-		retryAsked_ = true; // a retry, even when nothing holds it stopped (T15)
+		cancelRecovery(out); // the operator's start skips the wait; the count is kept
+		retryAsked_ = true;  // a retry, even when nothing holds it stopped (T15)
 		stopHeld_ = false;
 		why_ = NodeCause{NodeCause::Kind::retry, std::nullopt, {}};
 		converge(out);
@@ -1119,6 +1210,14 @@ Operated NodeAggregate::start() {
 	if (config_.state() == ConfigState::arming && intent_ == Intent::stop) {
 		intent_ = Intent::none; // a start cancels the stop while its drive is in flight
 		askConfig(ConfigEvent::startAsked, out);
+		// A fault held for that stop no longer waits for a rest that will not come: it is a fault of the configuration
+		// now driven, and fails it as one in arming does.
+		if (heldFault_) {
+			raise(Intent::fail);
+			setFailure(std::move(*heldFault_), heldFaultAfterRest_);
+			heldFault_.reset();
+			askConfig(ConfigEvent::teardownAsked, out);
+		}
 	}
 	converge(out);
 	tell(out);
@@ -1134,6 +1233,7 @@ Operated NodeAggregate::restart() {
 	if (failed()) {
 		if (block_.state() == BlockState::lost)
 			return {std::unexpected(LifecycleRefusal{Code::notRestartable, Reason::blockLost}), {}};
+		cancelRecovery(out); // as a start
 		retryAsked_ = true;
 		why_ = NodeCause{NodeCause::Kind::retry, std::nullopt, {}};
 		converge(out);
@@ -1177,7 +1277,7 @@ Actions NodeAggregate::fault(Fact fact, std::string detail) {
 	case ConfigState::changing:                     // ends the change, then as from where it began
 	case ConfigState::committing:                   // its teardown waits for the commit's invoke
 		if (!raise(Intent::fail)) return dropped(); // a disable or removal in flight drops it
-		failure_ = Failure{failureCodeFor(fact, config_.rested()), std::move(detail)};
+		setFailure(Failure{failureCodeFor(fact, config_.rested()), std::move(detail)}, config_.everRested());
 		askConfig(ConfigEvent::teardownAsked, out);
 		break;
 	case ConfigState::fading:
@@ -1195,6 +1295,7 @@ Actions NodeAggregate::holdOrDrop(Fact fact, std::string detail) {
 	// Only the first fault of a stop is held: a later one, or one during any other teardown, is dropped.
 	if (intent_ == Intent::stop && !heldFault_) {
 		heldFault_ = Failure{failureCodeFor(fact, config_.rested()), std::move(detail)};
+		heldFaultAfterRest_ = config_.everRested();
 		return {};
 	}
 	return {Dropped{fact, std::move(detail)}};
@@ -1272,7 +1373,7 @@ Actions NodeAggregate::barrierBound() {
 	wedged_ = true;
 	// The configuration is leaked on a wedged loop: a stop or a restart can never end, so the node fails
 	// engine-refused (the code for a wedged loop); a disable or removal goes on to its end.
-	if (raise(Intent::fail)) failure_ = Failure{FailureCode::engineRefused, std::string(wedgedDetail)};
+	if (raise(Intent::fail)) setFailure(Failure{FailureCode::engineRefused, std::string(wedgedDetail)}, false);
 	askConfig(ConfigEvent::barrierBound, out);
 	converge(out);
 	return out;
@@ -1325,8 +1426,27 @@ Actions NodeAggregate::dataLoopWedged() {
 	Actions out;
 	if (goneTold_ || wedged_) return out;
 	wedged_ = true;
+	cancelRecovery(out); // nothing can be configured again on a wedged loop: the node stays failed
 	converge(out);
+	tell(out);
 	return out;
+}
+
+Actions NodeAggregate::recoveryWaitEnded(std::uint64_t generation) {
+	Actions out;
+	if (goneTold_ || !recovering_ || generation != recoveryGeneration_) return out;
+	recovering_ = false;
+	retryAsked_ = true;
+	why_ = NodeCause{NodeCause::Kind::recovery, std::nullopt, {}};
+	why_->attempt = attempt_;
+	converge(out);
+	tell(out);
+	return out;
+}
+
+Actions NodeAggregate::recoveryHealthy(std::uint64_t generation) {
+	if (!goneTold_ && generation == runningGeneration_ && health().phase == NodePhase::running) attempt_ = 0;
+	return {};
 }
 
 } // namespace ear

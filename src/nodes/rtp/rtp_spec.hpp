@@ -50,9 +50,15 @@ inline constexpr auto latencyRow =
 	setting::defaulted("latencyMs", setting::number(1, 1000, "milliseconds"), defaultLatencyMs).inPlace();
 inline constexpr auto stream = bank::output<"stream">;
 inline constexpr auto fromRtp = bank::insideInput<"from_rtp">;
+/// Whether packets arrive: the receiver's own word (docs/node-types.md#rtp), copied by the framework. Status, never
+/// health: a node with no sender is running and silent.
+inline constexpr auto receiving = status::flag<"receiving">(writer::companion(fromRtp, CompanionFact::receiving))
+                                      .display(Display::box)
+                                      .help("packets arrive from a sender");
 inline constexpr TypeSpec spec{
 	.settings = SettingsTable<addressRow, portRow, formatRow, channelsRow, rateRow, latencyRow>{"rtp"},
-	.banks = Banks<stream, fromRtp>{}};
+	.banks = Banks<stream, fromRtp>{},
+	.status = StatusTable<receiving>{}};
 using Checked = CheckedOf<spec>;
 
 struct Rtp {

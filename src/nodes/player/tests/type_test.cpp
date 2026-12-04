@@ -174,6 +174,7 @@ TEST_CASE("Player's next action moves to the next track, and a host with no medi
 		auto harness = parsed({{"path", "a.wav"}}, {.noMediaFolder = true});
 		harness->add();
 		harness->blockReady();
-		CHECK(harness->phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(harness->phase() == "recovering");
 	}
 }

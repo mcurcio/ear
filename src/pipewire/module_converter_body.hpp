@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -144,8 +145,20 @@ private:
 		node_.reset();
 	}
 
-	// 3: RUNNING lets the channels be linked, by the node's global id; ERROR fails it.
-	void onInfo(const pw_node_info* info) { tellNodeState(*info, kind(), nodeId_, events_); }
+	// 3: RUNNING lets the channels be linked, by the node's global id; ERROR fails it. A module whose node says whether it
+	// receives (ModuleRun::receivingProperty) tells it, each change and its first value.
+	void onInfo(const pw_node_info* info) {
+		tellNodeState(*info, kind(), nodeId_, events_);
+		if constexpr (requires { Run::receivingProperty; }) {
+			if ((info->change_mask & PW_NODE_CHANGE_MASK_PROPS) == 0 || info->props == nullptr) return;
+			const char* value = spa_dict_lookup(info->props, Run::receivingProperty.data());
+			if (value == nullptr) return;
+			const bool receiving = std::string_view(value) == "true";
+			if (receiving_ == receiving) return;
+			receiving_ = receiving;
+			events_.told(CompanionFact::receiving, receiving);
+		}
+	}
 
 	void onModuleDestroy() {
 		moduleListener_.remove();
@@ -168,6 +181,7 @@ private:
 	OwnedProxy node_;
 	std::uint32_t nodeId_ = SPA_ID_INVALID;
 	Listener nodeListener_;
+	std::optional<bool> receiving_; // the last receiving told, so only a change is told again
 };
 
 template <class Shape> std::unique_ptr<EngineCompanion>
