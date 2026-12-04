@@ -227,7 +227,8 @@ TEST_CASE("Rtp: a receiver that never runs fails the node engine-refused after 5
 	harness->advance(std::chrono::milliseconds(4'999));
 	CHECK(harness.phase() == "configuring");
 	harness->advance(std::chrono::milliseconds(1));
-	CHECK(harness.phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(harness.phase() == "recovering");
 	REQUIRE(harness.health().reason);
 	CHECK(harness.health().reason->code == ear::FailureReason::Code::engineRefused);
 	CHECK(harness.health().reason->detail == "the RTP receiver never ran (UDP port 6000 held?)");
@@ -346,7 +347,8 @@ TEST_CASE("Rtp: channels still restarts, and a refused new port falls back to a 
 			       one.cause->reason == ear::NodeCause::FellBack::resourceRefused;
 		});
 		CHECK(stopped != harness->healths().end());
-		CHECK(harness.phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(harness.phase() == "recovering");
 		CHECK(harness.health().reason->detail.find("5006") != std::string::npos);
 	}
 }

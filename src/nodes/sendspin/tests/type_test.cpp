@@ -98,7 +98,8 @@ TEST_CASE("A key file that is no key record fails the node start-failed before i
 	REQUIRE_FALSE(h->parse(ear::NodeSettings::object()));
 	h->presetStore(keyFile, "{ this is no key file", 0640);
 	h->add();
-	CHECK(h->phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(h->phase() == "recovering");
 	CHECK(failure(*h) == "start-failed: sendspin-ma.key: malformed: not JSON");
 	CHECK(h->storeText(keyFile) == "{ this is no key file");
 	CHECK(h->storeMode(keyFile) == 0600); // a refused file may still hold a private key
@@ -273,7 +274,8 @@ TEST_CASE("A change to a listening port the host refuses falls back to a restart
 		       one.cause->reason == ear::NodeCause::FellBack::resourceRefused;
 	});
 	CHECK(fellBack != h->node().healths().end());
-	CHECK(h->phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(h->phase() == "recovering");
 	CHECK(failure(*h) == "start-failed: cannot listen on port 8929: in use");
 }
 

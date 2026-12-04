@@ -299,7 +299,8 @@ TEST_CASE("A value outside its declaration fails the node with the rule, and not
 		CHECK(h.health().reason->detail == "event clipped: samples -1 is outside 0 to 100000");
 		CHECK(h.events().empty());
 	}
-	CHECK(h.health().state == NodeState::failed);
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(h.health().state == NodeState::recovering);
 }
 
 TEST_CASE("Process allocates nothing while it writes status, events and log lines", "[realtime][allocation]") {

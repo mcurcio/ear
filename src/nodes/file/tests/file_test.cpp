@@ -222,7 +222,8 @@ TEST_CASE("File: an open past its 5 s bound fails the node start-failed, and the
 	harness->node().advance(ear::recordingBound - std::chrono::milliseconds{1});
 	CHECK(harness->phase() == "configuring");
 	harness->node().advance(std::chrono::milliseconds{1});
-	CHECK(harness->phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(harness->phase() == "recovering");
 	REQUIRE(harness->health().reason);
 	CHECK(harness->health().reason->code == ear::FailureReason::Code::startFailed);
 	CHECK(harness->health().reason->detail == "cannot open rec.wav: not opened within 5 s");
@@ -232,6 +233,32 @@ TEST_CASE("File: an open past its 5 s bound fails the node start-failed, and the
 	CHECK(ranAt(*harness, "release recording rec.wav") < (*harness)->ioJobs().size());
 }
 
+TEST_CASE("File recovers by itself: a path it cannot open waits 60 s, then is configured again as attempt 1",
+          "[file][recovery]") {
+	auto harness = parsed("missing-dir/rec.wav");
+	harness->failRecordingOpen("missing-dir/rec.wav", "No such file or directory");
+	harness->add();
+	// It never rested, so it waits the longest wait (docs/architecture.md#recovery).
+	REQUIRE(harness->phase() == "recovering");
+	CHECK(harness->health().attempt == 1);
+	CHECK(harness->health().retryIn == std::chrono::milliseconds{60'000});
+	const auto toldBefore = harness->node().healths().size();
+	harness->node().advance(std::chrono::milliseconds{59'999});
+	CHECK(harness->phase() == "recovering");
+	CHECK(harness->node().healths().size() == toldBefore);
+	harness->node().advance(std::chrono::milliseconds{1});
+	const auto& told = harness->node().healths();
+	const auto attempt = std::find_if(
+		told.begin() + static_cast<std::ptrdiff_t>(toldBefore), told.end(), [](const ear::NodeHealth& one) {
+			return one.phase == ear::NodePhase::configuring && one.cause &&
+		           one.cause->kind == ear::NodeCause::Kind::recovery && one.cause->attempt == 1u;
+		});
+	CHECK(attempt != told.end());
+	// The path still cannot be opened: the attempt fails, and the next wait leads to attempt 2.
+	CHECK(harness->phase() == "recovering");
+	CHECK(harness->health().attempt == 2);
+}
+
 TEST_CASE("File: a path the folder refuses fails the node start-failed at its open, and its consumer never begins",
           "[file]") {
 	auto harness = parsed("missing-dir/rec.wav");
@@ -239,7 +266,8 @@ TEST_CASE("File: a path the folder refuses fails the node start-failed at its op
 
 	harness->add();
 
-	CHECK(harness->phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(harness->phase() == "recovering");
 	REQUIRE(harness->health().reason);
 	CHECK(harness->health().reason->code == ear::FailureReason::Code::startFailed);
 	CHECK(harness->health().reason->detail == "cannot open missing-dir/rec.wav: No such file or directory");
@@ -266,7 +294,8 @@ TEST_CASE("File: a WAV libsndfile cannot open fails the node start-failed from i
 
 	// The sink was made and its consumer's begin said lost before `begun`: the node never reached configured.
 	CHECK(madeSink(*harness));
-	CHECK(harness->phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(harness->phase() == "recovering");
 	REQUIRE(harness->health().reason);
 	CHECK(harness->health().reason->code == ear::FailureReason::Code::startFailed);
 	CHECK(harness->health().reason->detail.starts_with("cannot open rec.wav: "));
@@ -404,7 +433,8 @@ TEST_CASE("File: a sink whose consumer has not begun within 5 s fails the node s
 	}
 	SECTION("its consumer never begins") {
 		harness->node().advance(std::chrono::milliseconds(1));
-		CHECK(harness->phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(harness->phase() == "recovering");
 		REQUIRE(harness->health().reason);
 		CHECK(harness->health().reason->code == ear::FailureReason::Code::startFailed);
 		CHECK(harness->health().reason->detail == "the sink writer's consumer did not begin within 5 s");

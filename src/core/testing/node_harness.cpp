@@ -957,6 +957,8 @@ struct NodeHarness::Impl final : NodeHealthListener,
 		                                         CheckedSettings&& args) const override {
 			return inner->runCall(action, state, std::move(args));
 		}
+		// The type's own policy, so a type's tests see the recovery ear gives it (docs/architecture.md#recovery).
+		RecoveryPolicy recovery() const noexcept override { return inner->recovery(); }
 		Impl& harness;
 		std::unique_ptr<const NodeConfig> inner;
 	};

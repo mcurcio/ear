@@ -153,7 +153,8 @@ TEST_CASE("A loss is never held back by the note rate", "[node_handle]") {
 	handle->lost("gone");
 	pump(harness);
 	const NodeHealth health = harness->health();
-	CHECK(health.state == NodeState::failed);
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(health.state == NodeState::recovering);
 	REQUIRE(health.reason);
 	CHECK(health.reason->code == FailureReason::Code::lost);
 	CHECK(health.reason->detail == "gone");

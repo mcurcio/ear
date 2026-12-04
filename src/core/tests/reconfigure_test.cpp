@@ -273,7 +273,8 @@ TEST_CASE("A rule broken in a change fails the node lost", "[reconfigure]") {
 	auto owned = running();
 	auto& h = *owned;
 	h.change({{"gain", 10}});
-	REQUIRE(h->phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	REQUIRE(h->phase() == "recovering");
 	CHECK(h->health().reason->code == FailureReason::Code::lost);
 	CHECK_FALSE(fellBackReason(h.node()));
 }
@@ -419,7 +420,8 @@ TEST_CASE("A start() that threw in the batch that began a change waiting for its
 	h->completeBarrier(); // the drive: start() throws, and the waiting change begins in the same batch
 	h->acknowledgeFade();
 	h->completeBarrier();
-	CHECK(h->phase() == "failed");
+	// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+	CHECK(h->phase() == "recovering");
 	REQUIRE(h->health().reason);
 	CHECK(h->health().reason->code == FailureReason::Code::startFailed);
 	CHECK(stops == stopsBefore); // no stop() pairs with the start() that threw
@@ -568,7 +570,9 @@ TEST_CASE("A same-port replacement is granted unprobed, and a new port is probed
 		h.change({{"port", 5006}});
 		CHECK(fellBackReason(h.node()) == NodeCause::FellBack::resourceRefused);
 		CHECK(h->companions()[0].destroyed); // by the restart's teardown, not a break
-		CHECK(h->phase() == "failed");       // the restart's own claim is refused too
+		// The restart's own claim is refused too: it failed, and waits to try again by itself
+		// (docs/architecture.md#recovery).
+		CHECK(h->phase() == "recovering");
 	}
 }
 
@@ -1210,7 +1214,8 @@ TEST_CASE("A replacement sink consumed by a loop's state takes another consumer 
 	}
 	SECTION("the same member: a broken rule, the node lost") {
 		h.change({{"ring", 3}});
-		CHECK(h.phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(h.phase() == "recovering");
 		REQUIRE(h.health().reason);
 		CHECK(h.health().reason->code == FailureReason::Code::lost);
 		CHECK(h.health().reason->detail.find("is consumed by the consumer it replaces") != std::string::npos);
@@ -1392,14 +1397,17 @@ TEST_CASE("A recording a change cannot open falls the change back (resource-refu
 		h.failRecordingOpen("b.wav", "no room");
 		h.change({{"path", "b.wav"}});
 		CHECK(fellBackReason(h.node()) == NodeCause::FellBack::resourceRefused);
-		CHECK(h.phase() == "failed"); // the restart cannot open it either
+		// The restart cannot open it either: it failed, and waits to try again by itself
+		// (docs/architecture.md#recovery).
+		CHECK(h.phase() == "recovering");
 		CHECK(h.openRecordings() == 0);
 	}
 	SECTION("its own path") {
 		auto owned = recorder();
 		auto& h = *owned;
 		h.change({{"path", "./a.wav"}});
-		CHECK(h.phase() == "failed");
+		// It failed, and waits to try again by itself, its reason kept (docs/architecture.md#recovery).
+		CHECK(h.phase() == "recovering");
 		REQUIRE(h.health().reason);
 		CHECK(h.health().reason->code == FailureReason::Code::lost);
 	}
