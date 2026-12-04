@@ -577,9 +577,10 @@ TEST_CASE("With airplay2 and no nqptp, an airplay node fails start-failed in sha
 	REQUIRE(ear.stop() == 0);
 }
 
-TEST_CASE("With airplay2, nqptp stopping removes the node's channel, and ear ends shairport-sync and fails the node "
-          "lost in the removal's words, and once nqptp runs again node.restart brings it back running and listed",
-          "[system][airplay][nqptp]") {
+TEST_CASE(
+	"With airplay2, nqptp stopping removes the node's channel, and ear ends shairport-sync and fails the node "
+	"lost in the removal's words; its own retry fails without nqptp, and node.restart brings it back once it runs",
+	"[system][airplay][nqptp]") {
 	Nqptp nqptp(nqptpDeadline);
 	TempDirectory directory;
 	writeAirplay2Graph(directory);
@@ -595,7 +596,16 @@ TEST_CASE("With airplay2, nqptp stopping removes the node's channel, and ear end
 	CHECK(lost);
 	CHECK(processesOf(process.pid(), "shairport-sync") == std::vector<std::string>{});
 
-	// The operator's recovery (docs/node-types.md#airplay-2-and-nqptp): nqptp started again, then node.restart.
+	// It had run, so it tries again by itself after 1 s; without nqptp that attempt fails before it rests, so it then
+	// waits 60 s (docs/architecture.md#recovery). Once it waits, nothing of it runs until asked or that minute ends.
+	REQUIRE(process.waitForLineStartingWith("node kitchen recovering in 1s (attempt 1): ", deadline));
+	const auto waiting = process.waitForLineStartingWith("node kitchen recovering in 60s (attempt 2): ", deadline);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(waiting);
+	CHECK(processesOf(process.pid(), "shairport-sync") == std::vector<std::string>{});
+
+	// The operator's quicker way back (docs/node-types.md#airplay-2-and-nqptp): nqptp started again, then
+	// node.restart, which skips the wait.
 	Nqptp again(nqptpDeadline);
 	const std::size_t from = process.records().size();
 	Rpc rpc(ear.port());

@@ -81,6 +81,9 @@ std::filesystem::path useOwnAlsaConfig(const TempDirectory& directory) {
 	REQUIRE(std::filesystem::exists(source));
 	const auto own = directory.path() / "alsa.conf";
 	std::filesystem::copy_file(source, own);
+	// alsa-lib reads its configuration again when a file's mtime changed, compared to the whole second: the copy is
+	// dated an hour back, so a card the test appends in the same second as the copy is always read.
+	std::filesystem::last_write_time(own, std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
 	::setenv("ALSA_CONFIG_PATH", own.c_str(), 1);
 	::setenv("EAR_ALSA_OUT", directory.path().c_str(), 1);
 	return own;
@@ -286,6 +289,8 @@ TEST_CASE("An rtp node on a UDP port another socket holds fails start-failed at 
 	CHECK(*failed == "node fpp failed start-failed: " + reason);
 	CHECK(out.find("node fpp running") == std::string::npos);
 	CHECK(out.find("node fpp still configuring after ") == std::string::npos);
+	// failed lasts until its configuration has closed; then it waits to try again: read the graph once it does.
+	REQUIRE(ear.process().waitForLineStartingWith("node fpp recovering in 60s (attempt 1): ", deadline));
 
 	Rpc rpc(ear.port());
 	const json graph = rpc.call("graph.get")["result"];
@@ -317,8 +322,12 @@ TEST_CASE("An rtp node on a UDP port another socket holds tries again by itself 
 	CHECK(*recovering ==
 	      "node fpp recovering in 60s (attempt 1): cannot bind UDP port " + port + ": Address already in use");
 
+	const auto waitSeen = std::chrono::steady_clock::now();
 	held.reset(); // the other program lets go of the port, and nobody asks ear for anything
-	CHECK(process.waitForLine("node fpp starting: recovery attempt 1", firstWaitBeforeRest + deadline));
+	REQUIRE(process.waitForLine("node fpp starting: recovery attempt 1", firstWaitBeforeRest + deadline));
+	// Its timer never fires early: the attempt comes no sooner than the wait, less the moments between ear arming it
+	// and this test reading the line that says so.
+	CHECK(std::chrono::steady_clock::now() - waitSeen >= firstWaitBeforeRest - std::chrono::seconds(2));
 	const bool running = process.waitForLine("node fpp running", deadline);
 	INFO("ear printed:\n" << process.output());
 	REQUIRE(running);
