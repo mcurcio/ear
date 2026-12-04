@@ -159,7 +159,7 @@ describe("the graph reducer", () => {
       attempt: 1,
       retryInMs: 60000,
       reason: { code: "start-failed" },
-      lastFailure: { code: "start-failed", t: "2026-11-09T10:00:00.690000Z" },
+      lastFailure: { code: "start-failed", t: "2026-11-09T10:00:00.670000Z" },
     });
     const running = replay(messages)!.nodes.find((node) => node.name === "drop")!;
     expect(running.phase).toBe("running");
@@ -169,7 +169,7 @@ describe("the graph reducer", () => {
     expect(running.lastFailure).toStrictEqual({
       code: "start-failed",
       detail: "cannot open nope/u.wav: No such file or directory",
-      t: "2026-11-09T10:00:00.730000Z",
+      t: "2026-11-09T10:00:00.710000Z",
     });
   });
 

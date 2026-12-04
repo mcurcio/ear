@@ -157,6 +157,7 @@ void MainLoopGateway::nodeReplaced(const NodeSpec& node, std::shared_ptr<const N
 	const auto since = impl_->clock();
 	impl_->sent->insert_or_assign(node.name, Sent{health, since, !node.disabled});
 	impl_->companions->insert_or_assign(node.name, std::vector<CompanionView>{}); // what node.added says
+	impl_->failureWall->erase(node.name);                                         // the new node has failed nothing yet
 	impl_->post(NodeAdded{node, config->ports().publicOnly(), health, since});
 }
 

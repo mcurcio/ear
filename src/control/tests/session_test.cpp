@@ -944,7 +944,8 @@ TEST_CASE("lifecycle.json: a node's whole life, each health change one node.stat
 	// the gateway's steady stamp moved onto its wall clock when the failure is first told.
 	const ear::Ports dropPorts{{{ear::Direction::input, "record", {"left", "right"}}}};
 	const ear::FailureReason cannotOpenU{Code::startFailed, "cannot open nope/u.wav: No such file or directory"};
-	// Each failure is stamped when it is heard, on the steady clock, so its t falls just after its failed phase's since.
+	// Each failure is stamped when it is heard, on the steady clock, a moment before ear tells its failed phase, so its t
+	// falls at or before that phase's since, as in ear (the gateway moves the stamp back from its own later reading).
 	const auto withFailure = [](ear::NodeHealth h, const ear::FailureReason& failure,
 	                            std::chrono::steady_clock::time_point heard) {
 		h.lastFailure = ear::NodeHealth::LastFailure{failure, heard};
@@ -957,7 +958,7 @@ TEST_CASE("lifecycle.json: a node's whole life, each health change one node.stat
 		h.retryAt = w.steadyAt + std::chrono::seconds(60); // its wait begins as it is told
 		return h;
 	};
-	const auto firstHeard = w.steadyAt;
+	const auto firstHeard = w.steadyAt - std::chrono::milliseconds(20);
 	const auto secondHeard = w.steadyAt + std::chrono::seconds(61); // after the first wait ended
 	w.graph.script.push_back({"addNode drop file " + json{{"path", "nope/u.wav"}}.dump(), [&]() -> CommandResult {
 								  w.nodeAdded({"drop", "file", {{"path", "nope/u.wav"}}}, dropPorts);
@@ -973,7 +974,7 @@ TEST_CASE("lifecycle.json: a node's whole life, each health change one node.stat
 	w.onMain([&] { // the wait ended: attempt 1, which fails again
 		ear::NodeCause recovery{Kind::recovery, std::nullopt, {}};
 		recovery.attempt = 1;
-		w.steadyAt = secondHeard;
+		w.steadyAt = secondHeard + std::chrono::milliseconds(20);
 		auto configuring = withFailure(at("drop", NodePhase::configuring), cannotOpenU, firstHeard);
 		configuring.cause = recovery;
 		w.told(configuring);
