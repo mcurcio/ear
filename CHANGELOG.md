@@ -1,3 +1,9 @@
+## [5.9.0](https://github.com/mcurcio/ear/compare/v5.8.0...v5.9.0) (2026-12-04)
+
+### Features
+
+* **editor:** add a node from a form made from its type's schema ([d9cf9fc](https://github.com/mcurcio/ear/commit/d9cf9fc7eaf83d557c95ab26db06a22bc5583464))
+
 ## [5.8.0](https://github.com/mcurcio/ear/compare/v5.7.0...v5.8.0) (2026-12-03)
 
 ### Features
