@@ -271,13 +271,16 @@ TEST_CASE("An rtp node's receiving says whether packets arrive: true while a sen
 	sender.send(graphFrequency * 3);
 	REQUIRE(receiving(true, from, deadline));
 	REQUIRE(sender.waitSent(deadline));
-	const auto lastSent = std::chrono::steady_clock::now();
+	const auto lastSent = wallNow(); // on the clock of the record's `t`
 	const std::size_t sending = ear.records().size();
 	const auto stopped = receiving(false, sending, deadline);
 	INFO("ear printed:\n" << ear.output());
 	REQUIRE(stopped);
-	// Between one and two of the receiver's 1 s ticks after the last packet, and a second more for a loaded host.
-	const auto after = std::chrono::steady_clock::now() - lastSent;
+	// Between one and two of the receiver's 1 s ticks after the last packet, and a second more for a loaded host, by
+	// when ear wrote the record rather than when this test read it.
+	const auto said = recordTime(*stopped);
+	REQUIRE(said);
+	const auto after = *said - lastSent;
 	INFO("receiving false " << std::chrono::duration_cast<std::chrono::milliseconds>(after).count()
 	                        << " ms after the last packet");
 	CHECK(after <= std::chrono::seconds(3));

@@ -322,12 +322,15 @@ TEST_CASE("An rtp node on a UDP port another socket holds tries again by itself 
 	CHECK(*recovering ==
 	      "node fpp recovering in 60s (attempt 1): cannot bind UDP port " + port + ": Address already in use");
 
-	const auto waitSeen = std::chrono::steady_clock::now();
 	held.reset(); // the other program lets go of the port, and nobody asks ear for anything
 	REQUIRE(process.waitForLine("node fpp starting: recovery attempt 1", firstWaitBeforeRest + deadline));
-	// Its timer never fires early: the attempt comes no sooner than the wait, less the moments between ear arming it
-	// and this test reading the line that says so.
-	CHECK(std::chrono::steady_clock::now() - waitSeen >= firstWaitBeforeRest - std::chrono::seconds(2));
+	// Its timer never fires early: by ear's own records, the attempt comes no sooner than the wait after the record
+	// that began it (less a millisecond for `t`'s rounding), however late this test read either.
+	const auto waited = recordsSpan(
+		process, [](const std::string& msg) { return msg.starts_with("node fpp recovering in 60s (attempt 1): "); },
+		[](const std::string& msg) { return msg == "node fpp starting: recovery attempt 1"; });
+	REQUIRE(waited);
+	CHECK(*waited >= firstWaitBeforeRest - std::chrono::milliseconds(1));
 	const bool running = process.waitForLine("node fpp running", deadline);
 	INFO("ear printed:\n" << process.output());
 	REQUIRE(running);
