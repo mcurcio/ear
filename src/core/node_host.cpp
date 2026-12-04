@@ -260,7 +260,7 @@ const Ports::Bank& cardBank(const Ports& ports, const std::string& name) {
 /// The phases whose waits reach health once they lasted 2 s (docs/control-port.md#node-health).
 bool waitingPhase(NodePhase phase) noexcept {
 	return phase == NodePhase::added || phase == NodePhase::configuring || phase == NodePhase::configured ||
-	       phase == NodePhase::starting;
+	       phase == NodePhase::starting || phase == NodePhase::recovering;
 }
 
 } // namespace
@@ -285,6 +285,8 @@ std::string_view waitingKindName(WaitingFor::Kind kind) noexcept {
 		return "claim";
 	case WaitingFor::Kind::program:
 		return "program";
+	case WaitingFor::Kind::dataLoop:
+		return "data-loop";
 	}
 	return "unknown";
 }
@@ -379,6 +381,7 @@ struct NodeHost::Impl {
 		void markGone() noexcept {
 			gone_ = true;
 			recoveryWait_.reset();
+			heldAttempt_.reset();
 			healthyTimer_.reset();
 			healthFlapTimer_.reset();
 		}
@@ -2872,6 +2875,9 @@ struct NodeHost::Impl {
 			case lc::NodePhase::starting:
 				if (aggregate_.block().state() != lc::BlockState::ready) waits.push_back({WaitingFor::Kind::block});
 				break;
+			case lc::NodePhase::recovering:
+				if (heldAttempt_) waits.push_back({WaitingFor::Kind::dataLoop});
+				break;
 			default:
 				break;
 			}
@@ -2991,6 +2997,19 @@ struct NodeHost::Impl {
 
 		// ---- Recovery (docs/architecture.md#recovery) ----
 
+		/// The wait of `generation` ended: its attempt is made now if the data loop answers, else held until a beat says
+		/// it answers again (heldAttempt_). An attempt reaches the data loop with blocking invokes (its block's ports, its
+		/// companions, its links), so one made while the loop runs nothing would hold the main loop for good.
+		void waitEnded(std::uint64_t generation) {
+			if (!host_.dataLoopAnswers) {
+				heldAttempt_ = generation;
+				refreshWaiting();
+				return;
+			}
+			heldAttempt_.reset();
+			feed(aggregate_.recoveryWaitEnded(generation));
+		}
+
 		/// The aggregate's timers: the wait before an attempt (said ear.recovery-attempt), its cancel, and the minute of
 		/// running unbroken that resets the count. Each timer's input carries its generation, which the aggregate
 		/// judges; one destroyed with the node or replaced never fires.
@@ -3003,7 +3022,7 @@ struct NodeHost::Impl {
 					host_.timers.after(timer.wait, [&host = host_, serial = serial_, generation = timer.generation] {
 						host.inputFor(serial, [generation](Node& node) {
 							if (node.recoveryWaitGeneration_ == generation) node.recoveryWait_.reset();
-							node.feed(node.aggregate_.recoveryWaitEnded(generation));
+							node.waitEnded(generation);
 						});
 					});
 				const std::uint32_t attempt = aggregate_.attempt();
@@ -3016,6 +3035,7 @@ struct NodeHost::Impl {
 			}
 			case lc::RecoveryTimer::Kind::cancel:
 				recoveryWait_.reset();
+				heldAttempt_.reset();
 				break;
 			case lc::RecoveryTimer::Kind::healthy:
 				healthyGeneration_ = timer.generation;
@@ -5471,6 +5491,13 @@ struct NodeHost::Impl {
 			}
 		}
 
+		/// A beat said the data loop answers again: a held attempt is made (the aggregate judges its generation, so one
+		/// a start, a change, a disable or a wedge cancelled since is nothing).
+		void dataLoopAnswersAgain() {
+			if (const std::optional<std::uint64_t> generation = std::exchange(heldAttempt_, std::nullopt))
+				feed(aggregate_.recoveryWaitEnded(*generation));
+		}
+
 	private:
 		void release() {
 			retireCode(); // a swap's old code, if the silence came before the swap's completion was heard
@@ -5735,6 +5762,8 @@ struct NodeHost::Impl {
 		static constexpr std::size_t healthFlapsAbove = 3;
 		static constexpr std::chrono::minutes healthFlapWindow{10};
 		std::unique_ptr<Timer> recoveryWait_;
+		std::optional<std::uint64_t>
+			heldAttempt_; // a wait that ended while the data loop did not answer: its generation
 		std::uint64_t recoveryWaitGeneration_ = 0; // the generation recoveryWait_ was armed for
 		std::unique_ptr<Timer> healthyTimer_;
 		std::uint64_t healthyGeneration_ = 0;
@@ -5802,6 +5831,7 @@ struct NodeHost::Impl {
 	std::vector<LogSink*> logSinks;
 	std::vector<InternalErrorListener*> internalErrorListeners;
 	bool wedged = false;                      // the data loop was judged wedged: no PipeWire call is made again
+	bool dataLoopAnswers = true;              // the last heartbeat's word (NodeHost::dataLoopAnswers)
 	std::vector<std::unique_ptr<Node>> nodes; // in arrival order; removed ones are pruned on add
 	std::uint64_t generations = 0;            // every configuration's generation, across nodes, so none is ever reused
 	std::uint64_t companionIds = 0;           // every engine companion's id, so none is ever reused
@@ -6158,6 +6188,14 @@ void NodeHost::subscribeStatus(NodeStatusListener& listener) { impl_->statusList
 void NodeHost::ringWith(RealtimeBell& bell) { impl_->realtimeBell = &bell; }
 
 void NodeHost::realtimeRung() { impl_->statusDirty(); }
+
+void NodeHost::dataLoopAnswers(bool answers) {
+	const bool again = answers && !impl_->dataLoopAnswers;
+	impl_->dataLoopAnswers = answers;
+	if (!again) return;
+	for (const auto& known : impl_->nodes)
+		if (!known->removed()) impl_->inputFor(known->serial(), [](Impl::Node& each) { each.dataLoopAnswersAgain(); });
+}
 
 void NodeHost::drainStatus() {
 	impl_->statusTimer.reset();

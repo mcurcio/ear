@@ -1363,10 +1363,28 @@
       }
     },
     {
-      "case": "a recovering node's wait ended: it configures again, cause recovery with its attempt",
+      "case": "a recovering node whose wait ended while the engine's data loop did not answer (docs/architecture.md#recovery): its attempt held, a still record says it waits for the data loop",
       "record": {
         "v": 1,
         "seq": 119,
+        "t": "2026-11-07T17:42:03.512094Z",
+        "kind": "node",
+        "node": "desk",
+        "state": "recovering",
+        "phase": "recovering",
+        "waitingFor": [
+          {
+            "kind": "data-loop"
+          }
+        ],
+        "msg": "node desk still recovering after 2s: waiting for the data loop"
+      }
+    },
+    {
+      "case": "a recovering node's wait ended: it configures again, cause recovery with its attempt",
+      "record": {
+        "v": 1,
+        "seq": 120,
         "t": "2026-11-07T17:42:03.512094Z",
         "kind": "node",
         "node": "desk",
@@ -1383,7 +1401,7 @@
       "case": "ear.recovery-attempt, an observation said with each wait: the attempt and waitMs",
       "record": {
         "v": 1,
-        "seq": 120,
+        "seq": 121,
         "t": "2026-11-07T17:42:03.512094Z",
         "kind": "diagnostic",
         "node": "desk",
@@ -1400,7 +1418,7 @@
       "case": "ear.readiness-missed, an observation said just before the failure it causes, its subject the companion that missed its deadline",
       "record": {
         "v": 1,
-        "seq": 121,
+        "seq": 122,
         "t": "2026-11-07T17:42:03.512094Z",
         "kind": "diagnostic",
         "node": "desk",
@@ -1417,7 +1435,7 @@
       "case": "ear.health-flapping, a condition: the node failed after running more than 3 times within 10 min",
       "record": {
         "v": 1,
-        "seq": 122,
+        "seq": 123,
         "t": "2026-11-07T17:42:03.512094Z",
         "kind": "diagnostic",
         "node": "desk",
@@ -1434,7 +1452,7 @@
       "case": "a stop has done all ear does: every node removed, the control port closed, ear.conf's last write made; ear's last record before it exits 0",
       "record": {
         "v": 1,
-        "seq": 123,
+        "seq": 124,
         "t": "2026-11-07T17:42:03.512094Z",
         "kind": "exit",
         "status": 0,

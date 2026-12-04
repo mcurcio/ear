@@ -1282,6 +1282,57 @@ TEST_CASE("A fault on a wedged data loop makes no blocking step into it: the own
 	boundary::clearDataLoopWedged(); // the loop runs again: the teardown below destroys what it holds
 }
 
+namespace {
+/// Beats as the heartbeat does, each look a ping (the stand-in beats faster than 100 ms), until one says `answers`;
+/// a deadline of 5 s only fails the test.
+bool beatsUntil(Engine& engine, bool answers) {
+	const auto deadline = std::chrono::steady_clock::now() + 5s;
+	while (std::chrono::steady_clock::now() < deadline) {
+		if (engine.pingDataLoop() == answers) return true;
+		ear::sleeps::pace(5ms, "the heartbeat's stand-in beats every 5 ms");
+	}
+	return false;
+}
+} // namespace
+
+TEST_CASE("The data loop answers the heartbeat's ping while it runs invokes, never while one holds it, and again once "
+          "it lets go",
+          "[engine][recovery]") {
+	Reported faults;
+	auto engine = makeEngine(faults);
+	CHECK(engine->pingDataLoop());    // the first beat: nothing was posted before it
+	CHECK(beatsUntil(*engine, true)); // the running loop answered a ping: a later beat finds it run
+
+	// One invoke holds the data loop from here, as a node's cycle that never returns would.
+	struct Hold {
+		std::atomic<bool> held{true};
+		std::atomic<bool> holding{false};
+	} hold;
+	pw_loop* dataLoop = pw_data_loop_get_loop(pw_context_get_data_loop(engine->context()));
+	REQUIRE(dataLoop != nullptr);
+	pw_loop_invoke(
+		dataLoop,
+		[](spa_loop*, bool, std::uint32_t, const void*, std::size_t, void* data) -> int {
+			auto* h = static_cast<Hold*>(data);
+			h->holding.store(true, std::memory_order_release);
+			h->held.wait(true);
+			return 0;
+		},
+		0, nullptr, 0, false, &hold);
+	const auto deadline = std::chrono::steady_clock::now() + 5s;
+	while (!hold.holding.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+		ear::sleeps::poll(1ms, "the data loop runs the holding invoke on its own");
+	REQUIRE(hold.holding.load(std::memory_order_acquire));
+	engine->pingDataLoop(); // the ping before the hold may have run; this beat's is behind it
+	ear::sleeps::negative(200ms, "a held loop answers no ping, however long it is held");
+	CHECK_FALSE(engine->pingDataLoop());
+	CHECK_FALSE(engine->pingDataLoop()); // no second ping is posted behind the first: one at a time
+
+	hold.held = false;
+	hold.held.notify_all();
+	CHECK(beatsUntil(*engine, true)); // let go, it answers the ping that waited
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The internal clock's realtime events through the callback boundary (docs/architecture.md#the-callback-boundary,
 // docs/engine.md#graphcycle): the engine's own listener, a realtime listener's life and its removal on a wedged loop.

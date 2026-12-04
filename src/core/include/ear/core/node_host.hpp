@@ -37,14 +37,16 @@ namespace ear {
 /// loop's), one of its stores to open (`store`, `name` its file's), one of its recordings to open (`recording`, `name`
 /// its path, as asked), one of its claims to be granted (`claim`, `name` its key: "udp:5004";
 /// docs/writing-a-node-type.md#claims), its program to start (`program`, `name` the program's: ProgramPath::name();
-/// docs/writing-a-node-type.md#programs).
+/// docs/writing-a-node-type.md#programs), or, while recovering, the engine's data loop to answer before its attempt
+/// (`dataLoop`; docs/architecture.md#recovery).
 struct WaitingFor {
-	enum class Kind { olderNode, block, companion, consumer, loop, store, recording, claim, program };
+	enum class Kind { olderNode, block, companion, consumer, loop, store, recording, claim, program, dataLoop };
 	Kind kind;
 	std::string name{}; // olderNode, companion, loop, store, recording, claim and program only
 	friend bool operator==(const WaitingFor&, const WaitingFor&) = default;
 };
-/// "older-node" | "block" | "companion" | "consumer" | "loop" | "store" | "recording" | "claim" | "program"
+/// "older-node" | "block" | "companion" | "consumer" | "loop" | "store" | "recording" | "claim" | "program" |
+/// "data-loop"
 std::string_view waitingKindName(WaitingFor::Kind kind) noexcept;
 /// A node's health, the framework's judgement alone (docs/architecture.md#the-node-lifecycle; on the wire:
 /// docs/control-port.md#node-health): its state (the phase's
@@ -480,6 +482,11 @@ public:
 	/// The bell rang (its owner's call, on the main loop): the tick is armed, which drains every node's realtime
 	/// channels with its queue.
 	void realtimeRung();
+	/// Whether the engine's data loop answers (docs/architecture.md#recovery): told at each main-loop heartbeat, true
+	/// when the data loop ran the ping posted at the beat before. While it does not, a recovery attempt whose wait
+	/// ended is held, its node waiting for `data-loop`, and made at the first beat that says it answers again; an
+	/// operator's request and a change are not held. Main thread. Before the first beat it answers.
+	void dataLoopAnswers(bool answers);
 	void subscribeEngineDiagnostics(EngineDiagnosticListener& listener);
 	/// Where each span of counts begins and ends (docs/engine.md#reporting-the-counters): countsBegan when a node is added,
 	/// its serial the span; countsEnded with its final counts as it goes, before its nodeGone or supersededGone. Main
