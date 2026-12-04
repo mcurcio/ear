@@ -11,7 +11,7 @@
 // request is on its way, and a refusal shows under the bar as well as in a toast (docs/editor.md#where-a-refusal-lands).
 import { Button, ButtonGroup, Field, RadioGroup, RelativeTime } from "@mcurcio/patchbay/primitives";
 import { useEffect, useState } from "react";
-import { describeHealth, type ActionAvailability, type HealthView } from "../health";
+import { describeHealth, recoversByItself, type ActionAvailability, type HealthView } from "../health";
 import { refusalParts, type RefusalParts } from "../notices";
 import {
   actionsFeature,
@@ -31,7 +31,7 @@ import { ActionBar } from "./ActionBar";
 import { CompanionList } from "./CompanionStrip";
 import { NodeActivity, NodeDiagnostics, NodeStatus } from "./NodeActivity";
 import { CounterTable } from "./Counters";
-import { useCompanionBadges, useEditor, useGraphFile, useNodeCounters, useRequests } from "./hooks";
+import { useCompanionBadges, useEditor, useGraphFile, useNodeCounters, usePhaseSeen, useRequests } from "./hooks";
 import { NodeTextBox } from "./NodeTextBox";
 import { PortConnect } from "./PortConnect";
 import { SettingsForm } from "./SettingsForm";
@@ -84,7 +84,9 @@ export function NodePanel({
   const asked = lifecycleAsked(useRequests(), node.name);
   // The panel is keyed by the node's name, so another node starts with no refusal shown.
   const [refusal, setRefusal] = useState<{ label: string; parts: RefusalParts } | null>(null);
-  const health = describeHealth(node);
+  // A starting line shows at once here (Infinity); a recovering node's countdown runs on the browser's clock.
+  const seen = usePhaseSeen(node);
+  const health = describeHealth(node, node.phase === "recovering" ? seen : Infinity, recoversByItself(schema));
   const companions = useCompanionBadges(node);
   const counters = useNodeCounters(node);
   const lifecycle = features.includes(lifecycleFeature);
@@ -120,6 +122,18 @@ export function NodePanel({
         {/* How long it has been in its phase ("for 3 minutes"), patchbay's words, the absolute time its title. */}
         {node.since !== undefined && <RelativeTime className="inspector-since" time={node.since} mode="for" />}
         {health.line !== "" && <p className="inspector-line">{health.line}</p>}
+        {/* Feature recovery: the newest failure, once the node is past it (while failed or recovering, the line says it). */}
+        {node.lastFailure !== undefined && node.phase !== "failed" && node.phase !== "recovering" && (
+          <p className="inspector-last-failure">
+            last failed: <code>{node.lastFailure.code}</code> {node.lastFailure.detail}
+            {node.lastFailure.t !== undefined && (
+              <>
+                {", "}
+                <RelativeTime time={node.lastFailure.t} />
+              </>
+            )}
+          </p>
+        )}
       </header>
       {lifecycle && (
         <ButtonGroup className="lifecycle-buttons" label="lifecycle">

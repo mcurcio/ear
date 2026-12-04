@@ -289,13 +289,34 @@ describe("a toast's Show", () => {
 });
 
 describe("a change in place that fell back", () => {
-  it("raises one warning toast from lifecycle.json's fallback, about its node, and none for any other state", () => {
-    const raised = messagesOf(fixtures.lifecycle.messages).flatMap((message) =>
-      "method" in message && message.method === "node.state"
-        ? [noticeOfState(message.params as Notifications["node.state"])].filter((notice) => notice !== undefined)
-        : [],
-    );
-    expect(raised).toStrictEqual([
+  it("raises one warning toast from lifecycle.json's fallback, one info toast as a node enters recovering, and none for any other state", () => {
+    const phases = new Map<string, string>();
+    const raised = messagesOf(fixtures.lifecycle.messages).flatMap((message) => {
+      if (!("method" in message) || message.method !== "node.state") return [];
+      const state = message.params as Notifications["node.state"];
+      const notice = noticeOfState(state, phases.get(state.name));
+      if (state.phase !== undefined) phases.set(state.name, state.phase);
+      return notice !== undefined ? [notice] : [];
+    });
+    expect(raised.filter((notice) => notice.code === "recovering")).toStrictEqual([
+      {
+        severity: "info",
+        code: "recovering",
+        what: "drop",
+        verb: "failed, retrying in 60 s (attempt 1)",
+        detail: "start-failed cannot open nope/u.wav: No such file or directory",
+        subject: { kind: "node", node: "drop" },
+      },
+      {
+        severity: "info",
+        code: "recovering",
+        what: "drop",
+        verb: "failed, retrying in 60 s (attempt 2)",
+        detail: "start-failed cannot open nope/u.wav: No such file or directory",
+        subject: { kind: "node", node: "drop" },
+      },
+    ]);
+    expect(raised.filter((notice) => notice.code !== "recovering")).toStrictEqual([
       {
         severity: "warning",
         code: "fell-back",
@@ -326,5 +347,39 @@ describe("a node gone", () => {
       .filter((message) => "method" in message && message.method === "node.gone");
     expect(gones.length).toBeGreaterThan(0);
     for (const gone of gones) expect(noticeOfGone((gone as { params: Notifications["node.gone"] }).params)).toBeUndefined();
+  });
+});
+
+describe("a node that starts recovering", () => {
+  const recovering = (attempt: number): Notifications["node.state"] => ({
+    name: "desk",
+    state: "recovering",
+    phase: "recovering",
+    wanted: "running",
+    blockLost: false,
+    reason: { code: "engine-refused", detail: "card lost" },
+    attempt,
+    retryInMs: 1000,
+  });
+
+  it("raises its toast as it enters recovering, and nothing for another node.state while it stays there", () => {
+    expect(noticeOfState(recovering(1), "failed")?.verb).toBe("failed, retrying in 1 s (attempt 1)");
+    expect(noticeOfState({ ...recovering(1), wanted: "stopped" }, "recovering")).toBeUndefined();
+  });
+
+  it("is one toast per node per 5 s: entering again within 5 s counts it up, after 5 s it is a new one", () => {
+    let now = 0;
+    const notices = new Notices(() => now);
+    notices.add(noticeOfState(recovering(1), "failed")!);
+    now = 2000;
+    notices.add(noticeOfState(recovering(2), "configuring")!);
+    expect(notices.get().notices).toHaveLength(1);
+    expect(notices.get().notices[0]!.count).toBe(2);
+    now = 9000;
+    notices.add(noticeOfState(recovering(3), "configuring")!);
+    const shown = notices.get().notices.filter((notice) => notice.code === "recovering");
+    expect(shown).toHaveLength(2);
+    expect(shown[1]!.count).toBe(1);
+    expect(shown[1]!.verb).toBe("failed, retrying in 1 s (attempt 3)");
   });
 });

@@ -34,11 +34,11 @@ describe("a node's actions", () => {
   it("takes a trigger only while its code drives, and a call while it is configured, stopped included", () => {
     for (const phase of ["running", "reconfiguring"] as NodePhase[])
       expect(actionAvailability(nodeAt(phase), reset).enabled, phase).toBe(true);
-    for (const phase of ["added", "configuring", "configured", "starting", "stopping", "stopped", "failed", "disabled"] as NodePhase[])
+    for (const phase of ["added", "configuring", "configured", "starting", "stopping", "stopped", "failed", "recovering", "disabled"] as NodePhase[])
       expect(actionAvailability(nodeAt(phase), reset).enabled, phase).toBe(false);
     for (const phase of ["configured", "starting", "running", "stopped", "reconfiguring"] as NodePhase[])
       expect(actionAvailability(nodeAt(phase), add).enabled, phase).toBe(true);
-    for (const phase of ["added", "configuring", "stopping", "failed", "disabled"] as NodePhase[]) {
+    for (const phase of ["added", "configuring", "stopping", "failed", "recovering", "disabled"] as NodePhase[]) {
       const availability = actionAvailability(nodeAt(phase), add);
       expect(availability.enabled, phase).toBe(false);
       expect(availability.why).toBe("only while the node is configured");
