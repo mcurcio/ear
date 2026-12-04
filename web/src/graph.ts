@@ -34,6 +34,7 @@ const healthKeys = [
   "next",
   "attempt",
   "retryInMs",
+  "waitsForStart",
   "lastFailure",
 ] as const;
 
@@ -84,6 +85,7 @@ function withoutHealth(node: GraphNode): Omit<GraphNode, keyof NodeHealth> {
     next: _n,
     attempt: _a,
     retryInMs: _i,
+    waitsForStart: _ws,
     lastFailure: _l,
     ...spec
   } = node;
@@ -265,16 +267,39 @@ export function reduce(state: GraphState, message: ServerMessage): GraphState {
 export class GraphStore {
   private state: GraphState = null;
   private readonly listeners = new Set<() => void>();
+  /**
+   * When each recovering node's wait ends, on the browser's clock: its retryInMs is what was left when ear sent the
+   * message that brought it, so it is stamped once, as that message arrives, and every view counts down from the one
+   * stamp (docs/editor.md#a-nodes-health).
+   */
+  private readonly retryDue = new Map<string, number>();
 
   get(): GraphState {
     return this.state;
   }
 
-  apply(message: ServerMessage): void {
-    const next = reduce(this.state, message);
-    if (next === this.state) return;
+  apply(message: ServerMessage, now: number = Date.now()): void {
+    const before = this.state;
+    const next = reduce(before, message);
+    if (next === before) return;
     this.state = next;
+    const previous = new Map((before?.nodes ?? []).map((node) => [node.name, node]));
+    const kept = new Set<string>();
+    for (const node of next?.nodes ?? []) {
+      if (node.retryInMs === undefined) continue;
+      kept.add(node.name);
+      // A node this message did not change keeps its stamp; one it brought (or a snapshot) is stamped now.
+      if (previous.get(node.name) !== node || !this.retryDue.has(node.name))
+        this.retryDue.set(node.name, now + node.retryInMs);
+    }
+    for (const name of [...this.retryDue.keys()]) if (!kept.has(name)) this.retryDue.delete(name);
     for (const listener of [...this.listeners]) listener();
+  }
+
+  /** What is left of a recovering node's wait at `now`, never below zero; undefined when it does not wait. */
+  retryLeftMs(name: string, now: number = Date.now()): number | undefined {
+    const due = this.retryDue.get(name);
+    return due === undefined ? undefined : Math.max(0, due - now);
   }
 
   subscribe(listener: () => void): () => void {

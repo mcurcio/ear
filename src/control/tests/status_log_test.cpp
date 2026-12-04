@@ -503,7 +503,7 @@ std::vector<std::function<void(StatusLog&, Lines&)>> fixtureCalls() {
 			log.nodeDiagnostic("desk", said("ear.recovery-attempt", "recovery attempt 3 in 4s", fields));
 		},
 		[](StatusLog& log, Lines&) {
-			const std::array fields{ear::DiagnosticField{"ms", 5000}};
+			const std::array fields{ear::DiagnosticField{"ms", 10000}};
 			log.nodeDiagnostic("desk",
 		                       said("ear.readiness-missed", "the card never started: Pro24", fields, "desk.playback"));
 		},

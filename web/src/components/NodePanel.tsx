@@ -31,7 +31,14 @@ import { ActionBar } from "./ActionBar";
 import { CompanionList } from "./CompanionStrip";
 import { NodeActivity, NodeDiagnostics, NodeStatus } from "./NodeActivity";
 import { CounterTable } from "./Counters";
-import { useCompanionBadges, useEditor, useGraphFile, useNodeCounters, usePhaseSeen, useRequests } from "./hooks";
+import {
+  useCompanionBadges,
+  useEditor,
+  useGraphFile,
+  useNodeCounters,
+  useRequests,
+  useRetryLeft,
+} from "./hooks";
 import { NodeTextBox } from "./NodeTextBox";
 import { PortConnect } from "./PortConnect";
 import { SettingsForm } from "./SettingsForm";
@@ -84,9 +91,8 @@ export function NodePanel({
   const asked = lifecycleAsked(useRequests(), node.name);
   // The panel is keyed by the node's name, so another node starts with no refusal shown.
   const [refusal, setRefusal] = useState<{ label: string; parts: RefusalParts } | null>(null);
-  // A starting line shows at once here (Infinity); a recovering node's countdown runs on the browser's clock.
-  const seen = usePhaseSeen(node);
-  const health = describeHealth(node, node.phase === "recovering" ? seen : Infinity, recoversByItself(schema));
+  // A starting line shows at once here (Infinity); a recovering node's countdown is the graph store's, the box's too.
+  const health = describeHealth(node, Infinity, recoversByItself(schema), useRetryLeft(node));
   const companions = useCompanionBadges(node);
   const counters = useNodeCounters(node);
   const lifecycle = features.includes(lifecycleFeature);

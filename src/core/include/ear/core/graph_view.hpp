@@ -40,6 +40,8 @@ struct NodeView {
 	std::vector<NodeGesture> gestures{};                                // stamped by the gateway
 	/// When the health's lastFailure was heard, on the wall clock: stamped by the gateway.
 	std::optional<std::chrono::system_clock::time_point> lastFailureAt{};
+	/// recovering: what was left of its wait when the gateway stamped the view.
+	std::optional<std::chrono::milliseconds> retryLeft{};
 };
 /// Every field of these declarations at its initial value: a node's status before NodeHost knows it.
 std::vector<FieldValue> initialStatus(std::span<const StatusDeclaration* const> fields);

@@ -1408,7 +1408,7 @@
         "subject": "desk.playback",
         "active": false,
         "count": 1,
-        "ms": 5000,
+        "ms": 10000,
         "detail": "the card never started: Pro24",
         "msg": "node desk ear.readiness-missed: the card never started: Pro24"
       }

@@ -10,7 +10,8 @@ import {
   statePulses,
   stateTone,
 } from "./health";
-import type { GraphNode } from "./protocol";
+import { GraphStore } from "./graph";
+import type { GraphNode, ServerMessage } from "./protocol";
 
 const since = "2026-11-09T10:00:00.000000Z";
 const at = 0; // ms the editor has seen the phase
@@ -255,6 +256,40 @@ describe("a recovering node", () => {
       "retrying (attempt 3): card lost",
     ]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("counts from the graph store's one stamp, so a panel opened mid-wait says what the box says", () => {
+    // The panel is opened 40 s into a 60 s wait: the box has counted since the snapshot, the panel only now mounts.
+    const store = new GraphStore();
+    const waiting = { ...recovering(60_000), name: "desk" };
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        result: { protocol: 1, features: [], graphFrequency: 48000, blockSize: 256, nodes: [waiting], routes: [] },
+      } as unknown as ServerMessage,
+      0,
+    );
+    const left = store.retryLeftMs("desk", 40_000);
+    const box = describeHealth(waiting, 40_000, undefined, left);
+    const panel = describeHealth(waiting, Infinity, undefined, left); // it saw the phase only now
+    expect(box.line).toBe("retry in 20 s (attempt 3): card lost");
+    expect(panel.line).toBe(box.line);
+    expect(nextRedrawMs(waiting, 0, left)).toBe(1000);
+  });
+});
+
+describe("a failed node that will not try again by itself", () => {
+  const reason = { code: "engine-refused", detail: "cannot open hw:CARD=MOTU" };
+  it("says it waits for Start when ear says so: a type that never recovers, or a cap spent", () => {
+    const failed = node({ state: "failed", phase: "failed", reason, waitsForStart: true });
+    expect(describeHealth(failed).line).toBe("cannot open hw:CARD=MOTU; waits for Start");
+    // ear's word wins over the type's schema; without it the schema is the fallback.
+    const brief = node({ state: "failed", phase: "failed", reason, waitsForStart: false });
+    expect(describeHealth(brief, Infinity, false).line).toBe("cannot open hw:CARD=MOTU");
+    const older = node({ state: "failed", phase: "failed", reason });
+    expect(describeHealth(older, Infinity, false).line).toBe("cannot open hw:CARD=MOTU; waits for Start");
+    expect(describeHealth(older, Infinity, true).line).toBe("cannot open hw:CARD=MOTU");
   });
 });
 

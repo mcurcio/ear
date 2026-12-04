@@ -205,10 +205,11 @@ struct World {
 	QueueExecutor control{running};
 	ScriptedRequests graph;
 	int clockReadings = 0; // the gateway's clock: 10 ms on at each reading, so each since is fixed by the order
-	/// The gateway's steady clock, fixed, so a steady stamp moved onto the wall clock (a lastFailure's t) is fixed too.
-	static constexpr std::chrono::steady_clock::time_point steadyNow{std::chrono::hours(1)};
+	/// The gateway's steady clock, moved only by a test, so a steady stamp moved onto the wall clock (a lastFailure's
+	/// t) and what is left of a wait (retryInMs) are fixed too.
+	std::chrono::steady_clock::time_point steadyAt = ear::control::testing::fixtureSteady;
 	MainLoopGateway gateway{main, control, graph, [this] { return ear::control::testing::reading(clockReadings++); },
-	                        [] { return steadyNow; }};
+	                        [this] { return steadyAt; }};
 	FakeLevels levels;
 	std::unique_ptr<ControlHub> hub;
 
@@ -311,8 +312,12 @@ TEST_CASE("snapshot.json: graph.get and graph.subscribe answer with the whole gr
 	const json document = fixture("snapshot");
 	World w;
 	w.graph.view = ear::control::testing::snapshotView();
-	for (ear::NodeView& node : w.graph.view.nodes) node.since.reset(); // the gateway fills it
-	w.onMain([&] { w.state("noise", NodeState::running); });           // told: the snapshot carries its since
+	for (ear::NodeView& node : w.graph.view.nodes) { // the gateway fills these
+		node.since.reset();
+		node.lastFailureAt.reset();
+		node.retryLeft.reset();
+	}
+	w.onMain([&] { w.state("noise", NodeState::running); }); // told: the snapshot carries its since
 	RecordingOutbox out;
 	ControlSession session(*w.hub, out);
 	for (const auto& request : requestsOf(document)) w.receive(session, request);
@@ -939,17 +944,21 @@ TEST_CASE("lifecycle.json: a node's whole life, each health change one node.stat
 	// the gateway's steady stamp moved onto its wall clock when the failure is first told.
 	const ear::Ports dropPorts{{{ear::Direction::input, "record", {"left", "right"}}}};
 	const ear::FailureReason cannotOpenU{Code::startFailed, "cannot open nope/u.wav: No such file or directory"};
+	// Each failure is stamped when it is heard, on the steady clock, so its t falls just after its failed phase's since.
 	const auto withFailure = [](ear::NodeHealth h, const ear::FailureReason& failure,
-	                            std::chrono::steady_clock::duration ago) {
-		h.lastFailure = ear::NodeHealth::LastFailure{failure, World::steadyNow - ago};
+	                            std::chrono::steady_clock::time_point heard) {
+		h.lastFailure = ear::NodeHealth::LastFailure{failure, heard};
 		return h;
 	};
-	const auto recovering = [&](std::uint32_t attempt, std::chrono::steady_clock::duration ago) {
-		auto h = withFailure(failedWith(at("drop", NodePhase::recovering), cannotOpenU), cannotOpenU, ago);
+	const auto recovering = [&](std::uint32_t attempt, std::chrono::steady_clock::time_point heard) {
+		auto h = withFailure(failedWith(at("drop", NodePhase::recovering), cannotOpenU), cannotOpenU, heard);
 		h.attempt = attempt;
 		h.retryIn = std::chrono::seconds(60);
+		h.retryAt = w.steadyAt + std::chrono::seconds(60); // its wait begins as it is told
 		return h;
 	};
+	const auto firstHeard = w.steadyAt;
+	const auto secondHeard = w.steadyAt + std::chrono::seconds(61); // after the first wait ended
 	w.graph.script.push_back({"addNode drop file " + json{{"path", "nope/u.wav"}}.dump(), [&]() -> CommandResult {
 								  w.nodeAdded({"drop", "file", {{"path", "nope/u.wav"}}}, dropPorts);
 								  w.told(at("drop", NodePhase::added));
@@ -958,31 +967,29 @@ TEST_CASE("lifecycle.json: a node's whole life, each health change one node.stat
 							  }});
 	w.receive(session, requests[31]);
 	w.onMain([&] {
-		w.told(
-			withFailure(failedWith(at("drop", NodePhase::failed), cannotOpenU), cannotOpenU, std::chrono::seconds(2)));
-		w.told(recovering(1, std::chrono::seconds(2)));
+		w.told(withFailure(failedWith(at("drop", NodePhase::failed), cannotOpenU), cannotOpenU, firstHeard));
+		w.told(recovering(1, firstHeard));
 	});
 	w.onMain([&] { // the wait ended: attempt 1, which fails again
 		ear::NodeCause recovery{Kind::recovery, std::nullopt, {}};
 		recovery.attempt = 1;
-		auto configuring = withFailure(at("drop", NodePhase::configuring), cannotOpenU, std::chrono::seconds(2));
+		w.steadyAt = secondHeard;
+		auto configuring = withFailure(at("drop", NodePhase::configuring), cannotOpenU, firstHeard);
 		configuring.cause = recovery;
 		w.told(configuring);
-		w.told(
-			withFailure(failedWith(at("drop", NodePhase::failed), cannotOpenU), cannotOpenU, std::chrono::seconds(1)));
-		w.told(recovering(2, std::chrono::seconds(1)));
+		w.told(withFailure(failedWith(at("drop", NodePhase::failed), cannotOpenU), cannotOpenU, secondHeard));
+		w.told(recovering(2, secondHeard));
 	});
 	w.graph.script.push_back(
 		{"startNode drop", [&]() -> CommandResult {
-			 w.told(because(withFailure(at("drop", NodePhase::configuring), cannotOpenU, std::chrono::seconds(1)),
-		                    Kind::retry));
+			 w.told(because(withFailure(at("drop", NodePhase::configuring), cannotOpenU, secondHeard), Kind::retry));
 			 return Applied{AppliedKind::retry};
 		 }});
 	w.receive(session, requests[32]);
 	w.onMain([&] {
-		w.told(withFailure(at("drop", NodePhase::configured), cannotOpenU, std::chrono::seconds(1)));
-		w.told(withFailure(at("drop", NodePhase::starting), cannotOpenU, std::chrono::seconds(1)));
-		w.told(withFailure(at("drop", NodePhase::running), cannotOpenU, std::chrono::seconds(1)));
+		w.told(withFailure(at("drop", NodePhase::configured), cannotOpenU, secondHeard));
+		w.told(withFailure(at("drop", NodePhase::starting), cannotOpenU, secondHeard));
+		w.told(withFailure(at("drop", NodePhase::running), cannotOpenU, secondHeard));
 	});
 
 	checkMessages(out, document["messages"]);

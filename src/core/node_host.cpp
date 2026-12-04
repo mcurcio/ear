@@ -2845,7 +2845,11 @@ struct NodeHost::Impl {
 			                  health.next,
 			                  health.attempt,
 			                  health.retryIn,
-			                  health.lastFailure ? lastFailure_ : std::nullopt};
+			                  health.lastFailure ? lastFailure_ : std::nullopt,
+			                  health.waitsForStart,
+			                  health.phase == NodePhase::recovering && health.retryIn
+			                      ? std::optional(recoveringSince_ + *health.retryIn)
+			                      : std::nullopt};
 		}
 
 		/// What the node waits for now, unpaced: an older node of its name; its engine companions
@@ -2898,6 +2902,7 @@ struct NodeHost::Impl {
 		/// A phase began (or the node was first told): its waits are hidden for 2 s.
 		void phaseBegan(NodePhase phase) {
 			wantedPhase_ = phase;
+			if (phase == NodePhase::recovering) recoveringSince_ = host_.timers.now(); // its wait is armed in this turn
 			waitingShown_.clear();
 			waitingAllowed_ = false;
 			paceTimer_.reset();
@@ -5733,7 +5738,8 @@ struct NodeHost::Impl {
 		std::uint64_t recoveryWaitGeneration_ = 0; // the generation recoveryWait_ was armed for
 		std::unique_ptr<Timer> healthyTimer_;
 		std::uint64_t healthyGeneration_ = 0;
-		bool reconfiguringFromRunning_ = false; // the change in place now told began from running
+		bool reconfiguringFromRunning_ = false;                   // the change in place now told began from running
+		std::chrono::steady_clock::time_point recoveringSince_{}; // when the recovering now told began
 		std::optional<NodeHealth::LastFailure> lastFailure_;
 		std::deque<std::chrono::steady_clock::time_point> healthFailures_;
 		std::chrono::steady_clock::time_point healthLastAbove_{};

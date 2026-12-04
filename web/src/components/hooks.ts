@@ -129,7 +129,8 @@ export function usePhaseSeen(node: GraphNode): number {
   const [seen, setSeen] = useState(() => ({ phase, since, at: Date.now() }));
   const [drawn, redraw] = useState(0);
   const current = seen.phase === phase && seen.since === since ? seen : { phase, since, at: Date.now() };
-  const due = nextRedrawMs(node, Date.now() - current.at);
+  // A recovering node's countdown is useRetryLeft's, from the store's one stamp: only the starting line is timed here.
+  const due = node.phase === "recovering" ? undefined : nextRedrawMs(node, Date.now() - current.at);
   useEffect(() => {
     if (current !== seen) setSeen(current);
     if (due === undefined) return undefined;
@@ -137,6 +138,23 @@ export function usePhaseSeen(node: GraphNode): number {
     return () => clearTimeout(timer);
   }, [current, seen, due, drawn]);
   return Date.now() - current.at;
+}
+
+/**
+ * What is left of a recovering node's wait, from the graph store's one stamp (GraphStore.retryLeftMs), so its box and
+ * its panel count the same; the view redraws at each whole second until it is due.
+ */
+export function useRetryLeft(node: GraphNode): number | undefined {
+  const { graph } = useEditor();
+  const [drawn, redraw] = useState(0);
+  const left = node.phase === "recovering" ? graph.retryLeftMs(node.name) : undefined;
+  const due = left !== undefined && left > 0 ? left % 1000 || 1000 : undefined;
+  useEffect(() => {
+    if (due === undefined) return undefined;
+    const timer = setTimeout(() => redraw((n) => n + 1), due);
+    return () => clearTimeout(timer);
+  }, [due, drawn]);
+  return left;
 }
 
 /** The node's type's schema, when the editor holds the set the Graph names (types.ts); undefined otherwise. */

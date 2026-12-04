@@ -58,10 +58,12 @@ json encodeCause(const NodeCause& cause) {
 
 /// The health members (docs/control-port.md#node-health), one encoding for snapshots, node.added and node.state, so the
 /// three cannot drift: state, phase, since (when known), wanted and blockLost always; cause, waitingFor and reason when
-/// the health has them; attempt and retryInMs while recovering; lastFailure once the node has failed, with `t` when
-/// the gateway stamped it.
+/// the health has them; attempt and retryInMs while recovering (what was left of the wait when it was sent, when the
+/// gateway worked it out, else the wait's length); waitsForStart on a failed node that will not try again by itself;
+/// lastFailure once the node has failed, with `t` when the gateway stamped it.
 void addHealth(json& into, const NodeHealth& h, std::optional<std::chrono::system_clock::time_point> since,
-               std::optional<std::chrono::system_clock::time_point> lastFailureAt = std::nullopt) {
+               std::optional<std::chrono::system_clock::time_point> lastFailureAt = std::nullopt,
+               std::optional<std::chrono::milliseconds> retryLeft = std::nullopt) {
 	into["state"] = stateName(h.state);
 	into["phase"] = phaseName(h.phase);
 	if (since) into["since"] = utcMicros(*since);
@@ -84,8 +86,10 @@ void addHealth(json& into, const NodeHealth& h, std::optional<std::chrono::syste
 	}
 	if (h.phase == NodePhase::recovering) {
 		into["attempt"] = h.attempt;
-		if (h.retryIn) into["retryInMs"] = h.retryIn->count();
+		if (retryLeft) into["retryInMs"] = retryLeft->count();
+		else if (h.retryIn) into["retryInMs"] = h.retryIn->count();
 	}
+	if (h.phase == NodePhase::failed && h.waitsForStart) into["waitsForStart"] = true;
 	if (h.lastFailure) {
 		json last = {{"code", failureCode(h.lastFailure->failure.code)}, {"detail", h.lastFailure->failure.detail}};
 		if (lastFailureAt) last["t"] = utcMicros(*lastFailureAt);
@@ -145,9 +149,10 @@ json encodeNodeWithHealth(const NodeSpec& node, const Ports& ports, const NodeHe
                           std::span<const NodeDiagnostic> diagnostics = {},
                           std::span<const std::chrono::system_clock::time_point> diagnosticsAt = {},
                           std::span<const NodeGesture> gestures = {},
-                          std::optional<std::chrono::system_clock::time_point> lastFailureAt = std::nullopt) {
+                          std::optional<std::chrono::system_clock::time_point> lastFailureAt = std::nullopt,
+                          std::optional<std::chrono::milliseconds> retryLeft = std::nullopt) {
 	json entry = encodeNode(node, ports);
-	addHealth(entry, health, since, lastFailureAt);
+	addHealth(entry, health, since, lastFailureAt, retryLeft);
 	if (node.disabled) entry["disabled"] = true;
 	entry["counters"] = encodeNodeCounts(counts);
 	entry["companions"] = encodeCompanions(companions);
@@ -185,7 +190,7 @@ json encodeGraph(const GraphView& view) {
 	for (const NodeView& node : view.nodes)
 		nodes.push_back(encodeNodeWithHealth(node.spec, node.ports, node.health, node.since, node.counts,
 		                                     node.companions, node.status, node.diagnostics, node.diagnosticsAt,
-		                                     node.gestures, node.lastFailureAt));
+		                                     node.gestures, node.lastFailureAt, node.retryLeft));
 	json routes = json::array();
 	for (const RouteStatus& route : view.routes) routes.push_back(encodeRouteStatus(route));
 	json features = json::array();
@@ -228,7 +233,7 @@ std::string encodeEvent(const GraphEvent& event) {
 				return encodeNotification("node.removed", {{"name", e.node}});
 			} else if constexpr (std::is_same_v<E, NodeChanged>) {
 				json params = {{"name", e.health.name}};
-				addHealth(params, e.health, e.since, e.lastFailureAt);
+				addHealth(params, e.health, e.since, e.lastFailureAt, e.retryLeft);
 				return encodeNotification("node.state", params);
 			} else if constexpr (std::is_same_v<E, NodeStopped>) {
 				return encodeNotification("node.stopped", {{"name", e.node}, {"droppedFrames", e.droppedFrames}});

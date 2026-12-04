@@ -726,6 +726,7 @@ Health derive(const DeriveFacts& f) {
 		h.phase = NodePhase::running;
 	}
 	h.lastFailure = f.lastFailure;
+	h.waitsForStart = h.phase == NodePhase::failed && f.waitsForStart;
 	h.state = stateOf(h.phase);
 	return h;
 }
@@ -759,7 +760,8 @@ DeriveFacts NodeAggregate::facts() const {
 	        recovering_,
 	        attempt_,
 	        waitFor_,
-	        lastFailure_};
+	        lastFailure_,
+	        failure_.has_value() && !recovering_ && !retryAsked_ && !wedged_ && !recovery_.allows(attempt_ + 1)};
 }
 
 Health NodeAggregate::health() const { return derive(facts()); }

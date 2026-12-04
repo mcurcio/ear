@@ -112,7 +112,7 @@ Additive growth is a new **feature** name.
   the `levels` notification's `meters` ([below](#levels)). `sound-cards` adds `soundCards.get`, the code
   `sound-cards-timeout` and a text row's `valuesFrom` ([below](#sound-cards)). `logs` adds `logs.subscribe` and the
   `logs` notification ([below](#logs)). `graph-diagnostics` adds the Graph's `diagnostics` and `graph.diagnostic`
-  ([below](#graph-diagnostics)). `recovery` adds the health members `attempt`, `retryInMs` and `lastFailure`, the cause
+  ([below](#graph-diagnostics)). `recovery` adds the health members `attempt`, `retryInMs`, `waitsForStart` and `lastFailure`, the cause
   kind `recovery` with its `attempt` ([below](#node-health)), and each type schema's `recovery`
   ([below](#type-schemas)). The phase and state `recovering` come without it: a client that does not know them draws
   them as any value it does not know.
@@ -188,7 +188,8 @@ The meaning of each phase and state is [architecture.md](architecture.md#the-nod
 | `waitingFor` | once the phase has lasted 2 s | What the node still waits for: a list of `{"kind", "name"?}`, kind `older-node` (a removed or renamed node of its name still closing), `block` (the engine), `companion` (an engine companion, by engine name: `fpp.rtp`), `consumer` (a sink's consumer), `loop` (one of the node's loops not yet running, by its name: `sendspin`), `store` (one of the node's stores not yet opened, by its file's name: `sendspin-kitchen.key`), `recording` (one of the node's recordings not yet opened, by its path: `take1.wav`), `claim` (one of the node's claims not yet granted, by its key: `udp:5004`, while its holder closes), `program` (the node's program not yet started, by the program's name: its executable's last component). Changed at most once a second |
 | `reason` | `failed`, `recovering` | `{"code", "detail"}`, code `engine-refused`, `start-failed` or `lost`: the failure the node is in |
 | `attempt` | `recovering` | Feature `recovery`: the attempt its wait leads to, from 1, counted since the node last ran a minute unbroken |
-| `retryInMs` | `recovering` | Feature `recovery`: how long the wait is, from the `since` of `recovering`; a client counts down from it. `node.start` or `node.restart` skips it |
+| `retryInMs` | `recovering` | Feature `recovery`: what is left of the wait when ear sends the message (a `node.state`, or a snapshot read mid-wait), never below 0; a client counts down from when the message arrives, not from `since` (ear's clock, which a client cannot compare with its own). `node.start` or `node.restart` skips it |
+| `waitsForStart` | `failed`, when true | Feature `recovery`: the node will not try again by itself (its type never does, as `card`; or its cap of attempts is spent), so it waits for `node.start`, `node.restart` or a change. Absent for a lost block, which no start retries (`blockLost` says so) |
 | `lastFailure` | once the node has failed | Feature `recovery`: `{"code", "detail", "t"}`, the newest failure and when ear heard it (UTC to the microsecond), kept in every phase after it, once the node runs again too. The same `t` in every message that carries the failure |
 
 A `node.state` is sent whenever any member changes, never coalesced, and replaces every health

@@ -69,6 +69,26 @@ struct MainLoopGateway::Impl {
 	void post(GraphEvent event) {
 		toSink([event = std::move(event)](EventSink& to) mutable { to.graphChanged(std::move(event)); });
 	}
+	/// Each node's newest failure as moved onto the wall clock (main loop only): moved once, so a snapshot that carries
+	/// a failure before its node.state does, and that node.state, carry the same `t`. Forgotten with the node.
+	std::unique_ptr<
+		std::map<NodeName, std::pair<NodeHealth::LastFailure, std::chrono::system_clock::time_point>, std::less<>>>
+		failureWall = std::make_unique<std::map<
+			NodeName, std::pair<NodeHealth::LastFailure, std::chrono::system_clock::time_point>, std::less<>>>();
+	std::optional<std::chrono::system_clock::time_point> failureAt(const NodeName& node, const NodeHealth& health) {
+		if (!health.lastFailure) return std::nullopt;
+		const auto known = failureWall->find(node);
+		if (known != failureWall->end() && known->second.first == *health.lastFailure) return known->second.second;
+		const auto at = onWall(health.lastFailure->at);
+		(*failureWall)[node] = {*health.lastFailure, at};
+		return at;
+	}
+	/// What is left of a recovering node's wait now, never below zero (docs/control-port.md#node-health).
+	std::optional<std::chrono::milliseconds> retryLeft(const NodeHealth& health) const {
+		if (health.phase != NodePhase::recovering || !health.retryAt) return std::nullopt;
+		const auto left = std::chrono::ceil<std::chrono::milliseconds>(*health.retryAt - steady());
+		return std::max(left, std::chrono::milliseconds{0});
+	}
 	/// A steady stamp moved onto the wall clock (docs/architecture.md#status-and-events: core reads no wall clock).
 	std::chrono::system_clock::time_point onWall(std::chrono::steady_clock::time_point at) const {
 		const auto ago = steady() - at;
@@ -157,6 +177,7 @@ void MainLoopGateway::nodeChanged(const NodeSpec& node, std::shared_ptr<const No
 
 void MainLoopGateway::nodeRemoved(const NodeName& node) {
 	impl_->sent->erase(node);
+	impl_->failureWall->erase(node);
 	impl_->companions->erase(node); // a client drops the node here: nothing about its companions is sent after
 	impl_->post(NodeRemoved{node});
 }
@@ -177,14 +198,14 @@ void MainLoopGateway::nodeChanged(const NodeHealth& told) {
 		known->second.health = health;
 		known->second.told = true;
 	}
-	if (failureNew)
-		known->second.lastFailureAt =
-			health.lastFailure ? std::optional(impl_->onWall(health.lastFailure->at)) : std::nullopt;
-	impl_->post(NodeChanged{std::move(health), known->second.since, known->second.lastFailureAt});
+	if (failureNew) known->second.lastFailureAt = impl_->failureAt(health.name, health);
+	const auto left = impl_->retryLeft(health);
+	impl_->post(NodeChanged{std::move(health), known->second.since, known->second.lastFailureAt, left});
 }
 
 void MainLoopGateway::nodeGone(const NodeName& node, std::uint64_t droppedFrames) {
 	impl_->sent->erase(node);
+	impl_->failureWall->erase(node);
 	impl_->post(NodeStopped{node, droppedFrames});
 	impl_->post(NodeGone{node, droppedFrames});
 }
@@ -315,14 +336,10 @@ void MainLoopGateway::stamp(GraphView& view) const {
 	for (NodeView& node : view.nodes) {
 		if (const auto known = impl_->sent->find(node.spec.name); known != impl_->sent->end()) {
 			node.since = known->second.since;
-			// The time this node's newest failure was told with; one not yet told is moved onto the wall clock here.
-			if (node.health.lastFailure)
-				node.lastFailureAt = known->second.health.lastFailure == node.health.lastFailure
-				                         ? known->second.lastFailureAt
-				                         : std::optional(impl_->onWall(node.health.lastFailure->at));
-		} else if (node.health.lastFailure) {
-			node.lastFailureAt = impl_->onWall(node.health.lastFailure->at);
 		}
+		// The time this node's newest failure is told with, moved onto the wall clock once, here or at its node.state.
+		node.lastFailureAt = impl_->failureAt(node.spec.name, node.health);
+		node.retryLeft = impl_->retryLeft(node.health);
 		if (const auto held = impl_->onNodes->find(node.spec.name); held != impl_->onNodes->end())
 			node.gestures = held->second;
 		node.diagnosticsAt.clear();

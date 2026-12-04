@@ -412,6 +412,86 @@ TEST_CASE("A held node's status, events and diagnostics are posted in order, a n
 	CHECK(method(sink.seen[5]) == "node.removed");
 }
 
+TEST_CASE("A recovering node's retryInMs is what is left of its wait when it is sent, in a node.state and a snapshot",
+          "[gateway][recovery]") {
+	Loops loops;
+	FakeRequests requests{loops};
+	const std::chrono::system_clock::time_point wallAt = testEpoch;
+	std::chrono::steady_clock::time_point steadyAt{std::chrono::seconds{500}};
+	MainLoopGateway gateway{loops.main, loops.control, requests, [&wallAt] { return wallAt; },
+	                        [&steadyAt] { return steadyAt; }};
+	requests.gateway = &gateway;
+	Sink sink{loops};
+	gateway.watch(sink);
+	loops.main.runAll();
+	const ear::FailureReason refused{ear::FailureReason::Code::startFailed, "no such device"};
+	const auto due = steadyAt + std::chrono::seconds(60); // its wait began now, 60 s long
+	const auto recovering = [&](ear::Wanted wanted) {
+		ear::NodeHealth h{"desk"};
+		h.phase = ear::NodePhase::recovering;
+		h.state = ear::stateOf(h.phase);
+		h.wanted = wanted;
+		h.reason = refused;
+		h.attempt = 1;
+		h.retryIn = std::chrono::seconds(60);
+		h.retryAt = due;
+		return h;
+	};
+	loops.running = &loops.main;
+	gateway.nodeChanged(recovering(ear::Wanted::running));
+	steadyAt += std::chrono::seconds(40); // a page loads 40 s into the wait
+	ear::GraphView view{{{ear::SampleRate::fixed<48000>(), 256}, false, "SCHED_OTHER"}, {"card"}, {}, {}};
+	view.nodes.push_back({{"desk", "card", json::object()}, ear::Ports{}, recovering(ear::Wanted::running), {}});
+	gateway.stamp(view);
+	steadyAt += std::chrono::milliseconds(10'500);
+	gateway.nodeChanged(recovering(ear::Wanted::stopped)); // a stop held while it waits: told again, 9.5 s left
+	steadyAt += std::chrono::seconds(30);                  // past due, its attempt not yet heard
+	ear::GraphView late = view;
+	gateway.stamp(late);
+	loops.running = nullptr;
+	loops.control.runAll();
+	REQUIRE(sink.seen.size() == 2);
+	CHECK(json::parse(sink.seen[0])["params"]["retryInMs"] == 60'000);
+	CHECK(encodeGraph(view)["nodes"][0]["retryInMs"] == 20'000);
+	CHECK(json::parse(sink.seen[1])["params"]["retryInMs"] == 9'500);
+	CHECK(encodeGraph(late)["nodes"][0]["retryInMs"] == 0); // never below zero
+}
+
+TEST_CASE("A failure a snapshot carries before its node.state is moved onto the wall clock once, so both carry one t",
+          "[gateway][recovery]") {
+	Loops loops;
+	FakeRequests requests{loops};
+	std::chrono::system_clock::time_point wallAt = testEpoch;
+	const std::chrono::steady_clock::time_point steadyAt{std::chrono::seconds{500}};
+	MainLoopGateway gateway{loops.main, loops.control, requests, [&wallAt] { return wallAt; },
+	                        [&steadyAt] { return steadyAt; }};
+	requests.gateway = &gateway;
+	Sink sink{loops};
+	gateway.watch(sink);
+	loops.main.runAll();
+	ear::NodeHealth failed{"desk"};
+	failed.phase = ear::NodePhase::failed;
+	failed.state = ear::stateOf(failed.phase);
+	failed.reason = ear::FailureReason{ear::FailureReason::Code::engineRefused, "card lost"};
+	failed.lastFailure = ear::NodeHealth::LastFailure{*failed.reason, steadyAt - std::chrono::seconds(2)};
+	failed.waitsForStart = true;
+	loops.running = &loops.main;
+	ear::GraphView view{{{ear::SampleRate::fixed<48000>(), 256}, false, "SCHED_OTHER"}, {"card"}, {}, {}};
+	view.nodes.push_back({{"desk", "card", json::object()}, ear::Ports{}, failed, {}});
+	gateway.stamp(view);                        // the snapshot first
+	wallAt += std::chrono::microseconds(1'250); // the wall clock slewed meanwhile
+	gateway.nodeChanged(failed);                // then its node.state
+	loops.running = nullptr;
+	loops.control.runAll();
+	REQUIRE(sink.seen.size() == 1);
+	const json state = json::parse(sink.seen[0])["params"];
+	CHECK(encodeGraph(view)["nodes"][0]["lastFailure"]["t"] == "2026-11-09T09:59:58.000000Z");
+	CHECK(state["lastFailure"]["t"] == "2026-11-09T09:59:58.000000Z");
+	// A failed node that will not try again by itself says so.
+	CHECK(state["waitsForStart"] == true);
+	CHECK(encodeGraph(view)["nodes"][0]["waitsForStart"] == true);
+}
+
 TEST_CASE("A failure's t is its steady stamp moved onto the wall clock once: every node.state and a snapshot after it "
           "carry the same t, and a newer failure a new one",
           "[gateway][recovery]") {

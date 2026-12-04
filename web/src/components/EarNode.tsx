@@ -22,7 +22,7 @@ import { boxKnobs, boxMeters, nodePorts } from "../layout";
 import type { GraphNode } from "../protocol";
 import { CompanionStrip } from "./CompanionStrip";
 import { NodeCounterMark } from "./Counters";
-import { useCompanionBadges, useGraph, useNodeCounters, useNodeSchema, usePhaseSeen } from "./hooks";
+import { useCompanionBadges, useGraph, useNodeCounters, useNodeSchema, usePhaseSeen, useRetryLeft } from "./hooks";
 import { Knob, useLiveDisabled } from "./LiveControls";
 import { PortMeter } from "./Meter";
 import { StatePill } from "./StatePill";
@@ -63,7 +63,7 @@ function DiagnosticBadges({ badges }: { badges: DiagnosticBadge[] }) {
 
 export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
   const schema = useNodeSchema(node);
-  const health = describeHealth(node, usePhaseSeen(node), recoversByItself(schema));
+  const health = describeHealth(node, usePhaseSeen(node), recoversByItself(schema), useRetryLeft(node));
   const companions = useCompanionBadges(node);
   const { mark } = useNodeCounters(node);
   const status = boxStatus(node, schema);

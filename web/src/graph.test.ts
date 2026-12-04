@@ -159,7 +159,7 @@ describe("the graph reducer", () => {
       attempt: 1,
       retryInMs: 60000,
       reason: { code: "start-failed" },
-      lastFailure: { code: "start-failed", t: "2026-11-09T09:59:58.690000Z" },
+      lastFailure: { code: "start-failed", t: "2026-11-09T10:00:00.690000Z" },
     });
     const running = replay(messages)!.nodes.find((node) => node.name === "drop")!;
     expect(running.phase).toBe("running");
@@ -169,7 +169,7 @@ describe("the graph reducer", () => {
     expect(running.lastFailure).toStrictEqual({
       code: "start-failed",
       detail: "cannot open nope/u.wav: No such file or directory",
-      t: "2026-11-09T09:59:59.730000Z",
+      t: "2026-11-09T10:00:00.730000Z",
     });
   });
 
@@ -190,5 +190,64 @@ describe("rateLabel", () => {
     expect(rateLabel(44100)).toBe("44.1 kHz");
     expect(rateLabel(11025)).toBe("11.025 kHz");
     expect(rateLabel(768000)).toBe("768 kHz");
+  });
+});
+
+describe("a recovering node's wait in the graph store", () => {
+  // The snapshot fixture's drop is 40 s into a 60 s wait when ear sends it: retryInMs is what was left then.
+  const snapshot = messagesOf(fixtures.snapshot.messages)[0]!;
+
+  it("is stamped once, as the message that brought it arrives, and counts down from there", () => {
+    const store = new GraphStore();
+    store.apply(snapshot, 1_000);
+    expect(store.retryLeftMs("drop", 1_000)).toBe(20_000);
+    expect(store.retryLeftMs("drop", 6_000)).toBe(15_000);
+    expect(store.retryLeftMs("drop", 30_000)).toBe(0); // due: never below zero
+    expect(store.retryLeftMs("noise", 6_000)).toBeUndefined(); // it does not wait
+  });
+
+  it("keeps its stamp through a message about another node, and takes a new one from a message about it", () => {
+    const store = new GraphStore();
+    store.apply(snapshot, 0);
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        method: "node.state",
+        params: { name: "noise", state: "stopped", phase: "stopped", wanted: "stopped", blockLost: false },
+      } as ServerMessage,
+      5_000,
+    );
+    expect(store.retryLeftMs("drop", 5_000)).toBe(15_000);
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        method: "node.state",
+        params: {
+          name: "drop",
+          state: "recovering",
+          phase: "recovering",
+          wanted: "stopped",
+          blockLost: false,
+          attempt: 1,
+          retryInMs: 14_000, // left when ear sent it, a second later than the browser thought
+        },
+      } as ServerMessage,
+      5_000,
+    );
+    expect(store.retryLeftMs("drop", 5_000)).toBe(14_000);
+  });
+
+  it("forgets it once the node no longer waits", () => {
+    const store = new GraphStore();
+    store.apply(snapshot, 0);
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        method: "node.state",
+        params: { name: "drop", state: "starting", phase: "configuring", wanted: "running", blockLost: false },
+      } as ServerMessage,
+      20_000,
+    );
+    expect(store.retryLeftMs("drop", 20_000)).toBeUndefined();
   });
 });

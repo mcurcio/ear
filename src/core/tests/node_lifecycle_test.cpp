@@ -2694,3 +2694,45 @@ TEST_CASE("A configuration leaked at the close deadline lets its failed node rec
 	waitEnds(p);
 	CHECK(p.phase() == NodePhase::running);
 }
+
+TEST_CASE("A failed node says it waits for a start only when no attempt of its own will come",
+          "[lifecycle][machines][recovery]") {
+	SECTION("its type recovers: the failed it tells while its configuration closes is not a wait for a start") {
+		Probe p = runningWith();
+		p.take(p.node.fault(Fact::nodeLost, "it died"));
+		REQUIRE(p.phase() == NodePhase::failed);
+		CHECK_FALSE(p.health().waitsForStart);
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::recovering);
+		CHECK_FALSE(p.health().waitsForStart);
+	}
+	SECTION("its type never recovers") {
+		Probe p = runningWith(RecoveryPolicy{RecoveryPolicy::Kind::none});
+		p.take(p.node.fault(Fact::nodeLost, "it died"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::failed);
+		CHECK(p.health().waitsForStart);
+	}
+	SECTION("its cap is spent") {
+		Probe p = runningWith(RecoveryPolicy{RecoveryPolicy::Kind::attempts, 1});
+		failRunning(p);
+		REQUIRE(p.phase() == NodePhase::recovering);
+		p.take(p.node.recoveryWaitEnded(lastWait(p).generation));
+		REQUIRE(p.node.configuration().state() == ConfigState::readying);
+		p.take(p.node.fault(Fact::configureFailed, "still gone"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::failed);
+		CHECK(p.health().waitsForStart);
+		// Asked, it tries again: no longer waiting.
+		p.take(p.node.start());
+		CHECK_FALSE(p.health().waitsForStart);
+	}
+	SECTION("its block is lost: no start retries it, which blockLost says, so it waits for nothing") {
+		Probe p = runningWith();
+		p.take(p.node.blockLost("gone"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::failed);
+		CHECK(p.health().blockLost);
+		CHECK_FALSE(p.health().waitsForStart);
+	}
+}

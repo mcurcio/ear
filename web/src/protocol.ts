@@ -149,9 +149,14 @@ export interface NodeHealth {
   waitingFor?: WaitingFor[];
   /** Present only while failed or recovering. */
   reason?: FailureReason;
-  /** recovering only (feature recovery): the attempt the wait leads to, from 1, and the wait's length. */
+  /**
+   * recovering only (feature recovery): the attempt the wait leads to, from 1, and what was left of the wait when ear
+   * sent this message (count down from when it arrived).
+   */
   attempt?: number;
   retryInMs?: number;
+  /** failed only (feature recovery): true when it will not try again by itself and waits to be started. */
+  waitsForStart?: boolean;
   /** Feature recovery: the newest failure, in every phase after it (once the node runs again too). */
   lastFailure?: LastFailure;
   /** reconfiguring only: the keys the change in flight applies. */

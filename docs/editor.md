@@ -1182,12 +1182,15 @@ enabled buttons; its tests cover every phase. The rules it follows:
   "ends the change and stops", "ends the change and restarts", "ends the change and disables".
 - **A recovering node is not given up on** (feature `recovery`, [architecture.md](architecture.md#recovery)): `warn`,
   never `failed`'s `err`, its dot pulsing while it waits. Its line counts down to its attempt with the failure it is in
-  ("retry in 4 s (attempt 3): card lost", then "retrying (attempt 3): card lost" once due), from `retryInMs` on the
-  browser's clock from when the editor saw the phase, each box and the panel redrawn by one timer at its next whole
-  second (`health.ts`'s `nextRedrawMs`). Start and Restart try now ("try now": a retry, the wait skipped), Stop makes
-  its attempt rest stopped, Disable stays on; it has no configuration, so no type action. A failed node whose type
-  never tries again by itself (its schema's `recovery` `none`: `card`'s) says so on its line ("cannot open
-  hw:CARD=MOTU; waits for Start"), so no one waits for an attempt that will not come.
+  ("retry in 4 s (attempt 3): card lost", then "retrying (attempt 3): card lost" once due). `retryInMs` is what was
+  left when ear sent the message, so the graph store stamps the browser instant the wait ends once, as that message
+  arrives (`GraphStore.retryLeftMs`), and the box and the panel both count down from that one stamp: a page loaded or
+  a panel opened mid-wait says what the box says. Each view redraws at its next whole second (`useRetryLeft`). Start
+  and Restart try now ("try now": a retry, the wait skipped), Stop makes its attempt rest stopped, Disable stays on; it
+  has no configuration, so no type action. A failed node that will not try again by itself (ear says `waitsForStart`:
+  its type never does, `card`'s, or its cap of attempts is spent; with an ear that does not say it, its schema's
+  `recovery` `none`) says so on its line ("cannot open hw:CARD=MOTU; waits for Start"), so no one waits for an
+  attempt that will not come.
 - **The box always says why a node is silent:** what it waits for (from `waitingFor`: "waiting for
   fpp.rtp", "waiting for the previous desk to stop", "waiting for the engine"), why it is
   stopping or configuring (from `cause`: "restarting: settings changed (card)", "restarting: ports

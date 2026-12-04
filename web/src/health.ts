@@ -74,12 +74,20 @@ export function recoversByItself(schema: TypeSchema | undefined): boolean | unde
   return kind !== "none";
 }
 
+/**
+ * What is left of a recovering node's wait: `retryLeftMs` when the graph store stamped it (GraphStore.retryLeftMs, one
+ * stamp for every view), else its retryInMs counted from when this view saw the phase.
+ */
+function leftOf(node: GraphNode, seenMs: number, retryLeftMs?: number): number | undefined {
+  if (retryLeftMs !== undefined) return retryLeftMs;
+  return node.retryInMs === undefined ? undefined : node.retryInMs - seenMs;
+}
+
 /** A recovering node's wait in words: "retry in 4 s (attempt 3)", or "retrying (attempt 3)" once it is due. */
-function retryWords(node: GraphNode, seenMs: number): string {
+function retryWords(node: GraphNode, seenMs: number, retryLeftMs?: number): string {
   const attempt = node.attempt !== undefined ? ` (attempt ${node.attempt})` : "";
-  if (node.retryInMs === undefined) return `retrying${attempt}`;
-  const left = node.retryInMs - seenMs;
-  return left > 0 ? `retry in ${Math.ceil(left / 1000)} s${attempt}` : `retrying${attempt}`;
+  const left = leftOf(node, seenMs, retryLeftMs);
+  return left !== undefined && left > 0 ? `retry in ${Math.ceil(left / 1000)} s${attempt}` : `retrying${attempt}`;
 }
 
 /**
@@ -87,12 +95,12 @@ function retryWords(node: GraphNode, seenMs: number): string {
  * once it is due, a recovering node's countdown at its next whole second; undefined when nothing changes until ear
  * says so.
  */
-export function nextRedrawMs(node: GraphNode, seenMs: number): number | undefined {
+export function nextRedrawMs(node: GraphNode, seenMs: number, retryLeftMs?: number): number | undefined {
   if (node.phase === "configuring" || node.phase === "configured" || node.phase === "starting")
     return seenMs < startingLineDelayMs ? startingLineDelayMs - seenMs : undefined;
-  if (node.phase === "recovering" && node.retryInMs !== undefined) {
-    const left = node.retryInMs - seenMs;
-    if (!(left > 0)) return undefined;
+  if (node.phase === "recovering") {
+    const left = leftOf(node, seenMs, retryLeftMs);
+    if (left === undefined || !(left > 0)) return undefined;
     return left % 1000 || 1000;
   }
   return undefined;
@@ -188,7 +196,12 @@ function waitingWords(waits: WaitingFor[]): string {
  * once. `recovers`: whether the node's type tries again by itself (its schema's recovery, feature recovery); false
  * makes a failed node's line say it waits for Start, undefined says nothing either way.
  */
-export function describeHealth(node: GraphNode, seenMs: number = Infinity, recovers?: boolean): HealthView {
+export function describeHealth(
+  node: GraphNode,
+  seenMs: number = Infinity,
+  recovers?: boolean,
+  retryLeftMs?: number,
+): HealthView {
   const known = knownStates.has(node.state);
   const word = known ? node.state : node.phase;
   const waits = node.waitingFor ?? [];
@@ -283,8 +296,9 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity, recov
       const detail = node.reason?.detail ?? "failed";
       return {
         word,
-        // A type that never tries again by itself (card's): say so, so no one waits for an attempt that will not come.
-        line: recovers === false && !lost ? `${detail}; waits for Start` : detail,
+        // It will not try again by itself (a type that never does, card's; or one whose cap is spent): say so, so no
+        // one waits for an attempt that will not come. ear says it (waitsForStart); the type's schema is the fallback.
+        line: (node.waitsForStart ?? recovers === false) && !lost ? `${detail}; waits for Start` : detail,
         actions: {
           start: lost ? off(lostWhy) : { enabled: true, why: "try again" },
           stop: on,
@@ -300,7 +314,7 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity, recov
       const detail = node.reason?.detail;
       return {
         word,
-        line: `${retryWords(node, seenMs)}${detail !== undefined ? `: ${detail}` : ""}`,
+        line: `${retryWords(node, seenMs, retryLeftMs)}${detail !== undefined ? `: ${detail}` : ""}`,
         actions: {
           start: { enabled: true, why: "try now" },
           stop: { enabled: true, why: "its attempt rests stopped" },

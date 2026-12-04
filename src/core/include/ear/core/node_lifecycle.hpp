@@ -252,6 +252,10 @@ struct Health {
 	std::optional<std::chrono::milliseconds> retryIn{};
 	/// The newest failure, kept in every phase after it, once the node runs again too.
 	std::optional<Failure> lastFailure{};
+	/// failed only: its type's policy, or its cap spent, means it will not try again by itself, and a start, a restart
+	/// or a change would (docs/architecture.md#recovery). Not for a lost block, which no start retries (blockLost says
+	/// so), nor a wedged data loop, on which every start fails again.
+	bool waitsForStart = false;
 	bool operator==(const Health&) const = default;
 };
 /// What the derivation reads: the two machines' states and the aggregate's facts.
@@ -274,6 +278,7 @@ struct DeriveFacts {
 	std::uint32_t attempt = 0;                              // recovering: the attempt the wait leads to
 	std::chrono::milliseconds retryIn{};                    // recovering: the wait's length
 	std::optional<Failure> lastFailure{};
+	bool waitsForStart = false; // failed: no attempt of its own will come
 };
 Health derive(const DeriveFacts& facts);
 /// The derivation's first row: block gone, configuration none, intent remove.
