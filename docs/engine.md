@@ -950,9 +950,10 @@ deadline, fails the node `engine-refused: <node>.<suffix> was never made: the no
 ready within <n> s` rather than blaming the card or the port. The failure tears the configuration
 down as any other: the flush destroys an engine companion made or not (destroying one tells nothing,
 so its `lost` never comes), and a sink is closed (a `begin` still running finishes first; the close deadline covers one that
-never returns). Meanwhile `waitingFor` shows `claim`, `store`, `recording`, `loop`, `companion`, `consumer` or `program` after 2 s. A failed node is
-retried only by `node.start`, `node.restart` or a change until recovery is built; a USB card that
-takes longer than 10 s to start fails.
+never returns). Meanwhile `waitingFor` shows `claim`, `store`, `recording`, `loop`, `companion`, `consumer` or `program` after 2 s. A failed node tries
+again by itself ([architecture.md](architecture.md#recovery)), or at once on `node.start`,
+`node.restart` or a change; a `card` node only when asked ([node-types.md](node-types.md#card)). A USB
+card that takes longer than 10 s to start fails.
 
 ### Companions in a node's list
 

@@ -48,8 +48,10 @@ state and the PCM's pointer at the deadline, which 3.1's watchdog would read].
   so a loaded host is never judged a wedged card; a first choice of 2 s, tuned on the hardware.
 - **Testable**: `/proc/asound` is absent in the dev container and CI, and the test card lives inside alsa-lib with no
   `/proc` entry [V], so the watchdog's PCM-status source is injectable and CI fakes it.
-- **Status** (slice 8, `recovery.md` 3.5): the card companion writes the PCM's state and whether its pointer advances as
-  `writer::companion` fields, so the editor can show a card that is open but not moving.
+- **Status**: the card companion tells the PCM's state and whether its pointer advances as facts of its kind, copied
+  into `writer::companion` fields (built, with the RTP receiver's `receiving` its one fact so far:
+  `docs/writing-a-node-type.md#status-fields`), so the editor can show a card that is open but not moving. Each is a
+  new `CompanionFact`; a state is a choice, so facts that are not flags come with it.
 
 ### 3.2 A card judged wedged
 
@@ -57,8 +59,9 @@ Acting on the watchdog **never calls into ALSA**: destroying the card's links or
 main loop, which a wedged USB device can block. So a card judged wedged is never called into again: its node fails
 `engine-refused: card <id> wedged`, its companion is leaked (neither its links nor its node destroyed), and it is counted
 as a leaked configuration is (built: `NodeHost::leaked()`, and ear's stop leaves through `std::_Exit`). Configuring the
-node again opens the device afresh, which fails while the leaked one holds it, until ear restarts; so slice 8's recovery
-(`recovery.md`) does not retry a node failed as wedged, unless 3.3 is built. The operator is told plainly: the failure's detail says the card is wedged
+node again opens the device afresh, which fails while the leaked one holds it, until ear restarts; so recovery
+(`docs/architecture.md#recovery`) must not retry a node failed as wedged, unless 3.3 is built (today `card` declares
+`recovery::none()` and is retried only when asked). The operator is told plainly: the failure's detail says the card is wedged
 and that ear must restart to use it again.
 
 ### 3.3 Sound cards opened off the main loop (not designed)
@@ -100,7 +103,13 @@ on the node handle, carried by the framework on the next cycle, as an in-place c
   (round trips and echo cancellation across them are out either way).
 - [U] What `/proc/asound/.../status` shows for a wedged USB card (3.1); whether a USB unplug reaches the adapter's ERROR
   state without udev in the container; whether `snd_pcm_open`, `snd_pcm_drop` or `snd_pcm_close` can block on a wedged
-  card (decides 3.3).
+  card (decides 3.3). The answer for `snd_pcm_open` also decides `card`'s recovery: it declares `recovery::none()`
+  (`docs/node-types.md#card`) because a card failed on a wedged device would be opened again on ear's main loop every
+  minute, and if that open can block, every retry stalls the whole of ear. If it cannot, `card` takes the default
+  backoff.
+- [U] Recovery's waits on the hardware (`docs/architecture.md#recovery`): 1 s doubling to 60 s after a node ran, 60 s
+  before, the reset after a minute running, and `ear.health-flapping`'s 3 failures in 10 minutes, all first choices:
+  a MOTU unplugged and plugged back, and a sender lost and back, show whether they are right.
 - [U] How a card's capture is dated through a catch-up's burst. `sendspin` dates what it sends from each chunk's
   cycle start on the driver's time less the capture latency (`docs/node-types.md#clock`), in a burst as on time. For
   a card that is suspected wrong: after a stall the follower resyncs and drops what its buffer gathered (or the device

@@ -71,7 +71,8 @@ always the graph frequency (`graph { rate 48khz; ... }` in `ear.conf`), never a 
   to fails the card when it opens: the node is `failed engine-refused: <detail>`, and every other
   node keeps running on ear's internal clock, which drives the graph whether or not a card works. Fix the rate, then retry the card node with `node.restart` (or `node.start`:
   `node scripts/rpc-call.mjs ws://<address>:7777/rpc node.restart '{"name":"motu"}' --until 'motu running'`), which opens the
-  card afresh; no retry happens by itself (slice 8). An update with the same settings changes nothing. A
+  card afresh; a card node does not try again by itself (its type declares no recovery until the hardware
+  check in `docs/design/cards-and-clock.md` section 4: `docs/node-types.md#card`). An update with the same settings changes nothing. A
   `node.update` on the card node has hung until the pod was restarted (issue #18): if a restart hangs the
   same way, ear's main-loop watchdog now says so (`ear.main-loop-stalled: no main-loop heartbeat for <ms>
   ms, in <call> motu`), which tells a card blocking ALSA on the main loop from a quiet ear (ALSA's
@@ -363,7 +364,7 @@ args change.
      Talos sets time sync in its machine config, `machine.time`), so no follower loop has to chase
      chrony's default of up to 83,333 ppm.
    - A frozen MOTU (check 4) no longer stalls the graph: the blocks keep the internal clock. Nothing
-     in the graph shows a frozen follower yet (the follower watchdog is slice 8), so watch the
+     in the graph shows a frozen follower yet (the follower watchdog is not built: `docs/design/cards-and-clock.md`), so watch the
      card's own state: `cat /proc/asound/<card>/pcm0p/sub0/status` on the node, a `hw_ptr` that
      stops moving while `state: RUNNING`.
    - A wedged MOTU and ear's main loop: record whether a frozen or unplugged MOTU blocks
@@ -514,7 +515,8 @@ pod yet. ear knows nothing of the cluster; what follows is how the host terms of
     `start-failed` (`The NQPTP service can not be found`). A native sidecar (an init container with
     `restartPolicy: Always`) starts first; otherwise `node.restart` the AirPlay 2 nodes once it runs.
   - **nqptp's container restarting** fails every AirPlay 2 node `lost` (`shared memory /ear-<node>, which
-    it needs, was removed`); `node.restart` each until recovery (slice 8) is built. A container killed by
+    it needs, was removed`); each tries again by itself, a second after it failed and then a minute after each attempt while
+    nqptp is down (`docs/architecture.md#recovery`), or `node.restart` each once nqptp runs. A container killed by
     `SIGKILL` (an OOM kill, the grace period running out) leaves its channels in the `emptyDir`, which ear
     cannot see: its AirPlay 2 nodes stay `running` and silent until restarted.
   - **At most 16 AirPlay 2 node names per nqptp run**; restart the nqptp container (then the nodes) to

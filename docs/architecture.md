@@ -1062,7 +1062,9 @@ wait on a main-loop timer, so one node's backoff never delays another's.
   (`running`, `stopped`, or `reconfiguring` from either): 1 s, doubling to 60 s. Before it rested
   (a path that cannot open, a claim refused, a companion never ready): 60 s from the first attempt,
   so a cause fixed by hand is picked up within a minute without hammering the host. Once the node
-  has run a minute unbroken, the attempt count and the wait reset.
+  has run a minute unbroken, the attempt count and the wait reset. It never gives up: an operator
+  who does not want it disables the node. A node that fails at a steady rate just past its reset
+  (every 61 s) never waits less, writes a `node` record a minute, and `ear.health-flapping` names it.
 - **The operator's word skips it**: `node.start`, `node.restart` and a change of a key that is not
   live configure at once, keeping the count; a [retune](#retunes) skips nothing. A disable or a
   removal cancels the wait.
@@ -1079,7 +1081,13 @@ wait on a main-loop timer, so one node's backoff never delays another's.
 
 *Why the wait keys on the phase:* a node that ran and died hit something passing (a library that
 crashed, a card unplugged), worth trying again soon; one that never started has a cause in its
-settings or the host, which a retry every second would only repeat.
+settings or the host, which a retry every second would only repeat. *Why never giving up is safe:*
+the internal clock always drives and every card follows it ([the timing model](#the-timing-model)),
+and each node's failure and retries are its own ([isolation](#isolation)), so a node that keeps
+failing costs only its own audio. The one exception is a type whose retry could stall ear itself,
+which declares `recovery::none()`: `card`, until it is known that opening a wedged USB device
+cannot block the main loop ([node-types.md](node-types.md#card)). The waits and the flapping
+threshold are first choices, to be tuned on the hardware.
 
 ### Fades
 
@@ -1362,7 +1370,7 @@ of the process: the record, not the process's end, says when ear's stop is done.
 
 These are designed or wanted but not in the code: routes naming a whole bank; a reshape in
 place of a configuration with companions ([reshapes](#reshapes): the companions on resized inside banks would be
-replaced make-before-break, each new one handed over in one invoke, so a bank never holds two at once); recovery of failed nodes; sound cards opened off the main loop; an internal
+replaced make-before-break, each new one handed over in one invoke, so a bank never holds two at once); sound cards opened off the main loop; an internal
 clock anchored to one card; serving PipeWire's socket (for a program that can only be a PipeWire client; its nodes would be engine companions, marked by the socket's peer credentials); a login on port 7777; automatic card retry and hotplug; `@include`; undo; changing the graph
 frequency or block size while ear runs; arm64 images (which wait on a port added to a running block on the data loop: [engine.md](engine.md#the-one-data-loop-and-invokes)); a fault caught at the callback boundary
 failing only the node that owns it (today it ends the process); the `sendspin` library's log lines attributed to their node;

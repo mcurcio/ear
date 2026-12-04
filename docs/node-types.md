@@ -781,8 +781,9 @@ route music:out.right desk:play.2;
   cannot read <path>: <why>`; so does a pass in which no track could be played, `lost: no track of the list could be
   played`. A track that will not open or decode is skipped with `track-skipped` and the next plays. A folder with no
   audio file in it is no failure: its state is `empty`. A host with no media folder (a test's) fails the node
-  `start-failed: configure threw: no media folder in this host`. Failures do not recover by themselves
-  ([`design/recovery.md`](design/recovery.md)): `node.restart` plays the list again.
+  `start-failed: configure threw: no media folder in this host`. A failed node tries again by itself
+  ([architecture.md](architecture.md#recovery)): a list that played and then failed, a second later; one that never
+  played, a minute later. `node.restart` plays the list again at once.
 
 ### The player's status, events and actions
 
@@ -1674,7 +1675,8 @@ ships in does not hold it: you run it beside ear.
   be found. NQPTP must be installed and running to provide AirPlay 2 service.`
 - **Restarting or stopping nqptp** removes every channel it made, which fails every AirPlay 2 node
   `lost`: `shairport-sync was ended: shared memory /ear-<node>, which it needs, was removed`. Each
-  needs `node.restart` once nqptp runs again, until recovery's retries are built.
+  tries again by itself ([architecture.md](architecture.md#recovery)): a second after it failed, then, while nqptp is
+  still down, a minute after each attempt; `node.restart` once nqptp runs again brings it back at once.
 - **An nqptp killed by `SIGKILL`** leaves its channels in `/dev/shm`. ear cannot see that: its AirPlay
   2 nodes stay `running` and silent. Start nqptp again and `node.restart` each.
 - **At most 16 AirPlay 2 node names per nqptp run:** nqptp keeps a channel until it exits, so renaming
@@ -1711,7 +1713,7 @@ checked by hand ([testing.md](testing.md#what-ci-does-not-prove)).
   ([testing.md](testing.md#what-ci-does-not-prove)).
 - Several speakers on one machine ("i will want multiple shairport instances", 2026-10-29) is why each
   node runs its own program, with its own ports, identity and listing; a node that fails fails alone
-  (recovery's "does not effect the graph globally", 2026-11-08).
+  ("some node stopping/reconfiguring/failing does not effect the graph globally", the maintainer, 2026-11-08).
 
 **Costs.** A young upstream: shairport-sync's `metadata` mDNS hand-off is first in 5.6.3 (2026-11-10),
 in no Debian release, so ear builds it from source, and the images are bigger. A listing puts ear on
@@ -1726,8 +1728,7 @@ starting nqptp.
 
 **Not built:** the sender's volume as a value ear knows (a status field, or a live row the editor
 could move: [live-follow-ons.md](design/live-follow-ons.md#values-a-node-learns-itself)), passwords, track information, Home app pairing,
-remote control, 96 and 192 kHz, multichannel, arm64, a lip-sync offset, recovery's retries (a room
-lost with nqptp returns only on `node.restart`); a test pinning the pipe module's 8192 frames; ear's
+remote control, 96 and 192 kHz, multichannel, arm64, a lip-sync offset; a test pinning the pipe module's 8192 frames; ear's
 probe of the RTSP port racing shairport-sync's bind (another process may take the port between the
 two, failing the node).
 
