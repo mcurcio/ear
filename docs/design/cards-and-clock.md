@@ -51,7 +51,8 @@ state and the PCM's pointer at the deadline, which 3.1's watchdog would read].
 - **Status**: the card companion tells the PCM's state and whether its pointer advances as facts of its kind, copied
   into `writer::companion` fields (built, with the RTP receiver's `receiving` its one fact so far:
   `docs/writing-a-node-type.md#status-fields`), so the editor can show a card that is open but not moving. Each is a
-  new `CompanionFact`; a state is a choice, so facts that are not flags come with it.
+  new `CompanionFact`; a state is a choice, so facts that are not flags come with it. A follower's rate correction lives
+  inside the ALSA adapter, in no property ear can read, so it is not promised as status.
 
 ### 3.2 A card judged wedged
 

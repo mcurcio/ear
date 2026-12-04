@@ -909,7 +909,8 @@ node rtp fpp { address "0.0.0.0"; port 5004; format "L24"; channels 2; rate 48kh
   word, copied by the framework ([writing-a-node-type.md](writing-a-node-type.md#status-fields)).
   It turns `false` between one and two seconds after the last packet, and `true` at the next. A
   receiver starts out saying it receives, before any packet, so a node with no sender reads
-  `receiving` for up to two seconds after it starts ([engine.md](engine.md#rtp-receivers)).
+  `receiving` for about a second after it starts, until the module's first check
+  ([engine.md](engine.md#rtp-receivers)).
 - **One node per UDP port.** The port is the node's [claim](writing-a-node-type.md#claims), judged
   before its receiver is made. A second `rtp` node on it fails at once,
   `node fpp2 failed start-failed: cannot bind UDP port 5004: held by node fpp`, even when the two
@@ -953,7 +954,7 @@ it can play audio into the graph. Keep it reachable only from the sender's netwo
   its nodes: anyone who reaches port 7777 can add receivers until the pod runs out of memory.
 
 **Not built:** a failure for a port taken between ear's probe and the receiver's bind (ear binding
-the port itself and handing it over, or a PipeWire that reports it); a "receiving" status from the module's `rtp.receiving`; multicast
+the port itself and handing it over, or a PipeWire that reports it); multicast
 tested, and a multicast-capable pod network; a larger datagram (`net.mtu`) for many channels, and
 a `latencyMs` bound tied to the ring (`latencyMs * rate / 1000 * channels * bytesPerSample` under
 4 MiB); packet handling on a data loop of its own (`context.data-loops` and the module's
@@ -1078,8 +1079,8 @@ touched. The node writes no `note` records.
 |---|---|---|
 | No server, or the server gone | `running`, outputs silent, inputs dropped; `connection` back to `dialling` or `listening` | Nothing: it redials |
 | The listening port is held by another program or another `sendspin` node | `failed start-failed: cannot listen on port <p>: held by node <n>` or `: <reason>` | `node.update` to a free port. A program taking the port just after the check is not caught: the library only logs, and retries every 5 s |
-| A key file it cannot trust | `failed start-failed: sendspin-<node>.key: <detail>`, before it ran | Fix or delete the file, then `node.restart` or `node.start`; a change of settings or a restart of ear also retries |
-| The library dying | `failed lost: the Sendspin client died: <what>` (or `the Sendspin client did not start`) | `node.restart` or `node.start` |
+| A key file it cannot trust | `failed start-failed: sendspin-<node>.key: <detail>`, before it ran, then `recovering` | Fix or delete the file: it tries again by itself every 60 s; `node.restart` or `node.start` (or a change of settings) tries at once |
+| The library dying | `failed lost: the Sendspin client died: <what>` (or `the Sendspin client did not start`), then `recovering` | Nothing: it tries again by itself after 1 s ([architecture.md](architecture.md#recovery)); `node.restart` tries at once |
 | The mDNS socket cannot open | Listening, not advertising; the `advertise-failed` event | Give the server the URL |
 | A later key write fails | The `key-write-failed` event | Fix the folder; pair again |
 
@@ -1592,12 +1593,12 @@ route kitchen:out.2 desk:play.2;
 
 | What | The node | What to do |
 |---|---|---|
-| shairport-sync ends | `failed start-failed:` or `lost: shairport-sync exited with status <n>[: <line>]` (or `was killed by signal <n> (SIG<abbrev>)`) | Read its `log` lines; `node.restart` |
+| shairport-sync ends | `failed start-failed:` or `lost: shairport-sync exited with status <n>[: <line>]` (or `was killed by signal <n> (SIG<abbrev>)`), then `recovering` | Read its `log` lines; it tries again by itself (after 1 s if it had run, [architecture.md](architecture.md#recovery)), or `node.restart` now |
 | shairport-sync cannot start (missing, not executable) | `failed start-failed: cannot start shairport-sync: <why>` | Run the image ear ships in |
-| AirPlay 2 with no nqptp running | `failed start-failed: shairport-sync exited with status 1: fatal error: The NQPTP service can not be found. NQPTP must be installed and running to provide AirPlay 2 service.` | Start nqptp ([below](#airplay-2-and-nqptp)), then `node.restart` |
-| AirPlay 2, nqptp stopped or restarted while the node runs | `failed lost: shairport-sync was ended: shared memory /ear-<node>, which it needs, was removed` | Start nqptp, then `node.restart` |
+| AirPlay 2 with no nqptp running | `failed start-failed: shairport-sync exited with status 1: fatal error: The NQPTP service can not be found. NQPTP must be installed and running to provide AirPlay 2 service.`, then `recovering` | Start nqptp ([below](#airplay-2-and-nqptp)): the node tries again by itself within 60 s, or `node.restart` it now |
+| AirPlay 2, nqptp stopped or restarted while the node runs | `failed lost: shairport-sync was ended: shared memory /ear-<node>, which it needs, was removed`, then `recovering` | Start nqptp: it tries again after 1 s, and every 60 s after an attempt fails without nqptp; or `node.restart` it once nqptp runs |
 | AirPlay 2, shairport-sync up but its channel never appears | `failed start-failed: shairport-sync did not start, or find /ear-<node>, within 5 s` | Check that nqptp shares ear's `/dev/shm` |
-| The pipe receiver never runs | `failed engine-refused: ...` ([engine.md](engine.md#readiness-deadlines)) | `node.restart` |
+| The pipe receiver never runs | `failed engine-refused: ...` ([engine.md](engine.md#readiness-deadlines)), then `recovering` | It tries again by itself every 60 s; `node.restart` tries at once |
 | No free TCP port | `failed start-failed: cannot find a free TCP port: <why>` | Free some |
 | The mDNS socket cannot open | `running`; the `advertise-failed` event, its instance field `""` | A sender must be given the address |
 

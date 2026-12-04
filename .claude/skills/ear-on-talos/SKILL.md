@@ -409,7 +409,7 @@ sender at another rate is resampled; about 100 ms of latency is accepted for thi
   already holds the UDP port (on `0.0.0.0`, any holder; on a group, one not sharing it by
   `SO_REUSEADDR`), the node fails at once, `start-failed: cannot bind UDP port <port>:
   Address already in use`; a second `rtp` node on it fails `... held by node <n>`. Pick another
-  port, or free it and `node.restart` the node. A program that takes the port in the moment
+  port, or free it: the node tries again by itself within 60 s, or `node.restart` it now. A program that takes the port in the moment
   between ear's check and PipeWire's bind leaves the node `configuring` waiting for `fpp.rtp`,
   then failing after 5 s `engine-refused: the RTP receiver never ran (UDP port <port> held?)`.
 - **The sender: FPP's own PipeWire, `libpipewire-module-rtp-sink`** (if FPP's audio runs through
@@ -425,7 +425,7 @@ sender at another rate is resampled; about 100 ms of latency is accepted for thi
   reaches port 7777 can edit it.
 - **Checks.** The rtp node is `running` and its routes `linked`; `levels.subscribe` shows
   non-zero peaks on `fpp:stream.1` while FPP plays (with no packets the node is still `running`,
-  with peak 0: ear has no "receiving" status yet). Short gaps of silence come from packets lost
+  with peak 0, and its `receiving` status false). Short gaps of silence come from packets lost
   or out of order: the receiver drops its buffer on any sequence break and refills it
   (`pipewire-engine` skill).
 

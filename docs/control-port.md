@@ -236,8 +236,9 @@ in the keeper's order, reach the node framework on the main loop and are answere
 applies them, after the `node.state` they cause there. They make no file version and send no
 `graphFile.changed` or `node.updated`; they work while `ear.conf` has errors; a stop is forgotten
 when ear restarts. Each writes an `action` record on standard output before the node records it
-causes ([output-records.md](output-records.md#action)). On a failed node, `node.stop` changes only
-`wanted` (one `node.state`, the phase still `failed`); `node.start` or `node.restart` retries it.
+causes ([output-records.md](output-records.md#action)). On a failed or recovering node, `node.stop`
+changes only `wanted` (one `node.state`, the phase still `failed` or `recovering`; a recovering node's
+attempt then rests `stopped`); `node.start` or `node.restart` retries it at once.
 
 **`node.disable` and `node.enable`** edit the node's own `disabled` line, written behind like any
 edit. Their effect shows as `node.updated` (`applied` and `disabled`) and the health it causes. No

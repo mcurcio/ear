@@ -299,7 +299,8 @@ the table:
   resampler with a delay-locked loop from packet arrival, so its rate wobbles by parts in ten
   thousand: a sine fit over a whole second fails while every tenth of a second fits
   (docs/engine.md#rtp-receivers). Check a received tone window by window.
-- **Left at PipeWire's defaults:** `cleanup.sec` (60), `net.mtu` (1280), the packet times.
+- **Left at PipeWire's defaults:** `net.mtu` (1280), the packet times. `cleanup.sec` is set to 1, so `rtp.receiving`
+  turns false within two seconds of the last packet (`docs/engine.md`'s property table).
 
 How the module-run body finds its node: the module makes the node through its own connection, so
 there is no proxy to watch. The body binds a registry on EAR's connection and sends a `pw_core_sync`.
@@ -327,8 +328,9 @@ What PipeWire 1.4.2 does that ear cannot see or change:
   module's reaches the deadline.
 - **No packets is not a failure.** The module never destroys itself. After `cleanup.sec` without
   packets it sets the node property `rtp.receiving = false` (true again on the next packet); a
-  bound node proxy sees it, the registry does not. ear does not read it: the node stays
-  `running` and silent (the maintainer's choice, `docs/node-types.md#rtp`).
+  bound node proxy sees it, the registry does not. The receiver's body reads it from its node's
+  info and tells it as the companion's fact, which `rtp`'s `receiving` status copies; the node
+  stays `running` and silent (the maintainer's choice, `docs/node-types.md#rtp`).
 - **Datagram size.** The receiver reads into a buffer of `net.mtu` bytes (1280); a longer
   datagram is cut short and its samples garbled. 1 ms packets at 48 kHz fit up to 8 channels of
   L24 or 13 of L16. A sender must not use a larger `net.mtu`.

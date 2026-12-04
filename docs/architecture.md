@@ -1062,20 +1062,25 @@ wait on a main-loop timer, so one node's backoff never delays another's.
   (`running`, `stopped`, or `reconfiguring` from either): 1 s, doubling to 60 s. Before it rested
   (a path that cannot open, a claim refused, a companion never ready): 60 s from the first attempt,
   so a cause fixed by hand is picked up within a minute without hammering the host. Once the node
-  has run a minute unbroken, the attempt count and the wait reset. It never gives up: an operator
+  has run a minute unbroken, the attempt count and the wait reset; a change in place begins the
+  minute again, as it begins a new run. The count is the node's: a disable and an enable keep it
+  (only a removal starts it afresh), so a node enabled again that soon fails waits where it left
+  off. An enable whose configuration fails is retried as any start that fails. It never gives up: an operator
   who does not want it disables the node. A node that fails at a steady rate just past its reset
   (every 61 s) never waits less, writes a `node` record a minute, and `ear.health-flapping` names it.
 - **The operator's word skips it**: `node.start`, `node.restart` and a change of a key that is not
   live configure at once, keeping the count; a [retune](#retunes) skips nothing. A disable or a
   removal cancels the wait.
 - **Never recovering**: a node whose block was lost (final), a disabled node, and every node once
-  the data loop is wedged.
+  the data loop is wedged. A failed node whose policy or spent cap means no attempt of its own will
+  come says so on the wire (`waitsForStart`, [control-port.md](control-port.md#node-health)); one
+  with a lost block does not, since no start retries it.
 - **A type's policy** (`Lifecycle::recovery`,
   [writing-a-node-type.md](writing-a-node-type.md#the-spec)) is `recovery::backoff()` unless the
   type says `recovery::none()` (failed until asked) or `recovery::attempts(n)` (at most `n` in a row,
   then failed until asked).
-- **Seen**: the health's `attempt` and `retryIn` while recovering, and `lastFailure` in every phase
-  after the first failure; a `node` record on entering `recovering` and `starting: recovery attempt
+- **Seen**: the health's `attempt`, `retryIn` and `retryAt` (when its attempt is due, on the timers' clock, so the
+  control port sends what is left) while recovering, and `lastFailure` in every phase after the first failure; a `node` record on entering `recovering` and `starting: recovery attempt
   <n>` when it tries; `ear.recovery-attempt` for each wait, and `ear.health-flapping` while it keeps
   failing after running ([output-records.md](output-records.md#diagnostic)).
 
