@@ -104,13 +104,11 @@ on the node handle, carried by the framework on the next cycle, as an in-place c
   (round trips and echo cancellation across them are out either way).
 - [U] What `/proc/asound/.../status` shows for a wedged USB card (3.1); whether a USB unplug reaches the adapter's ERROR
   state without udev in the container; whether `snd_pcm_open`, `snd_pcm_drop` or `snd_pcm_close` can block on a wedged
-  card (decides 3.3). The answer for `snd_pcm_open` also decides `card`'s recovery: it declares `recovery::none()`
-  (`docs/node-types.md#card`) because a card failed on a wedged device would be opened again on ear's main loop every
-  minute, and if that open can block, every retry stalls the whole of ear. If it cannot, `card` takes the default
-  backoff.
-- [U] Recovery's waits on the hardware (`docs/architecture.md#recovery`): 1 s doubling to 60 s after a node ran, 60 s
-  before, the reset after a minute running, and `ear.health-flapping`'s 3 failures in 10 minutes, all first choices:
-  a MOTU unplugged and plugged back, and a sender lost and back, show whether they are right.
+  card (decides 3.3). The answer for `snd_pcm_open` also decides `card`'s recovery (`docs/node-types.md#card` says
+  why it declares `recovery::none()`): if the open cannot block, `card` takes the default backoff.
+- [U] Recovery's waits on the hardware: the waits, their reset and `ear.health-flapping`'s threshold are first choices
+  (`docs/architecture.md#recovery`); a MOTU unplugged and plugged back, and a sender lost and back, show whether they
+  are right.
 - [U] How a card's capture is dated through a catch-up's burst. `sendspin` dates what it sends from each chunk's
   cycle start on the driver's time less the capture latency (`docs/node-types.md#clock`), in a burst as on time. For
   a card that is suspected wrong: after a stall the follower resyncs and drops what its buffer gathered (or the device

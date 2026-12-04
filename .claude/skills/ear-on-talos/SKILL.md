@@ -71,8 +71,8 @@ always the graph frequency (`graph { rate 48khz; ... }` in `ear.conf`), never a 
   to fails the card when it opens: the node is `failed engine-refused: <detail>`, and every other
   node keeps running on ear's internal clock, which drives the graph whether or not a card works. Fix the rate, then retry the card node with `node.restart` (or `node.start`:
   `node scripts/rpc-call.mjs ws://<address>:7777/rpc node.restart '{"name":"motu"}' --until 'motu running'`), which opens the
-  card afresh; a card node does not try again by itself (its type declares no recovery until the hardware
-  check in `docs/design/cards-and-clock.md` section 4: `docs/node-types.md#card`). An update with the same settings changes nothing. A
+  card afresh; a card node does not try again by itself (`docs/node-types.md#card` says why, and the hardware
+  check that would change it). An update with the same settings changes nothing. A
   `node.update` on the card node has hung until the pod was restarted (issue #18): if a restart hangs the
   same way, ear's main-loop watchdog now says so (`ear.main-loop-stalled: no main-loop heartbeat for <ms>
   ms, in <call> motu`), which tells a card blocking ALSA on the main loop from a quiet ear (ALSA's
@@ -409,7 +409,7 @@ sender at another rate is resampled; about 100 ms of latency is accepted for thi
   already holds the UDP port (on `0.0.0.0`, any holder; on a group, one not sharing it by
   `SO_REUSEADDR`), the node fails at once, `start-failed: cannot bind UDP port <port>:
   Address already in use`; a second `rtp` node on it fails `... held by node <n>`. Pick another
-  port, or free it: the node tries again by itself within 60 s, or `node.restart` it now. A program that takes the port in the moment
+  port, or free it: the node tries again by itself after its wait (`docs/architecture.md#recovery`), or `node.restart` it now. A program that takes the port in the moment
   between ear's check and PipeWire's bind leaves the node `configuring` waiting for `fpp.rtp`,
   then failing after 5 s `engine-refused: the RTP receiver never ran (UDP port <port> held?)`.
 - **The sender: FPP's own PipeWire, `libpipewire-module-rtp-sink`** (if FPP's audio runs through
@@ -513,11 +513,12 @@ pod yet. ear knows nothing of the cluster; what follows is how the host terms of
     `hostNetwork` they are the node's own, so nothing else on the node may hold them.
   - **Start order** **[check]**: nqptp must be up before ear starts an AirPlay 2 node, or the node fails
     `start-failed` (`The NQPTP service can not be found`). A native sidecar (an init container with
-    `restartPolicy: Always`) starts first; otherwise `node.restart` the AirPlay 2 nodes once it runs.
+    `restartPolicy: Always`) starts first; otherwise the AirPlay 2 nodes come back by themselves after their wait
+    (`docs/architecture.md#recovery`) once it runs, or `node.restart` them then.
   - **nqptp's container restarting** fails every AirPlay 2 node `lost` (`shared memory /ear-<node>, which
-    it needs, was removed`); each tries again by itself, a second after it failed and then a minute after each attempt while
-    nqptp is down (`docs/architecture.md#recovery`), or `node.restart` each once nqptp runs. A container killed by
+    it needs, was removed`); each comes back by itself once nqptp runs again, after its wait
+    (`docs/architecture.md#recovery`), or `node.restart` each then. A container killed by
     `SIGKILL` (an OOM kill, the grace period running out) leaves its channels in the `emptyDir`, which ear
     cannot see: its AirPlay 2 nodes stay `running` and silent until restarted.
-  - **At most 16 AirPlay 2 node names per nqptp run**; restart the nqptp container (then the nodes) to
-    free them.
+  - **At most 16 AirPlay 2 node names per nqptp run**; restart the nqptp container to free them (the nodes
+    then come back by themselves, as above).

@@ -299,8 +299,8 @@ the table:
   resampler with a delay-locked loop from packet arrival, so its rate wobbles by parts in ten
   thousand: a sine fit over a whole second fails while every tenth of a second fits
   (docs/engine.md#rtp-receivers). Check a received tone window by window.
-- **Left at PipeWire's defaults:** `net.mtu` (1280), the packet times. `cleanup.sec` is set to 1, so `rtp.receiving`
-  turns false within two seconds of the last packet (`docs/engine.md`'s property table).
+- **Left at PipeWire's defaults:** `net.mtu` (1280), the packet times. `cleanup.sec` is not left at its default:
+  `docs/engine.md`'s property table says what ear sets and how soon `rtp.receiving` turns false.
 
 How the module-run body finds its node: the module makes the node through its own connection, so
 there is no proxy to watch. The body binds a registry on EAR's connection and sends a `pw_core_sync`.

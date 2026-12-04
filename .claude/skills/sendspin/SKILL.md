@@ -31,7 +31,7 @@ operate it, and what bites.
   client that `is_connected`, whichever side dialled, and a dynamic code when digits are offered. So a node must be connected
   before Music Assistant can offer pairing: `connection` `connected`, `paired` false, comes first.
 - **The same settings change nothing.** `node.update` with what the node already has is no restart, for a failed node too.
-  It tries again by itself (after 1 s if it had run, 60 s if it never did: `docs/architecture.md#recovery`);
+  It tries again by itself, after the wait `docs/architecture.md#recovery` gives;
   `node.restart` or `node.start` tries at once.
 - **A server that dialled by hand may not come back after a restart or a change of the node.** After a `node.update` or
   `node.restart` the goodbye is
