@@ -369,7 +369,7 @@ twice) and a restart with an empty reason do not compile. A call's arguments
 order (each with its key, rule, required, default of its kind, `onlyWithout`, its [change mark](#change-marks) and its
 reason, a [family](#indexed-families)'s count row and maximum, and the marks above; `settingKinds()` names a family
 by its family's key), its banks in
-declaration order, its in-place deadline (`.lifecycle`), its status fields and events in
+declaration order, its in-place deadline and its recovery policy (`.lifecycle`), its status fields and events in
 declaration order ([status and events](#status-and-events)), its actions and its [meters](#meters). Everything in it views the spec's static
 storage, so it is the same every call. Nothing but the table and the spec makes it: a type writes no
 schema of its own.

@@ -205,7 +205,10 @@ struct World {
 	QueueExecutor control{running};
 	ScriptedRequests graph;
 	int clockReadings = 0; // the gateway's clock: 10 ms on at each reading, so each since is fixed by the order
-	MainLoopGateway gateway{main, control, graph, [this] { return ear::control::testing::reading(clockReadings++); }};
+	/// The gateway's steady clock, fixed, so a steady stamp moved onto the wall clock (a lastFailure's t) is fixed too.
+	static constexpr std::chrono::steady_clock::time_point steadyNow{std::chrono::hours(1)};
+	MainLoopGateway gateway{main, control, graph, [this] { return ear::control::testing::reading(clockReadings++); },
+	                        [] { return steadyNow; }};
 	FakeLevels levels;
 	std::unique_ptr<ControlHub> hub;
 
@@ -610,7 +613,7 @@ TEST_CASE("lifecycle.json: a node's whole life, each health change one node.stat
 	using Lifecycle = std::expected<void, ear::CommandError>;
 	const json document = fixture("lifecycle");
 	const auto requests = requestsOf(document);
-	REQUIRE(requests.size() == 31);
+	REQUIRE(requests.size() == 33);
 	World w;
 	const ear::Ports card2{{{ear::Direction::input, "play", {"1", "2"}}}};
 	const ear::Ports noisePorts{{{ear::Direction::output, "noise", {"mono"}}}};
@@ -928,6 +931,58 @@ TEST_CASE("lifecycle.json: a node's whole life, each health change one node.stat
 		w.told(at("porch", NodePhase::configured));
 		w.told(at("porch", NodePhase::starting));
 		w.told(at("porch", NodePhase::running));
+	});
+
+	// Recovery (feature recovery, docs/control-port.md#node-health): a node that fails before it rested is recovering,
+	// its attempt and wait with the failure it keeps as reason; the wait ends in configuring with the cause recovery,
+	// which fails again; node.start skips the wait (retry) and the node runs, its lastFailure kept. Each failure's t is
+	// the gateway's steady stamp moved onto its wall clock when the failure is first told.
+	const ear::Ports dropPorts{{{ear::Direction::input, "record", {"left", "right"}}}};
+	const ear::FailureReason cannotOpenU{Code::startFailed, "cannot open nope/u.wav: No such file or directory"};
+	const auto withFailure = [](ear::NodeHealth h, const ear::FailureReason& failure,
+	                            std::chrono::steady_clock::duration ago) {
+		h.lastFailure = ear::NodeHealth::LastFailure{failure, World::steadyNow - ago};
+		return h;
+	};
+	const auto recovering = [&](std::uint32_t attempt, std::chrono::steady_clock::duration ago) {
+		auto h = withFailure(failedWith(at("drop", NodePhase::recovering), cannotOpenU), cannotOpenU, ago);
+		h.attempt = attempt;
+		h.retryIn = std::chrono::seconds(60);
+		return h;
+	};
+	w.graph.script.push_back({"addNode drop file " + json{{"path", "nope/u.wav"}}.dump(), [&]() -> CommandResult {
+								  w.nodeAdded({"drop", "file", {{"path", "nope/u.wav"}}}, dropPorts);
+								  w.told(at("drop", NodePhase::added));
+								  w.told(at("drop", NodePhase::configuring));
+								  return Lifecycle{};
+							  }});
+	w.receive(session, requests[31]);
+	w.onMain([&] {
+		w.told(
+			withFailure(failedWith(at("drop", NodePhase::failed), cannotOpenU), cannotOpenU, std::chrono::seconds(2)));
+		w.told(recovering(1, std::chrono::seconds(2)));
+	});
+	w.onMain([&] { // the wait ended: attempt 1, which fails again
+		ear::NodeCause recovery{Kind::recovery, std::nullopt, {}};
+		recovery.attempt = 1;
+		auto configuring = withFailure(at("drop", NodePhase::configuring), cannotOpenU, std::chrono::seconds(2));
+		configuring.cause = recovery;
+		w.told(configuring);
+		w.told(
+			withFailure(failedWith(at("drop", NodePhase::failed), cannotOpenU), cannotOpenU, std::chrono::seconds(1)));
+		w.told(recovering(2, std::chrono::seconds(1)));
+	});
+	w.graph.script.push_back(
+		{"startNode drop", [&]() -> CommandResult {
+			 w.told(because(withFailure(at("drop", NodePhase::configuring), cannotOpenU, std::chrono::seconds(1)),
+		                    Kind::retry));
+			 return Applied{AppliedKind::retry};
+		 }});
+	w.receive(session, requests[32]);
+	w.onMain([&] {
+		w.told(withFailure(at("drop", NodePhase::configured), cannotOpenU, std::chrono::seconds(1)));
+		w.told(withFailure(at("drop", NodePhase::starting), cannotOpenU, std::chrono::seconds(1)));
+		w.told(withFailure(at("drop", NodePhase::running), cannotOpenU, std::chrono::seconds(1)));
 	});
 
 	checkMessages(out, document["messages"]);

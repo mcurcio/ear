@@ -411,3 +411,54 @@ TEST_CASE("A held node's status, events and diagnostics are posted in order, a n
 		"params":{"name":"kitchen","fields":{"connection":null},"reset":true}})"));
 	CHECK(method(sink.seen[5]) == "node.removed");
 }
+
+TEST_CASE("A failure's t is its steady stamp moved onto the wall clock once: every node.state and a snapshot after it "
+          "carry the same t, and a newer failure a new one",
+          "[gateway][recovery]") {
+	Loops loops;
+	FakeRequests requests{loops};
+	std::chrono::system_clock::time_point wallAt = testEpoch;
+	const std::chrono::steady_clock::time_point steadyAt{std::chrono::seconds{500}};
+	MainLoopGateway gateway{loops.main, loops.control, requests, [&wallAt] { return wallAt; },
+	                        [&steadyAt] { return steadyAt; }};
+	requests.gateway = &gateway;
+	Sink sink{loops};
+	gateway.watch(sink);
+	loops.main.runAll();
+	const ear::FailureReason lost{ear::FailureReason::Code::lost, "card unplugged"};
+	const auto told = [&](ear::NodePhase phase, std::chrono::steady_clock::duration ago) {
+		ear::NodeHealth h{"desk"};
+		h.phase = phase;
+		h.state = ear::stateOf(phase);
+		h.lastFailure = ear::NodeHealth::LastFailure{lost, steadyAt - ago};
+		if (phase == ear::NodePhase::recovering) {
+			h.reason = lost;
+			h.attempt = 1;
+			h.retryIn = std::chrono::seconds(1);
+		}
+		return h;
+	};
+	loops.running = &loops.main;
+	gateway.nodeChanged(told(ear::NodePhase::recovering, std::chrono::seconds(3)));
+	wallAt += std::chrono::seconds(5); // later turns: the failure's t stays the one it was first told with
+	gateway.nodeChanged(told(ear::NodePhase::running, std::chrono::seconds(3)));
+	ear::GraphView view{{{ear::SampleRate::fixed<48000>(), 256}, false, "SCHED_OTHER"}, {"card"}, {}, {}};
+	view.nodes.push_back({{"desk", "card", json::object()}, ear::Ports{}, told(ear::NodePhase::running, {}), {}});
+	view.nodes[0].health.lastFailure->at = steadyAt - std::chrono::seconds(3); // the same failure as told
+	gateway.stamp(view);
+	gateway.nodeChanged(told(ear::NodePhase::running, std::chrono::seconds(1))); // a newer failure
+	loops.running = nullptr;
+	loops.control.runAll();
+	REQUIRE(sink.seen.size() == 3);
+	const json first = json::parse(sink.seen[0])["params"];
+	CHECK(first["attempt"] == 1);
+	CHECK(first["retryInMs"] == 1000);
+	CHECK(first["lastFailure"] ==
+	      json{{"code", "lost"}, {"detail", "card unplugged"}, {"t", "2026-11-09T09:59:57.000000Z"}});
+	const json running = json::parse(sink.seen[1])["params"];
+	CHECK_FALSE(running.contains("attempt"));
+	CHECK_FALSE(running.contains("retryInMs"));
+	CHECK(running["lastFailure"]["t"] == "2026-11-09T09:59:57.000000Z");
+	CHECK(encodeGraph(view)["nodes"][0]["lastFailure"]["t"] == "2026-11-09T09:59:57.000000Z");
+	CHECK(json::parse(sink.seen[2])["params"]["lastFailure"]["t"] == "2026-11-09T10:00:04.000000Z");
+}

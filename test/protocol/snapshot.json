@@ -26,7 +26,8 @@
           "meters",
           "sound-cards",
           "logs",
-          "graph-diagnostics"
+          "graph-diagnostics",
+          "recovery"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -249,7 +250,8 @@
           "meters",
           "sound-cards",
           "logs",
-          "graph-diagnostics"
+          "graph-diagnostics",
+          "recovery"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -470,7 +472,8 @@
       "meters",
       "sound-cards",
       "logs",
-      "graph-diagnostics"
+      "graph-diagnostics",
+      "recovery"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,

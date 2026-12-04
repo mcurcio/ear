@@ -313,8 +313,9 @@ struct SettingDeclaration {
 	SettingKind kind;
 };
 /// What a type declares, as the control port's types.get says it (docs/writing-a-node-type.md#the-type-schema): its name, its
-/// setting rows in the walk's order, its banks in declaration order, its in-place deadline, and its status fields,
-/// events, actions and meters in declaration order. Every member views static storage (the type's spec), so a schema outlives nothing.
+/// setting rows in the walk's order, its banks in declaration order, its in-place deadline, its status fields, events,
+/// actions and meters in declaration order, and what its failed nodes do by themselves. Every member views static
+/// storage (the type's spec), so a schema outlives nothing.
 struct TypeSchema {
 	std::string_view name;
 	std::span<const SettingRow* const> settings;
@@ -324,6 +325,7 @@ struct TypeSchema {
 	std::span<const EventDeclaration> events{};
 	std::span<const ActionDeclaration> actions{};
 	std::span<const MeterDeclaration> meters{};
+	RecoveryPolicy recovery{};
 };
 namespace spec_detail {
 template <const auto& Spec, class Type> class SpecNodeType; // lifecycle.hpp
@@ -363,6 +365,8 @@ public:
 	/// How long a change in place may take before it falls back to a restart (the spec's `.lifecycle`:
 	/// docs/architecture.md#changes-in-place).
 	std::chrono::milliseconds reconfigureDeadline() const noexcept { return reconfigureDeadline_; }
+	/// What the type's failed nodes do by themselves (the spec's `.lifecycle`: docs/architecture.md#recovery).
+	RecoveryPolicy recovery() const noexcept { return recovery_; }
 	/// The type's schema, from its spec's table and banks: the same every call; pure.
 	TypeSchema schema() const noexcept;
 
@@ -373,7 +377,7 @@ private:
 	                  std::span<const BankDeclaration> banks = {},
 	                  std::span<const StatusDeclaration* const> status = {},
 	                  std::span<const EventDeclaration> events = {}, std::span<const ActionDeclaration> actions = {},
-	                  std::span<const MeterDeclaration> meters = {}) noexcept;
+	                  std::span<const MeterDeclaration> meters = {}, RecoveryPolicy recovery = {}) noexcept;
 	/// The one customisation point. Called only with what the table's walk made.
 	virtual MadeConfig makeConfig(const NodeName& node, CheckedSettings settings) const = 0;
 	const AnySettingsTable* table_;            // static storage: the spec's table
@@ -384,5 +388,6 @@ private:
 	std::span<const EventDeclaration> events_;         // static storage: the spec's EventTable::declared
 	std::span<const ActionDeclaration> actions_;       // static storage: the spec's ActionTable::declared
 	std::span<const MeterDeclaration> meters_;         // static storage: the spec's MeterTable::declared
+	RecoveryPolicy recovery_;
 };
 } // namespace ear

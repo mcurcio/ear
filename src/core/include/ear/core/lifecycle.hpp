@@ -1171,7 +1171,7 @@ public:
 	SpecNodeType() noexcept
 		: NodeType(Spec.settings, StoresOf<Spec>::declared, Spec.lifecycle.reconfigureDeadline, BanksOf<Spec>::declared,
 	               StatusOf<Spec>::declared, EventsOf<Spec>::declared, ActionsOf<Spec>::declared,
-	               MetersOf<Spec>::declared) {}
+	               MetersOf<Spec>::declared, Spec.lifecycle.recovery) {}
 
 private:
 	/// The table's walk passed: the class's check, a rule across settings, then the config.

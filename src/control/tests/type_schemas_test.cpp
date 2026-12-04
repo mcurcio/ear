@@ -48,7 +48,7 @@ inline constexpr auto inside = ear::bank::insideInput<"inside">;
 inline constexpr ear::TypeSpec spec{
 	.settings = ear::SettingsTable<deviceRow, shapeRow, countRow, rateRow, loudRow, portRow>{"every"},
 	.banks = ear::Banks<in, inside, out>{},
-	.lifecycle = {.reconfigureDeadline = std::chrono::seconds(5)}};
+	.lifecycle = {.reconfigureDeadline = std::chrono::seconds(5), .recovery = ear::recovery::attempts(3)}};
 struct Every {
 	static ear::Members<spec> ports(const ear::CheckedOf<spec>& s) {
 		return {in(ear::members(s.get<countRow>())), inside(ear::members(1)), out(ear::members(1))};
@@ -179,6 +179,7 @@ TEST_CASE("Each row kind and mark is on the wire as the control port takes the k
 	const auto type = ear::makeNodeType<spec, Every>();
 	const json schema = ear::control::encodeTypeSchema(type->schema());
 	CHECK(schema == json::parse(R"({"name": "every", "inputs": ["in"], "outputs": ["out"], "reconfigureMs": 5000,
+	  "recovery": {"kind": "attempts", "attempts": 3},
 	  "settings": [
 	    {"key": "device", "kind": "text", "required": true, "change": "restart", "restartReason": "the device opens once", "mustBe": "a device",
 	     "pattern": "^[a-z]+$", "maxLength": 8, "valuesFrom": "soundCards"},

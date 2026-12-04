@@ -32,6 +32,9 @@ const healthKeys = [
   "reason",
   "keys",
   "next",
+  "attempt",
+  "retryInMs",
+  "lastFailure",
 ] as const;
 
 /** The health members `from` has, and only those: a member ear adds later is not this editor's to keep. */
@@ -79,6 +82,9 @@ function withoutHealth(node: GraphNode): Omit<GraphNode, keyof NodeHealth> {
     reason: _r,
     keys: _k,
     next: _n,
+    attempt: _a,
+    retryInMs: _i,
+    lastFailure: _l,
     ...spec
   } = node;
   return spec;

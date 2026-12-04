@@ -470,9 +470,10 @@ constexpr auto labelRow = setting::optional("label", setting::text<isSize>("a la
                               .shapesPorts();
 constexpr auto in = ear::bank::input<"in">;
 constexpr auto inside = ear::bank::insideOutput<"inside">;
-constexpr ear::TypeSpec schemaSpec{.settings = ear::SettingsTable<countRow, sizeRow, labelRow>{"schemed"},
-                                   .banks = ear::Banks<in, inside>{},
-                                   .lifecycle = {.reconfigureDeadline = std::chrono::seconds(3)}};
+constexpr ear::TypeSpec schemaSpec{
+	.settings = ear::SettingsTable<countRow, sizeRow, labelRow>{"schemed"},
+	.banks = ear::Banks<in, inside>{},
+	.lifecycle = {.reconfigureDeadline = std::chrono::seconds(3), .recovery = ear::recovery::attempts(4)}};
 struct Schemed {
 	static ear::Members<schemaSpec> ports(const ear::CheckedOf<schemaSpec>& s) {
 		return {in(ear::members(s.get<countRow>())), inside(ear::members(1))};
@@ -522,6 +523,8 @@ TEST_CASE("A type's schema is its table's rows, its spec's banks and its deadlin
 	CHECK(schema.banks[1].name == "inside");
 	CHECK(schema.banks[1].reach == ear::PortBank::Reach::inside);
 	CHECK(schema.reconfigureDeadline == std::chrono::seconds(3));
+	CHECK(schema.recovery == ear::recovery::attempts(4));
+	CHECK(type->recovery() == ear::recovery::attempts(4));
 	CHECK(type->schema().settings.data() == schema.settings.data()); // the same every call
 }
 

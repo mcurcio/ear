@@ -81,7 +81,7 @@ snapshots include every edit the batch made.
 
 ## Protocol and features
 
-`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics"]`. An absent `protocol` is 0 (the
+`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics", "recovery"]`. An absent `protocol` is 0 (the
 wire before the lifecycle). The number moves only on a breaking change: removing or renaming a
 method, notification, member or code, changing a member's type, or changing an order guarantee.
 Additive growth is a new **feature** name.
@@ -112,7 +112,10 @@ Additive growth is a new **feature** name.
   the `levels` notification's `meters` ([below](#levels)). `sound-cards` adds `soundCards.get`, the code
   `sound-cards-timeout` and a text row's `valuesFrom` ([below](#sound-cards)). `logs` adds `logs.subscribe` and the
   `logs` notification ([below](#logs)). `graph-diagnostics` adds the Graph's `diagnostics` and `graph.diagnostic`
-  ([below](#graph-diagnostics)).
+  ([below](#graph-diagnostics)). `recovery` adds the health members `attempt`, `retryInMs` and `lastFailure`, the cause
+  kind `recovery` with its `attempt` ([below](#node-health)), and each type schema's `recovery`
+  ([below](#type-schemas)). The phase and state `recovering` come without it: a client that does not know them draws
+  them as any value it does not know.
 - **Every enum is open.** `state`, `phase`, `cause.kind`, `waitingFor`'s `kind`, a route's `status`,
   `reason.code`, `applied`, `severity`, a log line's `level` and `source`, a companion's `kind`, a setting row's `kind`, `change`, `defaultFrom` and `valuesFrom`, a
   meter's `kind`, and
@@ -174,16 +177,19 @@ The meaning of each phase and state is [architecture.md](architecture.md#the-nod
 
 | Member | Always | What |
 |---|---|---|
-| `state` | yes | The colour: `starting`, `running`, `stopping`, `stopped`, `disabled`, `failed`, `reconfiguring` |
-| `phase` | yes | The exact state: `added`, `configuring`, `configured`, `starting`, `running`, `stopping`, `stopped`, `disabled`, `failed`, `reconfiguring`. Explain by it; colour by `state` |
+| `state` | yes | The colour: `starting`, `running`, `stopping`, `stopped`, `disabled`, `failed`, `reconfiguring`, `recovering` |
+| `phase` | yes | The exact state: `added`, `configuring`, `configured`, `starting`, `running`, `stopping`, `stopped`, `disabled`, `failed`, `reconfiguring`, `recovering`. Explain by it; colour by `state`. `recovering` is a failed node waiting to try again by itself ([architecture.md](architecture.md#recovery)) |
 | `since` | when known | When this phase began, UTC to the microsecond, stamped as the gateway hears it (a snapshot's is the one its phase had when the graph was read) |
 | `wanted` | yes | `running`, `stopped` (a stop held in memory) or `disabled` (in `ear.conf`) |
 | `blockLost` | yes | The node's block is gone for good; it cannot restart until removed and added, or ear restarts |
-| `cause` | `stopping`; `configuring` after a restart, retry or enable | `{"kind"}`: `stop`, `disabling`, `removing`, `restarting` (with `restart: {"kind"}`, the restart's own kind: `settings` with its `keys`, `reshape` with its `keys` and the ports it `added` and `removed`, `action` for `node.restart`, or `fell-back` with its `keys`, `reason` and `detail`), and for `configuring`: `settings` (with `keys`), `reshape` (with `keys`, `added`, `removed`), `action`, `retry`, `enabling`, `fell-back` (with `keys`, `reason`, `detail`). `reshape` is a change of settings that changes the node's ports, against the ports of the configuration it ends ([architecture.md](architecture.md#reshapes)). `fell-back` is a change in place that could not finish ([architecture.md](architecture.md#changes-in-place)); its `reason` is `restart-asked`, `deadline`, `resource-refused`, `resource-lost`, `failed` or `restart-requested`, its `detail` the words |
+| `cause` | `stopping`; `configuring` after a restart, retry or enable | `{"kind"}`: `stop`, `disabling`, `removing`, `restarting` (with `restart: {"kind"}`, the restart's own kind: `settings` with its `keys`, `reshape` with its `keys` and the ports it `added` and `removed`, `action` for `node.restart`, or `fell-back` with its `keys`, `reason` and `detail`), and for `configuring`: `settings` (with `keys`), `reshape` (with `keys`, `added`, `removed`), `action`, `retry`, `enabling`, `fell-back` (with `keys`, `reason`, `detail`), `recovery` (feature `recovery`: the wait of a recovering node ended, with its `attempt`, from 1). `reshape` is a change of settings that changes the node's ports, against the ports of the configuration it ends ([architecture.md](architecture.md#reshapes)). `fell-back` is a change in place that could not finish ([architecture.md](architecture.md#changes-in-place)); its `reason` is `restart-asked`, `deadline`, `resource-refused`, `resource-lost`, `failed` or `restart-requested`, its `detail` the words |
 | `keys` | `reconfiguring` | The keys the change in place applies (a supersession adds its own) |
 | `next` | `reconfiguring`, when any | The keys changed since the change's commit point, which the node takes once it ends |
 | `waitingFor` | once the phase has lasted 2 s | What the node still waits for: a list of `{"kind", "name"?}`, kind `older-node` (a removed or renamed node of its name still closing), `block` (the engine), `companion` (an engine companion, by engine name: `fpp.rtp`), `consumer` (a sink's consumer), `loop` (one of the node's loops not yet running, by its name: `sendspin`), `store` (one of the node's stores not yet opened, by its file's name: `sendspin-kitchen.key`), `recording` (one of the node's recordings not yet opened, by its path: `take1.wav`), `claim` (one of the node's claims not yet granted, by its key: `udp:5004`, while its holder closes), `program` (the node's program not yet started, by the program's name: its executable's last component). Changed at most once a second |
-| `reason` | `failed` | `{"code", "detail"}`, code `engine-refused`, `start-failed` or `lost` |
+| `reason` | `failed`, `recovering` | `{"code", "detail"}`, code `engine-refused`, `start-failed` or `lost`: the failure the node is in |
+| `attempt` | `recovering` | Feature `recovery`: the attempt its wait leads to, from 1, counted since the node last ran a minute unbroken |
+| `retryInMs` | `recovering` | Feature `recovery`: how long the wait is, from the `since` of `recovering`; a client counts down from it. `node.start` or `node.restart` skips it |
+| `lastFailure` | once the node has failed | Feature `recovery`: `{"code", "detail", "t"}`, the newest failure and when ear heard it (UTC to the microsecond), kept in every phase after it, once the node runs again too. The same `t` in every message that carries the failure |
 
 A `node.state` is sent whenever any member changes, never coalesced, and replaces every health
 member: a member absent from it is absent now. A normal start is `node.added` (phase `added`) and
@@ -205,9 +211,9 @@ three or four `node.state`s within milliseconds.
 | `node.remove` | `{"name"}` | `{}` | `unknown-node`, `shared-definition`, `file-invalid`, `invalid-text`, `stopping` |
 | `route.add` | `{"from": {"node", "port"}, "to": {"node", "port"}}` | `{}` | `unknown-node`, `unknown-port`, `wrong-direction`, `file-invalid`, `invalid-text`, `stopping` |
 | `route.remove` | `{"from", "to"}` | `{}` | `unknown-route`, `shared-definition`, `file-invalid`, `invalid-text`, `stopping` |
-| `node.start` | `{"name"}` | `{"applied"}`: `start` (the stop cleared), `retry` (a failed node configured afresh) or `unchanged` | `unknown-node`, `node-disabled`, `not-restartable` (`block-lost`), `stopping` |
+| `node.start` | `{"name"}` | `{"applied"}`: `start` (the stop cleared), `retry` (a failed or recovering node configured afresh, its wait skipped) or `unchanged` | `unknown-node`, `node-disabled`, `not-restartable` (`block-lost`), `stopping` |
 | `node.stop` | `{"name"}` | `{"applied"}`: `stop` or `unchanged` (already stopped) | `unknown-node`, `node-disabled`, `stopping` |
-| `node.restart` | `{"name"}` | `{"applied"}`: `restart`, `retry` (a failed node) or `unchanged` (a restart already under way) | `unknown-node`, `node-disabled`, `not-restartable` (`block-lost`; or `not-started` for a node still `added`), `stopping` |
+| `node.restart` | `{"name"}` | `{"applied"}`: `restart`, `retry` (a failed or recovering node, its wait skipped) or `unchanged` (a restart already under way) | `unknown-node`, `node-disabled`, `not-restartable` (`block-lost`; or `not-started` for a node still `added`), `stopping` |
 | `node.disable` | `{"name"}` | `{"applied"}`: `disable` or `unchanged` (already disabled; nothing written) | `unknown-node`, `shared-definition`, `file-invalid`, `stopping` |
 | `node.enable` | `{"name"}` | `{"applied"}`: `enable` or `unchanged` | `unknown-node`, `shared-definition`, `file-invalid`, `stopping` |
 | `node.invoke` | `{"name", "action", "args"?}` (feature `actions`): one of the node's type actions, `args` an object ([below](#actions)) | `{}`: a trigger once handed to the code, a call once its handler did it | `unknown-node`, `unknown-action`, `invalid-args`, `not-running`, `restarted`, `action-failed`, `action-timeout`, `stopping` |
@@ -570,8 +576,11 @@ encoding, never through the graph's keeper, so it waits on no edit.
 - **A type**: `name`, `settings` (its rows, in the order its table checks them), `inputs` and
   `outputs` (its routable banks' names in declaration order: inside banks are never on the wire) and
   `reconfigureMs` (how long a change in place may take before it falls back to a restart,
-  [architecture.md](architecture.md#changes-in-place)). No type lists `disabled`: it is the
-  framework's key, never a row.
+  [architecture.md](architecture.md#changes-in-place)), and with the feature `recovery` its `recovery`: what its failed
+  nodes do by themselves ([architecture.md](architecture.md#recovery)), `{"kind"}` with `kind` `backoff` (try again
+  after a wait, every type's unless it says otherwise), `none` (failed until asked: `card`'s) or `attempts` (with
+  `attempts`, the most tries in a row before it stays failed). `kind` is open: a client that does not know one says
+  nothing of what the node does by itself. No type lists `disabled`: it is the framework's key, never a row.
 - **A row**: `key`, `kind`, `required` and `change` always; the rest as they apply.
 - **A status field** (feature `status`): `name`, `kind` (`flag`, `wholeNumber`, `decimal`, `choice`,
   `text`), `initial` (`null` when it starts unknown), `display` (`panel`, `box` or `callout`: a
@@ -608,7 +617,7 @@ encoding, never through the graph's keeper, so it waits on no edit.
 ```json
 {"jsonrpc": "2.0", "id": 3, "method": "types.get", "params": {"ifNoneMatch": "fnv1a64:0123456789abcdef"}}
 {"jsonrpc": "2.0", "id": 3, "result": {"protocol": 1, "hash": "fnv1a64:9c2e41f07a3b5d18", "typeSchemas": [
-  {"name": "rtp", "inputs": [], "outputs": ["stream"], "reconfigureMs": 10000, "settings": [
+  {"name": "rtp", "inputs": [], "outputs": ["stream"], "reconfigureMs": 10000, "recovery": {"kind": "backoff"}, "settings": [
     {"key": "format", "kind": "text", "required": true, "change": "inPlace", "mustBe": "\"L16\" or \"L24\"", "values": ["L16", "L24"]},
     {"key": "channels", "kind": "wholeNumber", "required": true, "change": "restart", "restartReason": "a companion on a resized bank cannot be replaced in place yet", "min": 1, "max": 64, "shapes": true},
     {"key": "rate", "kind": "wholeNumber", "required": false, "change": "inPlace", "min": 8000, "max": 192000, "unit": "Hz", "defaultFrom": "graphFrequency"}]}]}}
@@ -1158,7 +1167,7 @@ breaking change moves `protocol`; anything else is a new feature name
 |---|---|
 | `snapshot.json` | A Graph with every health shape |
 | `edits.json` | Adds, updates, removals and their statuses |
-| `lifecycle.json` | A node's whole life: start, stop, restart, disable, enable, failure and retry, removal, refusals, `waitingFor`, changes in place, and a change of ports (`applied: "reshape"`, cause `reshape`) |
+| `lifecycle.json` | A node's whole life: start, stop, restart, disable, enable, failure and retry, removal, refusals, `waitingFor`, changes in place, a change of ports (`applied: "reshape"`, cause `reshape`), and recovery (`recovering` with `attempt`, `retryInMs` and `lastFailure`, the cause `recovery`, a second failure, and `node.start` skipping the wait, the failure kept once the node runs) |
 | `graph-file.json` | `graphFile.*`, edits at the source, hand edits, refusals; also its `requests` and final `file` |
 | `node-set.json` | `node.set`: a merge answered `reconfigure`, `unchanged` again, `null` removing a key, a required key removed refused, a dry run of each outcome (`reconfigure`, `unchanged`, `restart`, `stored` with its ports, `reshape` naming its routes) changing nothing, a reshape refused `ports-in-use`, then with `dropRoutes` (`routesDropped`); retunes of `gain` nodes: a dry run and the edit of a `gainDb` two nodes share by one `@set` (each `node.updated` `retune` with `retuned`, no `node.state`, the answer naming the other in `alsoChanged`), a reshape in place with a trim retuned beside it (`reconfiguring` naming `channels` alone), a disabled node's `mute` stored with `retuned` |
 | `node-text.json` | `nodeTexts` (a comment owned, a snippet's node shared); `node.setText`: success, `file-changed`, `invalid-text` placed in the text, `ear/node-renamed`, `shared-definition`, `ear/not-one-node`; `node.addText`: success, `file-changed`, knobly's error placed in the text, `ear/not-one-node`, `duplicate-node`; the system tests send its requests to the real ear and expect its replies |

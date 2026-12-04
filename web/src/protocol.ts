@@ -20,6 +20,7 @@ export type NodeState =
   | "disabled"
   | "failed"
   | "reconfiguring"
+  | "recovering"
   | (string & {});
 /** The exact state; a client explains by it and never colours by it. */
 export type NodePhase =
@@ -33,6 +34,7 @@ export type NodePhase =
   | "disabled"
   | "failed"
   | "reconfiguring"
+  | "recovering"
   | (string & {});
 /** What the graph wants of the node: disabled from ear.conf, stopped while its stop is held, else running. */
 export type Wanted = "running" | "stopped" | "disabled" | (string & {});
@@ -48,6 +50,7 @@ export type CauseKind =
   | "enabling"
   | "fell-back"
   | "reshape"
+  | "recovery"
   | (string & {});
 /** Why a change in place fell back to a restart (cause.kind fell-back). */
 export type FellBackReason =
@@ -80,6 +83,19 @@ export interface FailureReason {
   detail: string;
 }
 
+/** A node's newest failure (feature recovery): its reason, and when ear heard it, UTC to the microsecond. */
+export interface LastFailure extends FailureReason {
+  t?: string;
+}
+
+/** What a type's failed nodes do by themselves (feature recovery): try again with a backoff, never, or at most
+ * `attempts` times in a row. */
+export interface RecoveryPolicy {
+  kind: "backoff" | "none" | "attempts" | (string & {});
+  /** attempts only. */
+  attempts?: number;
+}
+
 export interface NodeCause {
   kind: CauseKind;
   /** settings, reshape and fell-back: the changed keys. */
@@ -90,6 +106,8 @@ export interface NodeCause {
   /** fell-back: why, and in words. */
   reason?: FellBackReason;
   detail?: string;
+  /** recovery (feature recovery): which attempt, from 1. */
+  attempt?: number;
   /** restarting: the restart's own kind (and its members). */
   restart?: {
     kind: CauseKind;
@@ -129,8 +147,13 @@ export interface NodeHealth {
   blockLost: boolean;
   cause?: NodeCause;
   waitingFor?: WaitingFor[];
-  /** Present only while failed. */
+  /** Present only while failed or recovering. */
   reason?: FailureReason;
+  /** recovering only (feature recovery): the attempt the wait leads to, from 1, and the wait's length. */
+  attempt?: number;
+  retryInMs?: number;
+  /** Feature recovery: the newest failure, in every phase after it (once the node runs again too). */
+  lastFailure?: LastFailure;
   /** reconfiguring only: the keys the change in flight applies. */
   keys?: string[];
   /** reconfiguring only: the keys changed since its commit point, which the node takes once it ends. */
@@ -509,6 +532,8 @@ export interface TypeSchema {
   actions?: ActionSchema[];
   /** Feature meters: its meters, in declaration order. */
   meters?: MeterSchema[];
+  /** Feature recovery: what its failed nodes do by themselves. */
+  recovery?: RecoveryPolicy;
 }
 
 /** types.get's result: the schemas, or notModified when ifNoneMatch named the hash. */
@@ -1050,6 +1075,9 @@ export const metersFeature = "meters";
 export const soundCardsFeature = "sound-cards";
 export const logsFeature = "logs";
 export const graphDiagnosticsFeature = "graph-diagnostics";
+/** A failed node trying again by itself: health's attempt, retryInMs and lastFailure, the cause recovery, and each
+ * type schema's recovery (docs/control-port.md#node-health). */
+export const recoveryFeature = "recovery";
 
 // ----- The conformance fixtures (test/protocol/*.json) -----
 

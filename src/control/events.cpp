@@ -27,8 +27,9 @@ json encodeNode(const NodeSpec& node, const Ports& ports) {
 }
 
 /// A cause's own members by its kind: "keys" for a settings change; "keys", "added" and "removed" for a reshape; "keys",
-/// "reason" and "detail" for a fallback.
+/// "reason" and "detail" for a fallback; "attempt" for a recovery.
 void addCauseMembers(json& into, NodeCause::Kind kind, const NodeCause& cause) {
+	if (kind == NodeCause::Kind::recovery && cause.attempt) into["attempt"] = *cause.attempt;
 	if (kind == NodeCause::Kind::settings || kind == NodeCause::Kind::fellBack || kind == NodeCause::Kind::reshape)
 		into["keys"] = cause.keys;
 	if (kind == NodeCause::Kind::reshape) {
@@ -57,8 +58,10 @@ json encodeCause(const NodeCause& cause) {
 
 /// The health members (docs/control-port.md#node-health), one encoding for snapshots, node.added and node.state, so the
 /// three cannot drift: state, phase, since (when known), wanted and blockLost always; cause, waitingFor and reason when
-/// the health has them.
-void addHealth(json& into, const NodeHealth& h, std::optional<std::chrono::system_clock::time_point> since) {
+/// the health has them; attempt and retryInMs while recovering; lastFailure once the node has failed, with `t` when
+/// the gateway stamped it.
+void addHealth(json& into, const NodeHealth& h, std::optional<std::chrono::system_clock::time_point> since,
+               std::optional<std::chrono::system_clock::time_point> lastFailureAt = std::nullopt) {
 	into["state"] = stateName(h.state);
 	into["phase"] = phaseName(h.phase);
 	if (since) into["since"] = utcMicros(*since);
@@ -78,6 +81,15 @@ void addHealth(json& into, const NodeHealth& h, std::optional<std::chrono::syste
 	if (h.phase == NodePhase::reconfiguring) {
 		into["keys"] = h.keys;
 		if (!h.next.empty()) into["next"] = h.next;
+	}
+	if (h.phase == NodePhase::recovering) {
+		into["attempt"] = h.attempt;
+		if (h.retryIn) into["retryInMs"] = h.retryIn->count();
+	}
+	if (h.lastFailure) {
+		json last = {{"code", failureCode(h.lastFailure->failure.code)}, {"detail", h.lastFailure->failure.detail}};
+		if (lastFailureAt) last["t"] = utcMicros(*lastFailureAt);
+		into["lastFailure"] = std::move(last);
 	}
 }
 
@@ -132,9 +144,10 @@ json encodeNodeWithHealth(const NodeSpec& node, const Ports& ports, const NodeHe
                           std::span<const CompanionView> companions, std::span<const FieldValue> status = {},
                           std::span<const NodeDiagnostic> diagnostics = {},
                           std::span<const std::chrono::system_clock::time_point> diagnosticsAt = {},
-                          std::span<const NodeGesture> gestures = {}) {
+                          std::span<const NodeGesture> gestures = {},
+                          std::optional<std::chrono::system_clock::time_point> lastFailureAt = std::nullopt) {
 	json entry = encodeNode(node, ports);
-	addHealth(entry, health, since);
+	addHealth(entry, health, since, lastFailureAt);
 	if (node.disabled) entry["disabled"] = true;
 	entry["counters"] = encodeNodeCounts(counts);
 	entry["companions"] = encodeCompanions(companions);
@@ -172,7 +185,7 @@ json encodeGraph(const GraphView& view) {
 	for (const NodeView& node : view.nodes)
 		nodes.push_back(encodeNodeWithHealth(node.spec, node.ports, node.health, node.since, node.counts,
 		                                     node.companions, node.status, node.diagnostics, node.diagnosticsAt,
-		                                     node.gestures));
+		                                     node.gestures, node.lastFailureAt));
 	json routes = json::array();
 	for (const RouteStatus& route : view.routes) routes.push_back(encodeRouteStatus(route));
 	json features = json::array();
@@ -215,7 +228,7 @@ std::string encodeEvent(const GraphEvent& event) {
 				return encodeNotification("node.removed", {{"name", e.node}});
 			} else if constexpr (std::is_same_v<E, NodeChanged>) {
 				json params = {{"name", e.health.name}};
-				addHealth(params, e.health, e.since);
+				addHealth(params, e.health, e.since, e.lastFailureAt);
 				return encodeNotification("node.state", params);
 			} else if constexpr (std::is_same_v<E, NodeStopped>) {
 				return encodeNotification("node.stopped", {{"name", e.node}, {"droppedFrames", e.droppedFrames}});

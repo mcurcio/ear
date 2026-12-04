@@ -6,6 +6,7 @@
       "inputs": [],
       "outputs": ["out"],
       "reconfigureMs": 10000,
+      "recovery": {"kind": "backoff"},
       "settings": [
         {"key": "levelDb", "kind": "decimal", "required": false, "change": "inPlace", "min": -90, "max": 24, "unit": "dB", "decimals": 1, "taper": "db", "minIsSilence": true, "default": -6},
         {"key": "cutoffHz", "kind": "decimal", "required": true, "change": "restart", "restartReason": "the filter is designed at start", "min": 20, "max": 20000, "unit": "Hz", "decimals": 0, "taper": "log"},

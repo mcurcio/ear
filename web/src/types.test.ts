@@ -45,6 +45,13 @@ describe("types.json", () => {
     expect(full.hash).toBe(graph.typeSchemaHash);
     expect(notModified).toStrictEqual({ protocol: 1, hash: graph.typeSchemaHash, notModified: true });
   });
+
+  it("says what each type's failed nodes do by themselves: card waits to be asked, every other type tries again", () => {
+    if (full.typeSchemas === undefined) throw new Error("types.json has no full answer");
+    const recovery = new Map(full.typeSchemas.map((schema) => [schema.name, schema.recovery?.kind]));
+    expect(recovery.get("card")).toBe("none");
+    expect([...recovery].filter(([, kind]) => kind !== "backoff").map(([name]) => name)).toStrictEqual(["card"]);
+  });
 });
 
 describe("the type store", () => {

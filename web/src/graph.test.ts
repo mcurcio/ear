@@ -111,23 +111,23 @@ describe("the graph reducer", () => {
         since: "2026-11-09T10:00:02.000000Z",
         wanted: "running",
         blockLost: false,
-        attempt: 3,
+        unheardOf: 3,
       } as unknown as Extract<ServerMessage, { method: "node.state" }>["params"],
     };
     const desk = replay([waiting, running], start)!.nodes.find((node) => node.name === "desk")!;
     expect(desk.phase).toBe("running");
     expect(desk.cause).toBeUndefined();
     expect(desk.waitingFor).toBeUndefined();
-    expect("attempt" in desk).toBe(false);
+    expect("unheardOf" in desk).toBe(false);
     expect(desk.settings).toStrictEqual({ card: "MOTU", playback: 2 });
   });
 
   it("keeps a snapshot node's spec and the health members it knows, so an unknown one never goes stale", () => {
     const snapshot = messagesOf(fixtures.lifecycle.messages)[0] as unknown as { jsonrpc: "2.0"; id: number; result: Graph };
     const withExtra = structuredClone(snapshot);
-    (withExtra.result.nodes[0] as unknown as Record<string, unknown>).attempt = 3;
+    (withExtra.result.nodes[0] as unknown as Record<string, unknown>).unheardOf = 3;
     const desk = replay([withExtra as unknown as ServerMessage])!.nodes[0]!;
-    expect("attempt" in desk).toBe(false);
+    expect("unheardOf" in desk).toBe(false);
     expect(desk).toStrictEqual(snapshot.result.nodes[0]);
   });
 
@@ -143,6 +143,34 @@ describe("the graph reducer", () => {
       disabled,
     );
     expect("disabled" in enabled!.nodes.find((node) => node.name === "porch")!).toBe(false);
+  });
+
+  it("keeps a recovering node's attempt, wait and failure, and only its last failure once it runs (lifecycle.json)", () => {
+    const messages = messagesOf(fixtures.lifecycle.messages);
+    const recovering = messages.findIndex((message) => {
+      if (!("method" in message) || message.method !== "node.state") return false;
+      const { name, phase } = message.params as { name: string; phase?: string };
+      return name === "drop" && phase === "recovering";
+    });
+    expect(recovering).toBeGreaterThan(0);
+    const waiting = replay(messages.slice(0, recovering + 1))!.nodes.find((node) => node.name === "drop")!;
+    expect(waiting).toMatchObject({
+      state: "recovering",
+      attempt: 1,
+      retryInMs: 60000,
+      reason: { code: "start-failed" },
+      lastFailure: { code: "start-failed", t: "2026-11-09T09:59:58.690000Z" },
+    });
+    const running = replay(messages)!.nodes.find((node) => node.name === "drop")!;
+    expect(running.phase).toBe("running");
+    expect("attempt" in running).toBe(false);
+    expect("retryInMs" in running).toBe(false);
+    expect("reason" in running).toBe(false);
+    expect(running.lastFailure).toStrictEqual({
+      code: "start-failed",
+      detail: "cannot open nope/u.wav: No such file or directory",
+      t: "2026-11-09T09:59:59.730000Z",
+    });
   });
 
   it("tells the store's listeners only when the graph changed", () => {

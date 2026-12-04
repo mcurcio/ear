@@ -31,6 +31,9 @@ struct Sent {
 	NodeHealth health;
 	std::chrono::system_clock::time_point since;
 	bool told = true;
+	/// When health.lastFailure was heard, on the wall clock: moved onto it once per failure, so every node.state and
+	/// snapshot that carries the failure carries the same `t`.
+	std::optional<std::chrono::system_clock::time_point> lastFailureAt{};
 };
 using SentMap = std::map<NodeName, Sent, std::less<>>;
 /// The companion list last sent for each node a client holds (main loop only): [] from its node.added, gone at its
@@ -166,6 +169,7 @@ void MainLoopGateway::nodeChanged(const NodeHealth& told) {
 	NodeHealth health = onWire(told);
 	auto known = impl_->sent->find(health.name);
 	if (known != impl_->sent->end() && known->second.told && known->second.health == health) return;
+	const bool failureNew = known == impl_->sent->end() || known->second.health.lastFailure != health.lastFailure;
 	if (known == impl_->sent->end()) {
 		known = impl_->sent->emplace(health.name, Sent{health, impl_->clock()}).first;
 	} else {
@@ -173,7 +177,10 @@ void MainLoopGateway::nodeChanged(const NodeHealth& told) {
 		known->second.health = health;
 		known->second.told = true;
 	}
-	impl_->post(NodeChanged{std::move(health), known->second.since});
+	if (failureNew)
+		known->second.lastFailureAt =
+			health.lastFailure ? std::optional(impl_->onWall(health.lastFailure->at)) : std::nullopt;
+	impl_->post(NodeChanged{std::move(health), known->second.since, known->second.lastFailureAt});
 }
 
 void MainLoopGateway::nodeGone(const NodeName& node, std::uint64_t droppedFrames) {
@@ -306,8 +313,16 @@ void MainLoopGateway::gestureChanged(const GestureNote& note) {
 
 void MainLoopGateway::stamp(GraphView& view) const {
 	for (NodeView& node : view.nodes) {
-		if (const auto known = impl_->sent->find(node.spec.name); known != impl_->sent->end())
+		if (const auto known = impl_->sent->find(node.spec.name); known != impl_->sent->end()) {
 			node.since = known->second.since;
+			// The time this node's newest failure was told with; one not yet told is moved onto the wall clock here.
+			if (node.health.lastFailure)
+				node.lastFailureAt = known->second.health.lastFailure == node.health.lastFailure
+				                         ? known->second.lastFailureAt
+				                         : std::optional(impl_->onWall(node.health.lastFailure->at));
+		} else if (node.health.lastFailure) {
+			node.lastFailureAt = impl_->onWall(node.health.lastFailure->at);
+		}
 		if (const auto held = impl_->onNodes->find(node.spec.name); held != impl_->onNodes->end())
 			node.gestures = held->second;
 		node.diagnosticsAt.clear();
