@@ -1,3 +1,9 @@
+## [5.10.1](https://github.com/mcurcio/ear/compare/v5.10.0...v5.10.1) (2026-12-04)
+
+### Bug Fixes
+
+* **core:** hold a recovery attempt until the data loop answers ([0a09acb](https://github.com/mcurcio/ear/commit/0a09acb6b06c35bc06629d37e0049e16eeebab27))
+
 ## [5.10.0](https://github.com/mcurcio/ear/compare/v5.9.0...v5.10.0) (2026-12-04)
 
 ### Features
