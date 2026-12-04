@@ -579,7 +579,7 @@ TEST_CASE("With airplay2 and no nqptp, an airplay node fails start-failed in sha
 
 TEST_CASE(
 	"With airplay2, nqptp stopping removes the node's channel, and ear ends shairport-sync and fails the node "
-	"lost in the removal's words; its own retry fails without nqptp, and node.restart brings it back once it runs",
+	"lost in the removal's words, then its own retry fails without nqptp and node.restart brings it back once it runs",
 	"[system][airplay][nqptp]") {
 	Nqptp nqptp(nqptpDeadline);
 	TempDirectory directory;
