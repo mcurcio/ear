@@ -98,7 +98,7 @@ struct FailureReason {
 	friend bool operator==(const FailureReason&, const FailureReason&) = default;
 };
 std::string_view failureCode(FailureReason::Code code) noexcept; // "engine-refused" | "start-failed" | "lost"
-/// What a type's failed node does by itself (docs/architecture.md#failures): try again after a wait (backoff, the
+/// What a type's failed node does by itself (docs/architecture.md#recovery): try again after a wait (backoff, the
 /// default), never (none), or at most `attempts` times in a row (a cap), after which it stays failed until asked.
 struct RecoveryPolicy {
 	enum class Kind { backoff, none, attempts };
@@ -283,6 +283,10 @@ public:
 	/// Call `action` (its index in actionsDeclared, a call), on its loop's thread with the loop's state and the
 	/// arguments its table's walk made: the handler's answer. NodeHost calls it only for a call.
 	virtual std::expected<void, std::string> runCall(std::size_t action, void* state, CheckedSettings&& args) const;
+	/// What the node does by itself once it failed (docs/architecture.md#recovery): its spec's `.lifecycle.recovery`
+	/// (backoff unless the spec says otherwise). A config written without a spec, which only a test makes, never
+	/// recovers unless it says so here.
+	virtual RecoveryPolicy recovery() const noexcept { return {RecoveryPolicy::Kind::none}; }
 };
 /// How one setting is written in the graph file: the keeper reads it with knobly's reader of this
 /// kind and writes a JSON value of this kind back. The one home of each key's kind.

@@ -43,6 +43,10 @@ constexpr TypeSpec slowSpec{.settings = SettingsTable<gainRow, levelRow, sizeRow
                             .banks = Banks<in, out, side>{},
                             .loops = Loops<work>{},
                             .lifecycle = Lifecycle{.reconfigureDeadline = std::chrono::seconds(30)}};
+constexpr TypeSpec cappedSpec{.settings = SettingsTable<gainRow, levelRow, sizeRow>{"capped"},
+                              .banks = Banks<in, out, side>{},
+                              .loops = Loops<work>{},
+                              .lifecycle = Lifecycle{.recovery = recovery::attempts(3)}};
 constexpr TypeSpec bareSpec{.settings = SettingsTable<gainRow, levelRow, sizeRow>{"bare"},
                             .banks = Banks<in, out, side>{},
                             .loops = Loops<work>{}};
@@ -424,6 +428,20 @@ TEST_CASE("A start() that threw in the batch that began a change waiting for its
 TEST_CASE("A type's reconfigureDeadline is its spec's", "[reconfigure]") {
 	CHECK(makeNodeType<spec, Reconf<spec>>()->reconfigureDeadline() == std::chrono::seconds(10));
 	CHECK(makeNodeType<slowSpec, Reconf<slowSpec>>()->reconfigureDeadline() == std::chrono::seconds(30));
+}
+
+TEST_CASE("A node's recovery policy is its spec's, backoff unless the spec says otherwise", "[reconfigure][recovery]") {
+	const auto made = [](const NodeType& type) {
+		auto config = type.parse("n", NodeSettings::object());
+		REQUIRE(config.has_value());
+		return (*config)->recovery();
+	};
+	CHECK(made(*makeNodeType<spec, Reconf<spec>>()) == recovery::backoff());
+	CHECK(made(*makeNodeType<cappedSpec, Reconf<cappedSpec>>()) == recovery::attempts(3));
+	CHECK(recovery::attempts(3).allows(3));
+	CHECK_FALSE(recovery::attempts(3).allows(4));
+	CHECK_FALSE(recovery::none().allows(1));
+	CHECK(recovery::backoff().allows(1'000'000));
 }
 
 // ---- A replacement companion, break-first behind a hold the framework takes ----

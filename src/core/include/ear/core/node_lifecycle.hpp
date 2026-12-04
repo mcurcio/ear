@@ -284,7 +284,7 @@ struct Queued {
 	std::uint64_t version = 0;
 	bool fades = true;
 };
-/// Recovery's waits (docs/architecture.md#failures): after a failure that came once the node had rested, the first
+/// Recovery's waits (docs/architecture.md#recovery): after a failure that came once the node had rested, the first
 /// wait, doubling to the longest; after one before it rested, the longest from the first attempt; and the count and the
 /// wait reset once the node has run unbroken this long.
 inline constexpr std::chrono::milliseconds recoveryFirstWait = std::chrono::seconds(1);
@@ -473,7 +473,7 @@ private:
 	bool wedged_ = false;
 	bool goneTold_ = false;
 	std::optional<Health> told_;
-	// Recovery (docs/architecture.md#failures): the type's policy; attempts since the node last ran unbroken; the newest
+	// Recovery (docs/architecture.md#recovery): the type's policy; attempts since the node last ran unbroken; the newest
 	// failure and whether it came after the node rested; the wait in flight and its generation; and the running whose
 	// unbroken minute resets the count.
 	RecoveryPolicy recovery_{RecoveryPolicy::Kind::none};

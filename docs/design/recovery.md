@@ -42,12 +42,21 @@ Each step builds and passes the whole suite alone, and changes the library docs 
 | Step | What | Visible change |
 |---|---|---|
 | **R1** (done) | The pure machines: `NodePhase::recovering` and `NodeState::recovering`; the transitions of 3.1 (into `recovering` once a failed configuration is gone, out of it to `configuring` with cause `recovery`, skipped by a start, a restart or a change of a key that is not live, cancelled by a disable or a removal, never for a lost block, a stop held making it rest `stopped`); the attempt count and the last failure on the aggregate; the wait worked out by the aggregate (1 s doubling to 60 s after rest, 60 s before, the reset after 60 s `running`), told as an action with its length, never a timer | None: NodeHost does not yet arm the wait (the machine's tables only) |
-| **R2** | NodeHost: one main-loop timer per node carrying out R1's action; `Lifecycle::recovery` (`recovery::backoff` the default, `recovery::none`, `recovery::attempts(n)`), with its compile-time checks; `NodeHealth`'s `attempt`, `retryInMs` and `lastFailure`; the `node` record for `recovering` and the `starting: recovery attempt <n>` message; `ear.recovery-attempt`, `ear.readiness-missed` and `ear.health-flapping` | Yes: a failed node tries again by itself |
+| **R2** (done) | NodeHost: one main-loop timer per node carrying out R1's action; `Lifecycle::recovery` (`recovery::backoff` the default, `recovery::none`, `recovery::attempts(n)`), with its compile-time checks; `NodeHealth`'s `attempt`, `retryInMs` and `lastFailure`; the `node` record for `recovering` and the `starting: recovery attempt <n>` message; `ear.recovery-attempt`, `ear.readiness-missed` and `ear.health-flapping` | Yes: a failed node tries again by itself |
 | **R3** | The wire: feature `recovery`; `node.state`'s `attempt`, `retryInMs`, `lastFailure`; cause `recovery`; the type schema's `recovery`; `docs/control-port.md`, `test/protocol/`, `src/control/` and `web/src/protocol.ts` in one commit | Yes, for clients |
 | **R4** | The editor: `recovering`'s style, the countdown line, its actions, the polite announcement | Yes |
-| **R5** | The system tests of section 5; `card` declares `recovery::none` (Q-R1), so its system test shows a card staying `failed` until asked | No, for `card` |
+| **R5** | The system tests of section 5 (a card staying `failed` until asked, with `recovery::none` built in R2) | — |
 | **R6** | `writer::companion` and its first user, `rtp`'s `receiving` (3.5), with `cleanup.sec` measured [U] | Yes: `rtp`'s status gains `receiving` |
 | **R7** | Words: this page deleted, what lasts in the library docs | — |
+
+*Found building R1 and R2:* a config written without a spec (which only a test makes) never recovers unless it says
+so (`NodeConfig::recovery()`'s default is `none`), so the hand-written test types keep their failures; every type made
+by `makeNodeType` recovers by default. `lastFailure` carries when NodeHost first heard the failure (on its timers'
+clock) beside its code and detail. `ear.health-flapping` is active past 3 failures after running within 10 min, first
+choices. `ear.readiness-missed` names its subject by the readiness item (the companion's engine name, or `consumer`).
+`card` declares `recovery::none()` (Q-R1) in R2, not R5: without it R2 alone would make cards recover against the
+maintainer's answer. A failed node's `state` and `phase` read `recovering` on the wire from R2 (an open enum value of
+protocol 1); its feature and members (`attempt`, `retryInMs`, `lastFailure`) come with R3.
 
 ## 1. The maintainer's words that bind this slice
 

@@ -625,7 +625,11 @@ when the type cannot take this change in place after all, which restarts the nod
 settings. A change version cannot refuse a change: the new settings are committed before it is
 called. `ChangeOf` has no `state`, `store`, `executor` or `program`: each does not
 compile. The spec's `.lifecycle = Lifecycle{.reconfigureDeadline = 30s}` (after `.loops`; 10 s
-by default) is how long a change may take; outside 1 s to 60 s it does not compile.
+by default) is how long a change may take; outside 1 s to 60 s it does not compile. Its
+`.recovery` is what the type's failed nodes do by themselves
+([architecture.md](architecture.md#recovery)): `recovery::backoff()` by default, `recovery::none()`
+to stay failed until asked (a type whose retries could harm the host), or `recovery::attempts(n)`, a
+cap of `n` in a row; a cap of 0 does not compile.
 
 **A change of ports in place** (a row that shapes the ports, marked `.inPlace()`:
 [architecture.md](architecture.md#reshapes)): the change version runs with the new ports already

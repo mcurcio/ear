@@ -67,13 +67,15 @@ does; it carries the `phase` beside the state.
 | `node <name> running after reconfiguring for <n> ms`, likewise `stopped` | A change in place ended, `<n>` from its first `reconfiguring` | `afterMs` |
 | `node <name> stopping[: <cause>]` | Stopping; the cause is `stop`, `disabling`, `removing` or `restarting (<why>)` | `cause` |
 | `node <name> failed <code>: <detail>` | Failed; code `engine-refused`, `start-failed` or `lost` | `failure: {code, detail}` |
+| `node <name> recovering in <wait> (attempt <n>): <detail>` | Failed, its configuration gone, waiting `<wait>` (`4s`) to try again by itself ([architecture.md](architecture.md#recovery)) | `retryInMs`, `attempt`, `failure: {code, detail}` |
 | `node <name> still <phase> after <s>s: waiting for <what>` | A phase that has lasted 2 s, when what it waits for first appears, then at most once per 10 s while that changes | `waitingFor` |
 | `node <name> removed dropped=<frames>` | Gone: everything it made is destroyed (state `stopping`, phase `removed`) | `droppedFrames` |
 
 `<why>` and the configuring cause read `settings changed: <keys>`, `ports changed: <keys>` (a
 change of settings that changes the node's ports: cause `reshape`, its `keys`, `added` and `removed`,
 [architecture.md](architecture.md#reshapes)), `restart invoked` (for
-`node.restart`), `retry`, `enabling`, or `could not apply <keys> in place: <detail>` (a change in
+`node.restart`), `retry`, `enabling`, `recovery attempt <n>` (a recovering node's wait ended: cause `recovery`,
+its `attempt`), or `could not apply <keys> in place: <detail>` (a change in
 place that fell back to a restart; `<detail>` the change version's reason, the refusal, the loss,
 or `deadline <n>s passed`). `<what>` names `the previous <name>` (an older node of its
 name), `the engine` (its block), an engine companion's engine name (`fpp.rtp`), `its consumer`,
@@ -174,7 +176,7 @@ The framework's own observations. With a node, each is kept on the node per **co
 the node's life, a restart included, and the record carries `subject` (when there is one), `active`
 and `count` after `code`:
 
-- A **condition** code (`ear.claim-wait`, `ear.status-flapping`) is written `active: true` when it begins and again
+- A **condition** code (`ear.claim-wait`, `ear.status-flapping`, `ear.health-flapping`) is written `active: true` when it begins and again
   `active: false`, with the same code and subject, when it ends; `count` is how many times it
   became active.
 - Every other code is an **observation**: always `active: false`, `count` how many times the node
@@ -194,6 +196,9 @@ and `count` after `code`:
 | `ear.hook-slow` | `ms` | A hook (`configure`, `start` or `stop`, its subject and named in `detail`) ran past 20 ms on the main loop; once per node and hook |
 | `ear.loop-slow` | `ms` | One of the node's strand loops (its subject) ran one handler past 100 ms (`detail`: `loop <name> ran one handler for <ms> ms`); once per loop and configuration ([writing-a-node-type.md](writing-a-node-type.md#loops)) |
 | `ear.status-flapping` | `transitions`, `windowMs` | A condition, its subject a status field: the field changed more than its `flapsAbove` times (`transitions`) within `windowMs`; active when it crosses, said again at most once a window while it stays above, inactive once a whole window passed with it at or below ([architecture.md](architecture.md#rates-and-bounds)) |
+| `ear.recovery-attempt` | `attempt`, `waitMs` | A failed node waits to try again by itself (`detail`: `recovery attempt <n> in <wait>`; [architecture.md](architecture.md#recovery)) |
+| `ear.readiness-missed` | `ms` | A readiness item (its subject: an engine companion's engine name, or `consumer`) was not ready within its deadline, `ms`; said just before the failure it causes (`detail`: that failure's) ([engine.md](engine.md#readiness-deadlines)) |
+| `ear.health-flapping` | `transitions`, `windowMs` | A condition: the node failed after running more than 3 times (`transitions`) within 10 min (`windowMs`), which catches a node that fails just after its backoff resets; inactive once a whole window passed with it at or below that. The threshold and window are first choices, to be tuned on the hardware |
 | `ear.events-dropped` | `heldBack` | The node's events held back by its event pace since the last such record; at most once a second |
 | `ear.records-dropped` | `count`; subject `realtime` also `status`, `events`, `logs` | Subject `status`: status records held back by a field's pace (a trailing record follows); subject `queue`: records a configuration's full queue had no room for; subject `realtime`: records its code wrote that the realtime ring had no room for, by kind ([architecture.md](architecture.md#the-realtime-channels)). At most once a second per subject |
 | `ear.loop-source-left` | `sources` | A loop's state (the loop its subject) left timers or watches armed when its configuration closed, a type's bug: its loop cancelled them (`detail`: `<k> sources were still armed on loop <name> when the node's configuration closed`) |

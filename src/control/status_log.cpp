@@ -101,6 +101,7 @@ void addCauseFields(Fields& fields, NodeCause::Kind kind, const NodeCause& cause
 		if (cause.reason) fields.emplace_back("reason", json(fellBackName(*cause.reason)));
 		fields.emplace_back("detail", json(cause.detail));
 	}
+	if (kind == NodeCause::Kind::recovery && cause.attempt) fields.emplace_back("attempt", json(*cause.attempt));
 }
 
 /// A cause as the record carries it (docs/output-records.md#node): {"kind"} with its own members, and the restart's
@@ -128,6 +129,8 @@ std::string restartText(NodeCause::Kind kind, const NodeCause& cause) {
 		return "restart invoked";
 	case NodeCause::Kind::fellBack:
 		return std::format("could not apply {} in place: {}", joinedKeys(cause.keys), cause.detail);
+	case NodeCause::Kind::recovery:
+		return cause.attempt ? std::format("recovery attempt {}", *cause.attempt) : std::string("recovery");
 	default:
 		return std::string(causeName(kind));
 	}
@@ -354,8 +357,23 @@ void StatusLog::nodeChanged(const NodeHealth& health) {
 			msg += std::format(" after reconfiguring for {} ms", *afterMs);
 		}
 		break;
-	case NodeState::disabled:
 	case NodeState::recovering:
+		// Waiting to try again (docs/architecture.md#recovery): when, which attempt, and the failure it follows.
+		if (health.retryIn) {
+			const auto ms = health.retryIn->count();
+			fields.emplace_back("retryInMs", json(ms));
+			fields.emplace_back("attempt", json(health.attempt));
+			msg +=
+				std::format(" in {} (attempt {})",
+			                ms % 1000 == 0 ? std::format("{}s", ms / 1000) : std::format("{}ms", ms), health.attempt);
+		}
+		if (health.reason) {
+			fields.emplace_back("failure", object({{"code", json(failureCode(health.reason->code))},
+			                                       {"detail", json(health.reason->detail)}}));
+			msg += ": " + health.reason->detail;
+		}
+		break;
+	case NodeState::disabled:
 		break;
 	}
 	emit("node", std::move(fields), std::move(msg));

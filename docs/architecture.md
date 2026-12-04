@@ -733,6 +733,7 @@ standard output show.
 | `disabled` | `disabled` | Silent, with no configuration |
 | `failed` | `failed` | Torn down after a failure; `reason` says why |
 | `reconfiguring` | `reconfiguring` | Applying new settings in place, from `running` or `stopped`, without a restart ([changes in place](#changes-in-place)) |
+| `recovering` | `recovering` | Failed, its configuration gone, waiting to try again by itself; `reason` says why it failed ([recovery](#recovery)) |
 
 `added`, `configured` and `starting` normally last milliseconds. **What the graph wants** of a
 node (`wanted`) is `disabled` when its block in `ear.conf` says `disabled true;`, else `stopped`
@@ -1036,9 +1037,10 @@ the block does it). The plan's `NodeChange` carries the ports before and after.
 
 ### Failures
 
-A failure tears the node's configuration down at once and keeps its block and routes; the node
-stays `failed` until asked (`node.start` or `node.restart`, which retry it, a change of a key that
-is not live ([retunes](#retunes)), or its removal). Recovery that retries by itself is not built yet.
+A failure tears the node's configuration down at once and keeps its block and routes; the node is
+`failed` while its configuration closes. Then it [recovers](#recovery) by itself, unless its type
+says otherwise; one that does not stays `failed` until asked (`node.start` or `node.restart`, which
+retry it, a change of a key that is not live ([retunes](#retunes)), or its removal).
 
 | Code | When |
 |---|---|
@@ -1048,6 +1050,36 @@ is not live ([retunes](#retunes)), or its removal). Recovery that retries by its
 
 A lost **block** is final (`blockLost: true`): the node cannot be restarted (`not-restartable`,
 reason `block-lost`) until it is removed and added again or ear restarts.
+
+### Recovery
+
+Once a failed node's configuration is gone (or leaked at the close deadline), the node is
+`recovering`: it waits, then is configured again from empty with its newest settings (cause
+`recovery`, with its `attempt`), resting `stopped` if a stop is held. Each node keeps its own
+wait on a main-loop timer, so one node's backoff never delays another's.
+
+- **The wait** is keyed on when the failure came, never on its code. After the node had rested
+  (`running`, `stopped`, or `reconfiguring` from either): 1 s, doubling to 60 s. Before it rested
+  (a path that cannot open, a claim refused, a companion never ready): 60 s from the first attempt,
+  so a cause fixed by hand is picked up within a minute without hammering the host. Once the node
+  has run a minute unbroken, the attempt count and the wait reset.
+- **The operator's word skips it**: `node.start`, `node.restart` and a change of a key that is not
+  live configure at once, keeping the count; a [retune](#retunes) skips nothing. A disable or a
+  removal cancels the wait.
+- **Never recovering**: a node whose block was lost (final), a disabled node, and every node once
+  the data loop is wedged.
+- **A type's policy** (`Lifecycle::recovery`,
+  [writing-a-node-type.md](writing-a-node-type.md#the-spec)) is `recovery::backoff()` unless the
+  type says `recovery::none()` (failed until asked) or `recovery::attempts(n)` (at most `n` in a row,
+  then failed until asked).
+- **Seen**: the health's `attempt` and `retryIn` while recovering, and `lastFailure` in every phase
+  after the first failure; a `node` record on entering `recovering` and `starting: recovery attempt
+  <n>` when it tries; `ear.recovery-attempt` for each wait, and `ear.health-flapping` while it keeps
+  failing after running ([output-records.md](output-records.md#diagnostic)).
+
+*Why the wait keys on the phase:* a node that ran and died hit something passing (a library that
+crashed, a card unplugged), worth trying again soon; one that never started has a cause in its
+settings or the host, which a retry every second would only repeat.
 
 ### Fades
 

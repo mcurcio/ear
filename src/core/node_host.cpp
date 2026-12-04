@@ -75,6 +75,7 @@
 #include <bit>
 #include <cassert>
 #include <deque>
+#include <format>
 #include <map>
 #include <exception>
 #include <expected>
@@ -452,15 +453,17 @@ struct NodeHost::Impl {
 		/// configured (T19).
 		void add(const NodeSpec& spec, std::shared_ptr<const NodeConfig> config, bool olderBlock, bool olderNode) {
 			ports_ = config->ports();
-			meters_ = config->metersDeclared(); // the type's, the same for every configuration
-			live_ = config->liveValues();       // the node's live values, seeded from its settings
+			meters_ = config->metersDeclared();                 // the type's, the same for every configuration
+			live_ = config->liveValues();                       // the node's live values, seeded from its settings
+			const RecoveryPolicy recovery = config->recovery(); // the type's, the same for every configuration
 			queued_ = std::move(config);
 			// A node added on a wedged loop fails before T1, with no block.
 			feed(aggregate_.add(lc::AddFacts{.disabled = spec.disabled,
 			                                 .olderBlock = olderBlock,
 			                                 .olderNode = olderNode,
 			                                 .wedged = host_.wedged,
-			                                 .queued = queued()}));
+			                                 .queued = queued(),
+			                                 .recovery = recovery}));
 		}
 
 		/// The plan's outcome for a node kept by name. Its newest config is kept for the next configure
@@ -2778,7 +2781,10 @@ struct NodeHost::Impl {
 			                  health.blockLost,
 			                  superseded_,
 			                  health.keys,
-			                  health.next};
+			                  health.next,
+			                  health.attempt,
+			                  health.retryIn,
+			                  health.lastFailure ? lastFailure_ : std::nullopt};
 		}
 
 		/// What the node waits for now, unpaced: an older node of its name; its engine companions
@@ -2868,10 +2874,7 @@ struct NodeHost::Impl {
 								   tellGone();
 							   },
 							   [&](const lc::Dropped& dropped) { recordDropped(dropped); },
-							   // NodeHost keeps no recovery timer yet: it gives every node no recovery
-							   // (lc::AddFacts' own default), so a failed node stays failed until asked
-							   // (docs/architecture.md#failures).
-							   [&](const lc::RecoveryTimer&) {},
+							   [&](const lc::RecoveryTimer& timer) { recoveryTimer(timer); },
 						   },
 				           action);
 			}
@@ -2903,8 +2906,122 @@ struct NodeHost::Impl {
 		}
 
 		void tell(const lc::Health& health) {
+			const std::optional<NodePhase> before = told_ ? std::optional(told_->phase) : std::nullopt;
 			if (health.phase != wantedPhase_ || !told_) phaseBegan(health.phase);
+			const bool newlyFailed =
+				health.phase == NodePhase::failed && before != NodePhase::failed && before != NodePhase::recovering;
+			// The newest failure is stamped when it is first told: each failure is told failed from another phase,
+			// and one that replaces another while the node is failed or recovering (its block lost) differs from it.
+			if (health.lastFailure && (!lastFailure_ || newlyFailed || lastFailure_->failure != *health.lastFailure))
+				lastFailure_ = NodeHealth::LastFailure{*health.lastFailure, host_.timers.now()};
+			if (newlyFailed && (before == NodePhase::running || before == NodePhase::reconfiguring))
+				failedAfterRunning();
 			tell(composed(health));
+		}
+
+		// ---- Recovery (docs/architecture.md#recovery) ----
+
+		/// The aggregate's timers: the wait before an attempt (said ear.recovery-attempt), its cancel, and the minute of
+		/// running unbroken that resets the count. Each timer's input carries its generation, which the aggregate
+		/// judges; one destroyed with the node or replaced never fires.
+		void recoveryTimer(const lc::RecoveryTimer& timer) {
+			switch (timer.kind) {
+			case lc::RecoveryTimer::Kind::wait: {
+				recoveryWait_ =
+					host_.timers.after(timer.wait, [&host = host_, serial = serial_, generation = timer.generation] {
+						host.inputFor(serial, [generation](Node& node) {
+							node.recoveryWait_.reset();
+							node.feed(node.aggregate_.recoveryWaitEnded(generation));
+						});
+					});
+				const std::uint32_t attempt = aggregate_.attempt();
+				const std::array fields{DiagnosticField{"attempt", static_cast<std::int64_t>(attempt)},
+				                        DiagnosticField{"waitMs", static_cast<std::int64_t>(timer.wait.count())}};
+				diagnose({.code = "ear.recovery-attempt",
+				          .detail = std::format("recovery attempt {} in {}", attempt, waitText(timer.wait)),
+				          .fields = {fields.begin(), fields.end()}});
+				break;
+			}
+			case lc::RecoveryTimer::Kind::cancel:
+				recoveryWait_.reset();
+				break;
+			case lc::RecoveryTimer::Kind::healthy:
+				healthyTimer_ =
+					host_.timers.after(timer.wait, [&host = host_, serial = serial_, generation = timer.generation] {
+						host.inputFor(serial, [generation](Node& node) {
+							node.healthyTimer_.reset();
+							node.feed(node.aggregate_.recoveryHealthy(generation));
+						});
+					});
+				break;
+			}
+		}
+
+		/// A wait as the records say it: whole seconds as `4s`, anything else in milliseconds.
+		static std::string waitText(std::chrono::milliseconds wait) {
+			return wait.count() % 1000 == 0 ? std::format("{}s", wait.count() / 1000)
+			                                : std::format("{}ms", wait.count());
+		}
+
+		/// The node failed after it had run: more than healthFlapsAbove such failures within healthFlapWindow make
+		/// ear.health-flapping active, which catches a node that fails just after its backoff reset.
+		void failedAfterRunning() {
+			const auto now = host_.timers.now();
+			healthFailures_.push_back(now);
+			pruneHealthFailures(now);
+			if (healthFailures_.size() <= healthFlapsAbove) return;
+			healthLastAbove_ = now;
+			if (healthFlapping_) return;
+			healthFlapping_ = true;
+			const auto failures = static_cast<std::int64_t>(healthFailures_.size());
+			const std::array fields{DiagnosticField{"transitions", failures},
+			                        DiagnosticField{"windowMs", healthFlapWindowMs()}};
+			diagnose({.code = "ear.health-flapping",
+			          .condition = true,
+			          .active = true,
+			          .detail = std::format("failed after running {} times in {} min", failures,
+			                                std::chrono::duration_cast<std::chrono::minutes>(healthFlapWindow).count()),
+			          .fields = {fields.begin(), fields.end()}});
+			armHealthFlapCheck(healthFlapWindow);
+		}
+
+		/// While flapping: judged again once a whole window may have passed at or below the threshold.
+		void armHealthFlapCheck(std::chrono::milliseconds after) {
+			healthFlapTimer_ = host_.timers.after(after, [&host = host_, serial = serial_] {
+				host.inputFor(serial, [](Node& node) {
+					node.healthFlapTimer_.reset();
+					node.healthFlapCheck();
+				});
+			});
+		}
+
+		void healthFlapCheck() {
+			const auto now = host_.timers.now();
+			pruneHealthFailures(now);
+			const auto quiet = now - healthLastAbove_;
+			if (healthFailures_.size() > healthFlapsAbove || quiet < healthFlapWindow) {
+				const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(healthFlapWindow - quiet);
+				return armHealthFlapCheck(std::max<std::chrono::milliseconds>(left, std::chrono::seconds(1)));
+			}
+			healthFlapping_ = false;
+			const auto failures = static_cast<std::int64_t>(healthFailures_.size());
+			const std::array fields{DiagnosticField{"transitions", failures},
+			                        DiagnosticField{"windowMs", healthFlapWindowMs()}};
+			diagnose({.code = "ear.health-flapping",
+			          .condition = true,
+			          .active = false,
+			          .detail = std::format("settled: failed after running {} times in the last {} min", failures,
+			                                std::chrono::duration_cast<std::chrono::minutes>(healthFlapWindow).count()),
+			          .fields = {fields.begin(), fields.end()}});
+		}
+
+		void pruneHealthFailures(std::chrono::steady_clock::time_point now) {
+			while (!healthFailures_.empty() && healthFailures_.front() <= now - healthFlapWindow)
+				healthFailures_.pop_front();
+		}
+
+		static std::int64_t healthFlapWindowMs() {
+			return std::chrono::duration_cast<std::chrono::milliseconds>(healthFlapWindow).count();
 		}
 
 		void tell(NodeHealth now) {
@@ -3815,8 +3932,18 @@ struct NodeHost::Impl {
 		/// nothing, so its lost() never comes), and closes a sink, which lets a begin still running finish first.
 		void deadlinePassed(std::uint64_t generation, std::size_t item) {
 			if (!stillReadying(generation)) return;
-			if (auto overdue = config_->readiness.passed(item))
+			if (auto overdue = config_->readiness.passed(item)) {
+				// Said before the failure it causes, subject the companion (or the consumer) that missed it
+				// (docs/engine.md#readiness-deadlines).
+				const detail::ReadinessItem& missed = config_->readiness.item(item);
+				const std::array fields{DiagnosticField{
+					"ms", missed.bound ? static_cast<std::int64_t>(missed.bound->count()) : std::int64_t{0}}};
+				diagnose({.code = "ear.readiness-missed",
+				          .subject = missed.name.empty() ? std::string(waitingKindName(missed.kind)) : missed.name,
+				          .detail = overdue->detail,
+				          .fields = {fields.begin(), fields.end()}});
 				feed(aggregate_.fault(overdue->fact, std::move(overdue->detail)));
+			}
 		}
 
 		/// Why engine companion `index` missed its deadline (engine-refused): one made and not ready is blamed with its
@@ -5527,10 +5654,21 @@ struct NodeHost::Impl {
 		bool waitingAllowed_ = false;               // the phase has lasted 2 s
 		std::unique_ptr<Timer> phaseTimer_;         // the phase's 2 s
 		std::unique_ptr<Timer> paceTimer_;          // the 1 s pace of a changed list
-		bool superseded_ = false;                   // a newer node of its name was added: standard output alone
-		std::vector<NodeDiagnostic> diagnostics_;   // per code and subject, kept for the node's life (diagnose)
-		std::unique_ptr<detail::StatusBook> book_;  // its status view and paces, from its first configuration
-		std::unique_ptr<Configuration> config_;     // the current configuration (at most one)
+		// Recovery (docs/architecture.md#recovery): the wait before an attempt, the minute that resets the count, the
+		// newest failure as first told, and ear.health-flapping's failures after running within its window.
+		static constexpr std::size_t healthFlapsAbove = 3;
+		static constexpr std::chrono::minutes healthFlapWindow{10};
+		std::unique_ptr<Timer> recoveryWait_;
+		std::unique_ptr<Timer> healthyTimer_;
+		std::optional<NodeHealth::LastFailure> lastFailure_;
+		std::deque<std::chrono::steady_clock::time_point> healthFailures_;
+		std::chrono::steady_clock::time_point healthLastAbove_{};
+		bool healthFlapping_ = false;
+		std::unique_ptr<Timer> healthFlapTimer_;
+		bool superseded_ = false;                  // a newer node of its name was added: standard output alone
+		std::vector<NodeDiagnostic> diagnostics_;  // per code and subject, kept for the node's life (diagnose)
+		std::unique_ptr<detail::StatusBook> book_; // its status view and paces, from its first configuration
+		std::unique_ptr<Configuration> config_;    // the current configuration (at most one)
 		std::unique_ptr<PortBlock> block_;
 		bool configuring_ = false;         // inside the instance's making and configure: the contexts' calls are valid
 		ChangeScope changeScope_{*this};   // a change version's context, valid only inside its call

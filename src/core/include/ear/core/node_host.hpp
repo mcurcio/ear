@@ -67,6 +67,17 @@ struct NodeHealth {
 	/// since its commit point, which the node takes once it ends.
 	std::vector<std::string> keys{};
 	std::vector<std::string> next{};
+	/// recovering only (docs/architecture.md#recovery): the attempt its wait leads to, from 1, and the wait's length.
+	std::uint32_t attempt = 0;
+	std::optional<std::chrono::milliseconds> retryIn{};
+	/// The newest failure, in every phase after it (once the node runs again too), and when NodeHost heard it, on its
+	/// timers' clock.
+	struct LastFailure {
+		FailureReason failure;
+		std::chrono::steady_clock::time_point at;
+		friend bool operator==(const LastFailure&, const LastFailure&) = default;
+	};
+	std::optional<LastFailure> lastFailure{};
 	friend bool operator==(const NodeHealth&, const NodeHealth&) = default;
 };
 /// Told after every machine transition that changes any member of a node's health

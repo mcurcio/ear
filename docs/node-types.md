@@ -847,8 +847,12 @@ node card mic  { card USB2; capture 1; }
   open, or is lost later (unplugged, a rate the kernel refuses, a link that fails), makes the node
   `failed engine-refused: <detail>`; its block and routes stay, and the rest of the graph keeps its
   clock. A card that opens but whose PCM has not run within 10 s fails it `engine-refused: the card
-  never started: <card id>` ([engine.md](engine.md#readiness-deadlines)). There is no automatic retry: `node.restart` or `node.start` opens the card afresh, as
-  does `node.update` with changed settings; an update with the same settings changes nothing.
+  never started: <card id>` ([engine.md](engine.md#readiness-deadlines)). A card node never
+  [recovers](architecture.md#recovery) by itself (`recovery::none()`): `node.restart` or `node.start`
+  opens the card afresh, as does `node.update` with changed settings; an update with the same
+  settings changes nothing. *Why:* a card that failed because its USB device wedged would be opened
+  again on ear's main loop every minute, and whether that open can block the whole of ear (the
+  limit below) is not yet checked on the hardware.
 - A **stopped** card keeps its device open and plays the block's silence; a **disabled** one
   releases the device, so another program may use it.
 - Changing `playback` or `capture` changes the node's ports, so the node is replaced (its routes

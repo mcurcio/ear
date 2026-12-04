@@ -160,10 +160,22 @@ template <auto... Handles> inline constexpr bool isBanks<Banks<Handles...>> = tr
 /// an instantiation external linkage even in an unnamed namespace, so two files' `(anonymous namespace)::spec` would be
 /// one symbol and the linker would keep one type's code for both. Io, Members, makeNodeType and SettingsTable refuse
 /// one in an unnamed namespace (linkage::named, settings_table.hpp).
+/// A type's recovery policy (docs/architecture.md#recovery): its failed nodes try again by themselves after a wait
+/// (backoff, every type's unless it says otherwise), never (none: failed until asked), or at most `attempts` times in a
+/// row (a cap of at least 1, checked when the type is made), after which they stay failed until asked.
+namespace recovery {
+constexpr RecoveryPolicy backoff() noexcept { return {RecoveryPolicy::Kind::backoff}; }
+constexpr RecoveryPolicy none() noexcept { return {RecoveryPolicy::Kind::none}; }
+constexpr RecoveryPolicy attempts(std::uint32_t attempts) noexcept {
+	return {RecoveryPolicy::Kind::attempts, attempts};
+}
+} // namespace recovery
 /// A spec's lifecycle settings (TypeSpec's `.lifecycle`, after `.loops`): how long a change in place may take before it
-/// falls back to a restart (docs/architecture.md#changes-in-place), 1 s to 60 s, checked when the type is made.
+/// falls back to a restart (docs/architecture.md#changes-in-place), 1 s to 60 s, and what its failed nodes do by
+/// themselves (docs/architecture.md#recovery), each checked when the type is made.
 struct Lifecycle {
 	std::chrono::milliseconds reconfigureDeadline = std::chrono::seconds(10);
+	RecoveryPolicy recovery = recovery::backoff();
 };
 /// The shortest and the longest deadline a type may declare for a change in place.
 inline constexpr std::chrono::milliseconds reconfigureDeadlineLeast = std::chrono::seconds(1);

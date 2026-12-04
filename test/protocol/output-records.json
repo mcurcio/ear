@@ -1344,10 +1344,97 @@
       }
     },
     {
-      "case": "a stop has done all ear does: every node removed, the control port closed, ear.conf's last write made; ear's last record before it exits 0",
+      "case": "a failed node waiting to try again by itself (docs/output-records.md#node): retryInMs, its attempt and the failure it follows",
       "record": {
         "v": 1,
         "seq": 118,
+        "t": "2026-11-07T17:42:03.512094Z",
+        "kind": "node",
+        "node": "desk",
+        "state": "recovering",
+        "phase": "recovering",
+        "retryInMs": 4000,
+        "attempt": 3,
+        "failure": {
+          "code": "engine-refused",
+          "detail": "card lost"
+        },
+        "msg": "node desk recovering in 4s (attempt 3): card lost"
+      }
+    },
+    {
+      "case": "a recovering node's wait ended: it configures again, cause recovery with its attempt",
+      "record": {
+        "v": 1,
+        "seq": 119,
+        "t": "2026-11-07T17:42:03.512094Z",
+        "kind": "node",
+        "node": "desk",
+        "state": "starting",
+        "phase": "configuring",
+        "cause": {
+          "kind": "recovery",
+          "attempt": 3
+        },
+        "msg": "node desk starting: recovery attempt 3"
+      }
+    },
+    {
+      "case": "ear.recovery-attempt, an observation said with each wait: the attempt and waitMs",
+      "record": {
+        "v": 1,
+        "seq": 120,
+        "t": "2026-11-07T17:42:03.512094Z",
+        "kind": "diagnostic",
+        "node": "desk",
+        "code": "ear.recovery-attempt",
+        "active": false,
+        "count": 1,
+        "attempt": 3,
+        "waitMs": 4000,
+        "detail": "recovery attempt 3 in 4s",
+        "msg": "node desk ear.recovery-attempt: recovery attempt 3 in 4s"
+      }
+    },
+    {
+      "case": "ear.readiness-missed, an observation said just before the failure it causes, its subject the companion that missed its deadline",
+      "record": {
+        "v": 1,
+        "seq": 121,
+        "t": "2026-11-07T17:42:03.512094Z",
+        "kind": "diagnostic",
+        "node": "desk",
+        "code": "ear.readiness-missed",
+        "subject": "desk.playback",
+        "active": false,
+        "count": 1,
+        "ms": 5000,
+        "detail": "the card never started: Pro24",
+        "msg": "node desk ear.readiness-missed: the card never started: Pro24"
+      }
+    },
+    {
+      "case": "ear.health-flapping, a condition: the node failed after running more than 3 times within 10 min",
+      "record": {
+        "v": 1,
+        "seq": 122,
+        "t": "2026-11-07T17:42:03.512094Z",
+        "kind": "diagnostic",
+        "node": "desk",
+        "code": "ear.health-flapping",
+        "active": true,
+        "count": 1,
+        "transitions": 4,
+        "windowMs": 600000,
+        "detail": "failed after running 4 times in 10 min",
+        "msg": "node desk ear.health-flapping: failed after running 4 times in 10 min"
+      }
+    },
+    {
+      "case": "a stop has done all ear does: every node removed, the control port closed, ear.conf's last write made; ear's last record before it exits 0",
+      "record": {
+        "v": 1,
+        "seq": 123,
         "t": "2026-11-07T17:42:03.512094Z",
         "kind": "exit",
         "status": 0,

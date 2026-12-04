@@ -99,6 +99,7 @@ struct TestConfig final : NodeConfig {
 	std::vector<CardAsk> cards;
 	std::vector<ReceiverAsk> receivers;
 	bool fail = false;
+	RecoveryPolicy recovers{RecoveryPolicy::Kind::none}; // what its node does once failed (none: failed until asked)
 	explicit TestConfig(Log& l, std::string t = {}) : log(l), tag(std::move(t)) {}
 	~TestConfig() override {
 		if (!tag.empty()) log.push_back("config " + tag + " destroyed");
@@ -112,6 +113,7 @@ struct TestConfig final : NodeConfig {
 	void widen() { ports_ = testPorts(sinks, true); }
 	const Ports& ports() const override { return ports_; }
 	std::unique_ptr<ErasedInstance> make(NodeContext& node) const override;
+	RecoveryPolicy recovery() const noexcept override { return recovers; }
 };
 
 /// A TestConfig's instance, made per configuration.
@@ -5443,7 +5445,13 @@ TEST_CASE("A card that never starts fails its node engine-refused at 10 s naming
 	CHECK(failureOf(f, "desk").empty());
 	f.log.clear();
 	f.timers.advance(std::chrono::milliseconds(1));
-	CHECK(f.log == Log{"node desk failed engine-refused: the card never started: Pro24"});
+	// The miss is said first, subject the card that missed it, then the failure it causes.
+	CHECK(f.log == Log{"diagnostic desk ear.readiness-missed ms=10000",
+	                   "node desk failed engine-refused: the card never started: Pro24"});
+	const auto missed =
+		std::ranges::find(f.diagnostics.said, std::string_view("ear.readiness-missed"), &NodeDiagnostic::code);
+	REQUIRE(missed != f.diagnostics.said.end());
+	CHECK(missed->subject == "desk.capture");
 	f.settle();
 	CHECK(countOf(f.log, "card desk.playback destroyed") == 1);
 	CHECK(countOf(f.log, "card desk.capture destroyed") == 1);
@@ -7362,4 +7370,345 @@ TEST_CASE("A change's claim of a port its configuration holds is granted unprobe
 	f.stopAll();
 	f.settle();
 	CHECK(f.allGone == 1);
+}
+
+// ---- Recovery (docs/architecture.md#recovery) ----
+
+namespace {
+
+using namespace std::chrono_literals;
+
+/// A node whose configure always fails (start-failed, before it rested) and whose type recovers by `policy`.
+std::shared_ptr<TestConfig> failing(Log& log, RecoveryPolicy policy = {}) {
+	auto config = std::make_shared<TestConfig>(log);
+	config->fail = true;
+	config->recovers = policy;
+	return config;
+}
+
+/// A node with a playback and a capture card whose type recovers by `policy`, added and running.
+void runningCards(Fixture& f, RecoveryPolicy policy = {}) {
+	auto config = withCards(f.log);
+	config->recovers = policy;
+	f.add("motu", config);
+	f.blocks.events.at(0)->ready();
+	f.settle();
+	REQUIRE(f.cards.events.size() == 2);
+	f.cards.events[0]->ready();
+	f.cards.events[1]->ready();
+	f.settle();
+	REQUIRE(healthOf(f, "motu").state == NodeState::running);
+	f.log.clear();
+}
+
+/// The newest configuration's cards are ready: the node runs again.
+void newestCardsReady(Fixture& f) {
+	const std::size_t made = f.cards.events.size();
+	REQUIRE(made >= 2);
+	f.cards.events[made - 2]->ready();
+	f.cards.events[made - 1]->ready();
+	f.settle();
+}
+
+/// The newest configuration's playback card is unplugged: the node fails engine-refused after it rested.
+void unplugged(Fixture& f) {
+	f.cards.events.at(f.cards.events.size() - 2)->lost("unplugged");
+	f.settle();
+}
+
+} // namespace
+
+TEST_CASE("A node that failed before it rested says ear.recovery-attempt, waits 60 s and configures again, until it "
+          "runs",
+          "[node_host][recovery]") {
+	Fixture f;
+	auto rec = failing(f.log);
+	f.add("rec", rec);
+	f.blocks.events.at(0)->ready();
+	f.settle();
+
+	NodeHealth h = healthOf(f, "rec");
+	CHECK(h.state == NodeState::recovering);
+	CHECK(h.phase == NodePhase::recovering);
+	CHECK(h.attempt == 1);
+	CHECK(h.retryIn == 60s);
+	CHECK(h.reason == FailureReason{FailureReason::Code::startFailed, "cannot open /nope"});
+	REQUIRE(h.lastFailure.has_value());
+	CHECK(h.lastFailure->failure == FailureReason{FailureReason::Code::startFailed, "cannot open /nope"});
+	CHECK(h.lastFailure->at == f.timers.now());
+	CHECK(countOf(f.log, "diagnostic rec ear.recovery-attempt attempt=1 waitMs=60000") == 1);
+	CHECK(f.log == Log{"node rec starting", "configure 44100", "node rec failed start-failed: cannot open /nope",
+	                   "instance destroyed", "node rec recovering start-failed: cannot open /nope",
+	                   "diagnostic rec ear.recovery-attempt attempt=1 waitMs=60000", "make rec 2 inputs"});
+	f.log.clear();
+
+	f.timers.advance(60s - 1ms);
+	f.settle();
+	CHECK(f.log.empty());
+	f.timers.advance(1ms);
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 1);
+	h = healthOf(f, "rec");
+	CHECK(h.state == NodeState::recovering);
+	CHECK(h.attempt == 2);
+	CHECK(h.retryIn == 60s); // a failure before the node rested waits the longest from the first attempt
+	CHECK(h.lastFailure->at == f.timers.now());
+	const auto phases = f.listener.phases("rec");
+	CHECK(std::ranges::count(phases, "configuring (recovery)") == 1);
+	f.log.clear();
+
+	rec->fail = false; // the cause was fixed by hand
+	f.timers.advance(60s);
+	f.settle();
+	h = healthOf(f, "rec");
+	CHECK(h.state == NodeState::running);
+	CHECK(h.attempt == 0);
+	CHECK_FALSE(h.retryIn.has_value());
+	REQUIRE(h.lastFailure.has_value()); // kept once it runs again
+	CHECK(h.lastFailure->failure.detail == "cannot open /nope");
+
+	f.stopAll();
+	f.settle();
+	CHECK(f.allGone == 1);
+}
+
+TEST_CASE("A node that failed after it ran waits 1 s doubling, and a minute running unbroken resets the wait",
+          "[node_host][recovery]") {
+	Fixture f;
+	runningCards(f);
+	std::vector<std::chrono::milliseconds> waits;
+	for (int i = 0; i < 4; ++i) {
+		unplugged(f);
+		const NodeHealth h = healthOf(f, "motu");
+		REQUIRE(h.state == NodeState::recovering);
+		CHECK(h.reason == FailureReason{FailureReason::Code::engineRefused, "unplugged"});
+		waits.push_back(*h.retryIn);
+		f.timers.advance(*h.retryIn);
+		f.settle();
+		newestCardsReady(f);
+		REQUIRE(healthOf(f, "motu").state == NodeState::running);
+	}
+	CHECK(waits == std::vector<std::chrono::milliseconds>{1s, 2s, 4s, 8s});
+
+	SECTION("a minute unbroken resets it") {
+		f.timers.advance(60s);
+		f.settle();
+		unplugged(f);
+		CHECK(healthOf(f, "motu").attempt == 1);
+		CHECK(healthOf(f, "motu").retryIn == 1s);
+	}
+	SECTION("less than a minute keeps doubling") {
+		f.timers.advance(59s);
+		f.settle();
+		unplugged(f);
+		CHECK(healthOf(f, "motu").attempt == 5);
+		CHECK(healthOf(f, "motu").retryIn == 16s);
+	}
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("A start, a restart or a change of a key that is not live skips the wait and keeps the count, and a retune "
+          "skips nothing",
+          "[node_host][recovery]") {
+	Fixture f;
+	auto rec = failing(f.log);
+	f.add("rec", rec);
+	f.blocks.events.at(0)->ready();
+	f.settle();
+	REQUIRE(healthOf(f, "rec").attempt == 1);
+	f.log.clear();
+
+	SECTION("start") { CHECK(replyText(f.host.start("rec")) == "retry"); }
+	SECTION("restart") { CHECK(replyText(f.host.restart("rec")) == "retry"); }
+	SECTION("a change") { change(f, "rec", rec, NodeOutcome::restart, false); }
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 1); // at once, not after 60 s
+	CHECK(healthOf(f, "rec").attempt == 2);        // the count was kept
+	f.log.clear();
+	// The skipped wait never fires: only the new wait does, 60 s from the skip.
+	f.timers.advance(60s - 1ms);
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 0);
+
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("A retune of a recovering node starts nothing and skips no wait", "[node_host][recovery]") {
+	Fixture f;
+	auto rec = failing(f.log);
+	f.add("rec", rec);
+	f.blocks.events.at(0)->ready();
+	f.settle();
+	f.log.clear();
+	f.host.nodeChanged(NodeSpec{"rec", "test", {{"gainDb", -3}}}, rec, NodeChange{NodeOutcome::retune, {}});
+	f.settle();
+	CHECK(f.log.empty());
+	CHECK(healthOf(f, "rec").state == NodeState::recovering);
+	f.timers.advance(60s);
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 1);
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("A disable or a removal cancels the wait, and a lost block never recovers", "[node_host][recovery]") {
+	Fixture f;
+	auto rec = failing(f.log);
+	f.add("rec", rec);
+	f.blocks.events.at(0)->ready();
+	f.settle();
+	f.log.clear();
+	SECTION("disable") {
+		change(f, "rec", rec, NodeOutcome::disable, true);
+		f.settle();
+		CHECK(healthOf(f, "rec").state == NodeState::disabled);
+		f.timers.advance(10min);
+		f.settle();
+		CHECK(countOf(f.log, "configure 44100") == 0);
+		f.stopAll();
+		f.settle();
+	}
+	SECTION("removal") {
+		f.host.nodeRemoved("rec");
+		f.settle();
+		f.timers.advance(10min);
+		f.settle();
+		CHECK(countOf(f.log, "configure 44100") == 0);
+		CHECK(countOf(f.log, "node rec gone dropped=0") == 1);
+		f.stopAll();
+		f.settle();
+	}
+	SECTION("a lost block") {
+		f.blocks.events.at(0)->lost("driver gone");
+		f.settle();
+		CHECK(healthOf(f, "rec").state == NodeState::failed);
+		CHECK(healthOf(f, "rec").blockLost);
+		f.timers.advance(10min);
+		f.settle();
+		CHECK(countOf(f.log, "configure 44100") == 0);
+		f.stopAll();
+		f.settle();
+	}
+	CHECK(f.allGone == 1);
+}
+
+TEST_CASE("A stop held while a node recovers makes its attempt rest stopped", "[node_host][recovery]") {
+	Fixture f;
+	runningCards(f);
+	unplugged(f);
+	REQUIRE(healthOf(f, "motu").state == NodeState::recovering);
+	CHECK(replyText(f.host.stop("motu")) == "stop");
+	CHECK(healthOf(f, "motu").state == NodeState::recovering);
+	CHECK(healthOf(f, "motu").wanted == Wanted::stopped);
+	f.timers.advance(1s);
+	f.settle();
+	newestCardsReady(f);
+	CHECK(healthOf(f, "motu").state == NodeState::stopped);
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("A type's policy: none keeps a failed node failed until asked, and a cap stops after its attempts in a row",
+          "[node_host][recovery]") {
+	Fixture f;
+	SECTION("none") {
+		f.add("rec", failing(f.log, RecoveryPolicy{RecoveryPolicy::Kind::none}));
+		f.blocks.events.at(0)->ready();
+		f.settle();
+		CHECK(healthOf(f, "rec").state == NodeState::failed);
+		f.log.clear();
+		f.timers.advance(10min);
+		f.settle();
+		CHECK(f.log.empty());
+		CHECK(replyText(f.host.start("rec")) == "retry");
+	}
+	SECTION("a cap of two attempts") {
+		f.add("rec", failing(f.log, RecoveryPolicy{RecoveryPolicy::Kind::attempts, 2}));
+		f.blocks.events.at(0)->ready();
+		f.settle();
+		CHECK(healthOf(f, "rec").attempt == 1);
+		f.timers.advance(60s);
+		f.settle();
+		CHECK(healthOf(f, "rec").attempt == 2);
+		f.timers.advance(60s);
+		f.settle();
+		CHECK(healthOf(f, "rec").state == NodeState::failed);
+		f.log.clear();
+		f.timers.advance(10min);
+		f.settle();
+		CHECK(f.log.empty());
+	}
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("One node's backoff never delays another's", "[node_host][recovery]") {
+	Fixture f;
+	f.add("a", failing(f.log));
+	f.timers.advance(30s);
+	f.add("b", failing(f.log));
+	f.settle();
+	f.log.clear();
+	f.timers.advance(30s); // a's 60 s
+	f.settle();
+	CHECK(healthOf(f, "a").attempt == 2);
+	CHECK(healthOf(f, "b").attempt == 1);
+	f.timers.advance(30s); // b's 60 s
+	f.settle();
+	CHECK(healthOf(f, "a").attempt == 2);
+	CHECK(healthOf(f, "b").attempt == 2);
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("ear.health-flapping is active once a node failed after running more than 3 times in 10 min, and inactive "
+          "after a whole window at or below that",
+          "[node_host][recovery]") {
+	Fixture f;
+	runningCards(f);
+	for (int i = 0; i < 4; ++i) {
+		unplugged(f);
+		f.timers.advance(*healthOf(f, "motu").retryIn);
+		f.settle();
+		newestCardsReady(f);
+	}
+	REQUIRE(f.diagnostics.said.size() >= 1);
+	CHECK(countOf(f.log, "diagnostic motu ear.health-flapping transitions=4 windowMs=600000") == 1);
+	CHECK(std::ranges::count(f.diagnostics.details, std::string("failed after running 4 times in 10 min")) == 1);
+	f.log.clear();
+	f.timers.advance(9min);
+	f.settle();
+	CHECK(countOf(f.log, "diagnostic-ended motu ear.health-flapping  transitions=0 windowMs=600000") == 0);
+	f.timers.advance(2min);
+	f.settle();
+	CHECK(countOf(f.log, "diagnostic-ended motu ear.health-flapping  transitions=0 windowMs=600000") == 1);
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("A companion that misses its readiness deadline is said ear.readiness-missed, before the failure it causes",
+          "[node_host][recovery]") {
+	Fixture f;
+	f.add("motu", withCards(f.log));
+	f.blocks.events.at(0)->ready();
+	f.settle();
+	f.log.clear();
+	f.timers.advance(60s);
+	f.settle();
+	const auto said = std::ranges::find_if(
+		f.log, [](const std::string& line) { return line.starts_with("diagnostic motu ear.readiness-missed"); });
+	REQUIRE(said != f.log.end());
+	const auto failed = std::ranges::find_if(
+		f.log, [](const std::string& line) { return line.starts_with("node motu failed engine-refused"); });
+	REQUIRE(failed != f.log.end());
+	CHECK(said < failed);
+	const auto seen = std::ranges::find_if(f.diagnostics.said,
+	                                       [](const NodeDiagnostic& d) { return d.code == "ear.readiness-missed"; });
+	REQUIRE(seen != f.diagnostics.said.end());
+	CHECK(seen->subject == "motu.playback");
+	CHECK_FALSE(seen->condition);
+	f.stopAll();
+	f.settle();
 }

@@ -433,6 +433,7 @@ if(BUILD_TESTS)
 	ear_type_spec_compile_fail(create-context-has-no-hold "has no member named 'hold'")
 	ear_type_spec_compile_fail(reconfigure-deadline-below-1s "a type's reconfigureDeadline is 1 s to 60 s")
 	ear_type_spec_compile_fail(reconfigure-deadline-above-60s "a type's reconfigureDeadline is 1 s to 60 s")
+	ear_type_spec_compile_fail(recovery-cap-zero "a type's recovery cap is at least one attempt")
 	# A member found by name whatever its access or overloads: refused, never silently not called.
 	ear_type_spec_compile_fail(private-start "a type's start is public and not overloaded")
 	ear_type_spec_compile_fail(private-stop "a type's stop is public and not overloaded")

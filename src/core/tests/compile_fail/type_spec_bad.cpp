@@ -498,6 +498,17 @@ struct Quick {
 [[maybe_unused]] void quickType() { static_cast<void>(makeNodeType<quickSpec, Quick>()); }
 #endif
 
+// A spec's recovery cap is at least one attempt, checked when its type is made.
+#ifdef EAR_CASE_recovery_cap_zero
+constexpr TypeSpec capSpec{
+	.settings = SettingsTable<>{"t"}, .banks = Banks<out>{}, .lifecycle = Lifecycle{.recovery = recovery::attempts(0)}};
+struct Capped {
+	static Members<capSpec> ports(const CheckedOf<capSpec>&) { return {out(members(1))}; }
+	Configured configure(CreateOf<capSpec>&, const CheckedOf<capSpec>&) { return Configured::failed("never"); }
+};
+[[maybe_unused]] void cappedType() { static_cast<void>(makeNodeType<capSpec, Capped>()); }
+#endif
+
 } // namespace type_spec_bad
 
 // A spec, or a row its table lists, in an unnamed namespace: GCC 14 would give two files' same-named ones one symbol.

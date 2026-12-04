@@ -273,7 +273,9 @@ TEST_CASE("An rtp node on a UDP port another socket holds fails start-failed at 
 	const json graph = rpc.call("graph.get")["result"];
 	INFO(graph.dump());
 	const json fpp = nodeNamed(graph, "fpp");
-	CHECK(fpp["state"] == "failed");
+	// It failed before it rested, so it waits 60 s to try again by itself, its reason kept
+	// (docs/architecture.md#recovery).
+	CHECK(fpp["state"] == "recovering");
 	CHECK(fpp["reason"] == json{{"code", "start-failed"}, {"detail", reason}});
 	CHECK_FALSE(fpp.contains("waitingFor"));
 	CHECK(ear.stop(rpc) == 0);
