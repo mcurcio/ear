@@ -1183,18 +1183,23 @@ enabled buttons; its tests cover every phase. The rules it follows:
 - **A recovering node is not given up on** (feature `recovery`, [architecture.md](architecture.md#recovery)): `warn`,
   never `failed`'s `err`, its dot pulsing while it waits. Its line counts down to its attempt with the failure it is in
   ("retry in 4 s (attempt 3): card lost", then "retrying (attempt 3): card lost" once due). `retryInMs` is what was
-  left when ear sent the message, so the graph store stamps the browser instant the wait ends once, as that message
-  arrives (`GraphStore.retryLeftMs`), and the box and the panel both count down from that one stamp: a page loaded or
-  a panel opened mid-wait says what the box says. Each view redraws at its next whole second (`useRetryLeft`). Start
-  and Restart try now ("try now": a retry, the wait skipped), Stop makes its attempt rest stopped, Disable stays on; it
-  has no configuration, so no type action. A failed node that will not try again by itself (ear says `waitsForStart`:
-  its type never does, `card`'s, or its cap of attempts is spent; with an ear that does not say it, its schema's
-  `recovery` `none`) says so on its line ("cannot open hw:CARD=MOTU; waits for Start"), so no one waits for an
-  attempt that will not come.
+  left when ear sent the message, so the graph store stamps the instant the wait ends, on the browser's monotonic
+  clock (a step of its wall clock moves no wait), as that message arrives (`GraphStore.retryLeftMs`), and the box and
+  the panel both count down from that one stamp: a page loaded or a panel opened mid-wait says what the box says. Only
+  a message that tells the wait stamps it again (a snapshot, a `node.state` about the node, or one whose `retryInMs`,
+  `attempt` or `since` differ); its counters, status, companions, settings, a diagnostic or a gesture keep the stamp,
+  since they copy a `retryInMs` that is stale by then. Each view redraws at its next whole second (`useRetryLeft`).
+  Start and Restart try now ("try now": a retry, the wait skipped), Stop makes its attempt rest stopped, and once asked
+  the line says so ("retry in 4 s (attempt 3), then rests stopped: card lost") and Stop is off; Disable stays on; it
+  has no configuration, so no type action. A failed node that will not try again by itself says so on its line
+  ("cannot open hw:CARD=MOTU; waits for Start") only when ear says `waitsForStart` (its type never does, `card`'s or
+  `file`'s, or its cap of attempts is spent), so no one waits for an attempt that will not come; nothing stands in
+  for ear's word, since a node of such a type can also fail where Start does not help (a wedged loop).
 - **The box always says why a node is silent:** what it waits for (from `waitingFor`: "waiting for
   fpp.rtp", "waiting for the previous desk to stop", "waiting for the engine"), why it is
   stopping or configuring (from `cause`: "restarting: settings changed (card)", "restarting: ports
-  changed (playback)", "configuring: trying again", "restarting: could not apply port in place"),
+  changed (playback)", "configuring: trying again", "configuring: recovery attempt 2", "restarting: could not
+  apply port in place"),
   or a failure's detail.
 - **Fast phases do not flicker:** a starting phase's line shows only once the editor has seen the
   phase for 250 ms, measured on the browser's clock, never against the server's `since`.
@@ -1269,7 +1274,8 @@ a diagnostic is drawn by its own words.
 - **A badge per active diagnostic** in the box's footer, before the companions: patchbay's
   `Badge` in the warn tone with its `WarnMark`, its words from its code and subject ("flapping: connection"; an
   unknown code by its own name with the `ear.` dropped), its tooltip the diagnostic's sentence, how often, and for
-  flapping its threshold. An observation is never badged. The warning sign is hidden from screen readers; the list is
+  a status field's flapping its threshold ("11 changes in 10 s"; `ear.health-flapping`'s sentence already says how
+  many failures in how long). An observation is never badged. The warning sign is hidden from screen readers; the list is
   labelled "diagnostics", so flapping is never shown by colour alone.
 - **The node panel** lists every status field in words (a flag yes or no, `null` unknown, a number at its field's
   `decimals` with its `unit` after it, "48000 Hz", `activity.ts`'s `valueWords`; the box's fields and callouts the

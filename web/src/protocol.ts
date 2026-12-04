@@ -1080,9 +1080,6 @@ export const metersFeature = "meters";
 export const soundCardsFeature = "sound-cards";
 export const logsFeature = "logs";
 export const graphDiagnosticsFeature = "graph-diagnostics";
-/** A failed node trying again by itself: health's attempt, retryInMs and lastFailure, the cause recovery, and each
- * type schema's recovery (docs/control-port.md#node-health). */
-export const recoveryFeature = "recovery";
 
 // ----- The conformance fixtures (test/protocol/*.json) -----
 

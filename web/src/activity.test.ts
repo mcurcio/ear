@@ -10,12 +10,14 @@ import {
   boxLine,
   boxStatus,
   diagnosticBadges,
+  diagnosticSentence,
+  diagnosticTitle,
   noticePerNodeMs,
   statusRows,
   valueWords,
 } from "./activity";
 import { reduce, type GraphState } from "./graph";
-import type { GraphNode, ServerMessage, TypeSchema } from "./protocol";
+import type { GraphNode, NodeDiagnostic, ServerMessage, TypeSchema } from "./protocol";
 import { fixtures, messagesOf, typeSchema } from "./testFixtures";
 
 const schema: TypeSchema = {
@@ -111,6 +113,22 @@ describe("a node's diagnostics in the editor", () => {
     const badges = diagnosticBadges(node);
     expect(badges.map((badge) => badge.label)).toStrictEqual(["flapping: streamRate", "cosmic ray: left"]);
     expect(badges[0]!.title).toBe("streamRate flapping: 11 changes in 10s (2 times; 11 changes in 10 s)");
+  });
+
+  it("says ear.health-flapping's failures in its own words, never a status field's changes", () => {
+    const flapping: NodeDiagnostic = {
+      code: "ear.health-flapping",
+      subject: "",
+      active: true,
+      count: 1,
+      t: "2026-11-07T17:42:03.512094Z",
+      transitions: 4,
+      windowMs: 600000,
+      detail: "failed after running 4 times in 10 min",
+      msg: "node desk ear.health-flapping: failed after running 4 times in 10 min",
+    };
+    expect(diagnosticSentence(flapping)).toBe("failed after running 4 times in 10 min");
+    expect(diagnosticTitle(flapping)).toBe("failed after running 4 times in 10 min (once)");
   });
 
   it("lists every diagnostic as a condition: active or settled, its count, last time, code, subject and sentence", () => {

@@ -17,7 +17,7 @@ import { Badge, WarnMark } from "@mcurcio/patchbay/primitives";
 import type { Node, NodeProps } from "@xyflow/react";
 import { boxCallout, boxLine, boxStatus, diagnosticBadges, type DiagnosticBadge } from "../activity";
 import { handleId, type Direction } from "../connect";
-import { describeHealth, recoversByItself, stateTone } from "../health";
+import { describeHealth, stateTone } from "../health";
 import { boxKnobs, boxMeters, nodePorts } from "../layout";
 import type { GraphNode } from "../protocol";
 import { CompanionStrip } from "./CompanionStrip";
@@ -63,7 +63,7 @@ function DiagnosticBadges({ badges }: { badges: DiagnosticBadge[] }) {
 
 export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
   const schema = useNodeSchema(node);
-  const health = describeHealth(node, usePhaseSeen(node), recoversByItself(schema), useRetryLeft(node));
+  const health = describeHealth(node, usePhaseSeen(node), useRetryLeft(node));
   const companions = useCompanionBadges(node);
   const { mark } = useNodeCounters(node);
   const status = boxStatus(node, schema);

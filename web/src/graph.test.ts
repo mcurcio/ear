@@ -237,6 +237,49 @@ describe("a recovering node's wait in the graph store", () => {
     expect(store.retryLeftMs("drop", 5_000)).toBe(14_000);
   });
 
+  // Every message that touches a waiting node without telling its wait copies the node's old retryInMs, which is stale
+  // by the time it arrives: the countdown keeps its stamp through each.
+  const touching: [string, unknown][] = [
+    ["counters.changed", { graph: {}, nodes: { drop: { xruns: 1 } } }],
+    ["node.diagnostic", { name: "drop", code: "ear.health-flapping", subject: "drop", severity: "warn", active: false }],
+    ["node.statusChanged", { name: "drop", fields: { receiving: false } }],
+    ["node.companionsChanged", { name: "drop", companions: [] }],
+    ["node.updated", { name: "drop", settings: { path: "other.wav" } }],
+    ["gesture.changed", { gesture: "g1", phase: "begin", value: -3, reach: [{ name: "drop", key: "gainDb" }] }],
+  ];
+  it.each(touching)("keeps its stamp through %s about it, which does not tell the wait", (method, params) => {
+    const store = new GraphStore();
+    store.apply(snapshot, 0);
+    const before = store.get();
+    store.apply({ jsonrpc: "2.0", method, params } as ServerMessage, 10_000);
+    expect(store.get()).not.toBe(before); // the message did change the node
+    expect(store.retryLeftMs("drop", 10_000)).toBe(10_000);
+  });
+
+  it("takes a new stamp from a node.state about it even when it says the same retryInMs", () => {
+    const store = new GraphStore();
+    store.apply(snapshot, 0);
+    const drop = store.get()!.nodes.find((node) => node.name === "drop")!;
+    store.apply(
+      {
+        jsonrpc: "2.0",
+        method: "node.state",
+        params: {
+          name: "drop",
+          state: "recovering",
+          phase: "recovering",
+          wanted: drop.wanted,
+          blockLost: false,
+          attempt: drop.attempt,
+          retryInMs: drop.retryInMs,
+          ...(drop.since !== undefined ? { since: drop.since } : {}),
+        },
+      } as ServerMessage,
+      5_000,
+    );
+    expect(store.retryLeftMs("drop", 5_000)).toBe(drop.retryInMs);
+  });
+
   it("forgets it once the node no longer waits", () => {
     const store = new GraphStore();
     store.apply(snapshot, 0);

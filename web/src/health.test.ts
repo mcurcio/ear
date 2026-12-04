@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   describeHealth,
   nextRedrawMs,
-  recoversByItself,
   startingLineDelayMs,
   statePulses,
   stateTone,
@@ -74,6 +73,9 @@ describe("describeHealth", () => {
     expect(describeHealth(node({ phase: "configuring" }), long).line).toBe("configuring");
     expect(describeHealth(node({ phase: "configuring", cause: { kind: "enabling" } }), long).line).toBe(
       "configuring: enabled",
+    );
+    expect(describeHealth(node({ phase: "configuring", cause: { kind: "recovery", attempt: 2 } }), long).line).toBe(
+      "configuring: recovery attempt 2",
     );
     expect(describeHealth(node({ phase: "configuring", cause: { kind: "retry" } }), long).line).toBe(
       "configuring: trying again",
@@ -218,6 +220,14 @@ describe("a recovering node", () => {
     expect(describeHealth(recovering(), 0).line).toBe("retrying (attempt 3): card lost");
   });
 
+  it("says once a stop is asked that its attempt will rest stopped, and Stop is spent", () => {
+    const stopping = { ...recovering(4000), wanted: "stopped" as const };
+    const view = describeHealth(stopping, 0);
+    expect(view.line).toBe("retry in 4 s (attempt 3), then rests stopped: card lost");
+    expect(view.actions.stop).toEqual({ enabled: false, why: "its attempt will rest stopped" });
+    expect(view.actions.start.why).toBe("try now");
+  });
+
   it("offers Start and Restart to try now, Stop and Disable; never Enable", () => {
     const view = describeHealth(recovering(4000), 0);
     expect(enabled(view)).toEqual(["start", "stop", "restart", "disable"]);
@@ -271,8 +281,8 @@ describe("a recovering node", () => {
       0,
     );
     const left = store.retryLeftMs("desk", 40_000);
-    const box = describeHealth(waiting, 40_000, undefined, left);
-    const panel = describeHealth(waiting, Infinity, undefined, left); // it saw the phase only now
+    const box = describeHealth(waiting, 40_000, left);
+    const panel = describeHealth(waiting, Infinity, left); // it saw the phase only now
     expect(box.line).toBe("retry in 20 s (attempt 3): card lost");
     expect(panel.line).toBe(box.line);
     expect(nextRedrawMs(waiting, 0, left)).toBe(1000);
@@ -284,36 +294,15 @@ describe("a failed node that will not try again by itself", () => {
   it("says it waits for Start when ear says so: a type that never recovers, or a cap spent", () => {
     const failed = node({ state: "failed", phase: "failed", reason, waitsForStart: true });
     expect(describeHealth(failed).line).toBe("cannot open hw:CARD=MOTU; waits for Start");
-    // ear's word wins over the type's schema; without it the schema is the fallback.
+  });
+  it("says only why when ear does not say so: the failed before recovering, a wedged loop, a lost block", () => {
+    // ear's word is the only one: a type that never recovers can still fail where Start will not help (a wedged loop).
     const brief = node({ state: "failed", phase: "failed", reason, waitsForStart: false });
-    expect(describeHealth(brief, Infinity, false).line).toBe("cannot open hw:CARD=MOTU");
-    const older = node({ state: "failed", phase: "failed", reason });
-    expect(describeHealth(older, Infinity, false).line).toBe("cannot open hw:CARD=MOTU; waits for Start");
-    expect(describeHealth(older, Infinity, true).line).toBe("cannot open hw:CARD=MOTU");
-  });
-});
-
-describe("a failed node whose type does not try again by itself", () => {
-  const reason = { code: "engine-refused", detail: "cannot open hw:CARD=MOTU" };
-
-  it("says it waits for Start; a type that recovers, or one not known, says only why", () => {
-    const failed = node({ state: "failed", phase: "failed", reason });
-    expect(describeHealth(failed, long, false).line).toBe("cannot open hw:CARD=MOTU; waits for Start");
-    expect(describeHealth(failed, long, true).line).toBe("cannot open hw:CARD=MOTU");
-    expect(describeHealth(failed, long).line).toBe("cannot open hw:CARD=MOTU");
+    expect(describeHealth(brief, long).line).toBe("cannot open hw:CARD=MOTU");
+    const unsaid = node({ state: "failed", phase: "failed", reason });
+    expect(describeHealth(unsaid, long).line).toBe("cannot open hw:CARD=MOTU");
     // A lost block cannot be started at all: no promise of Start.
-    expect(describeHealth(node({ state: "failed", phase: "failed", reason, blockLost: true }), long, false).line).toBe(
-      "cannot open hw:CARD=MOTU",
-    );
-  });
-
-  it("reads whether a type recovers from its schema's recovery", () => {
-    const schema = (kind?: string) =>
-      ({ name: "card", settings: [], inputs: [], outputs: [], reconfigureMs: 10000, ...(kind ? { recovery: { kind } } : {}) });
-    expect(recoversByItself(schema("none"))).toBe(false);
-    expect(recoversByItself(schema("backoff"))).toBe(true);
-    expect(recoversByItself(schema("attempts"))).toBe(true);
-    expect(recoversByItself(schema())).toBeUndefined();
-    expect(recoversByItself(undefined)).toBeUndefined();
+    const lost = node({ state: "failed", phase: "failed", reason, blockLost: true, waitsForStart: true });
+    expect(describeHealth(lost, long).line).toBe("cannot open hw:CARD=MOTU");
   });
 });

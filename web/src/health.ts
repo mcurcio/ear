@@ -2,7 +2,7 @@
 // the editor draws, and the home of what each phase shows (its rules: docs/editor.md#a-nodes-health). Silence the operator asked for (stopped,
 // disabled) is drawn quiet, never as a fault; a value this editor does not know is drawn by its
 // word, neutrally (docs/control-port.md#protocol-and-features).
-import type { CauseKind, GraphNode, NodeCause, TypeSchema, WaitingFor } from "./protocol";
+import type { CauseKind, GraphNode, NodeCause, WaitingFor } from "./protocol";
 
 export interface ActionAvailability {
   enabled: boolean;
@@ -65,13 +65,6 @@ export function stateTone(node: GraphNode): StateTone {
 /** The pill's dot pulses while the node configures or waits to try again (the word never does). */
 export function statePulses(node: GraphNode): boolean {
   return node.phase === "configuring" || node.phase === "recovering";
-}
-
-/** Whether a type's failed nodes try again by themselves, from its schema (feature recovery); undefined if unknown. */
-export function recoversByItself(schema: TypeSchema | undefined): boolean | undefined {
-  const kind = schema?.recovery?.kind;
-  if (kind === undefined) return undefined;
-  return kind !== "none";
 }
 
 /**
@@ -149,6 +142,8 @@ function causeWords(cause: NodeCause): string {
       return "configuring: restart invoked";
     case "retry":
       return "configuring: trying again";
+    case "recovery":
+      return cause.attempt !== undefined ? `configuring: recovery attempt ${cause.attempt}` : "configuring: recovery";
     case "enabling":
       return "configuring: enabled";
     case "fell-back":
@@ -193,15 +188,9 @@ function waitingWords(waits: WaitingFor[]): string {
  * `seenMs`: how long the editor has seen the node in this phase, measured on the browser's own clock from when the
  * phase arrived (never against the server's `since`, which another clock wrote); a starting phase's line is hidden
  * for its first 250 ms, and a recovering node's countdown runs from it. Infinity (the default) shows a starting line at
- * once. `recovers`: whether the node's type tries again by itself (its schema's recovery, feature recovery); false
- * makes a failed node's line say it waits for Start, undefined says nothing either way.
+ * once. `retryLeftMs`: what is left of a recovering node's wait, from the graph store's one stamp.
  */
-export function describeHealth(
-  node: GraphNode,
-  seenMs: number = Infinity,
-  recovers?: boolean,
-  retryLeftMs?: number,
-): HealthView {
+export function describeHealth(node: GraphNode, seenMs: number = Infinity, retryLeftMs?: number): HealthView {
   const known = knownStates.has(node.state);
   const word = known ? node.state : node.phase;
   const waits = node.waitingFor ?? [];
@@ -296,9 +285,10 @@ export function describeHealth(
       const detail = node.reason?.detail ?? "failed";
       return {
         word,
-        // It will not try again by itself (a type that never does, card's; or one whose cap is spent): say so, so no
-        // one waits for an attempt that will not come. ear says it (waitsForStart); the type's schema is the fallback.
-        line: (node.waitsForStart ?? recovers === false) && !lost ? `${detail}; waits for Start` : detail,
+        // It will not try again by itself (a type that never does, card's; or one whose cap is spent): ear says so
+        // (waitsForStart), and so does the line, so no one waits for an attempt that will not come. Nothing else
+        // stands in for ear's word: a type that recovers can still fail for good (a wedged loop).
+        line: node.waitsForStart === true && !lost ? `${detail}; waits for Start` : detail,
         actions: {
           start: lost ? off(lostWhy) : { enabled: true, why: "try again" },
           stop: on,
@@ -310,14 +300,16 @@ export function describeHealth(
     }
     case "recovering": {
       // Waiting to try again by itself: Start tries now (a retry, the wait skipped), as Restart does; Stop makes the
-      // attempt rest stopped; it has no configuration, so no type action (actions.ts).
+      // attempt rest stopped (it still configures, then rests), and once asked the line says so; it has no
+      // configuration, so no type action (actions.ts).
       const detail = node.reason?.detail;
+      const rests = willRest ? ", then rests stopped" : "";
       return {
         word,
-        line: `${retryWords(node, seenMs, retryLeftMs)}${detail !== undefined ? `: ${detail}` : ""}`,
+        line: `${retryWords(node, seenMs, retryLeftMs)}${rests}${detail !== undefined ? `: ${detail}` : ""}`,
         actions: {
           start: { enabled: true, why: "try now" },
-          stop: { enabled: true, why: "its attempt rests stopped" },
+          stop: willRest ? off("its attempt will rest stopped") : { enabled: true, why: "its attempt rests stopped" },
           restart: { enabled: true, why: "try now" },
           disable,
           enable,

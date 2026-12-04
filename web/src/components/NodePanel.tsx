@@ -11,7 +11,7 @@
 // request is on its way, and a refusal shows under the bar as well as in a toast (docs/editor.md#where-a-refusal-lands).
 import { Button, ButtonGroup, Field, RadioGroup, RelativeTime } from "@mcurcio/patchbay/primitives";
 import { useEffect, useState } from "react";
-import { describeHealth, recoversByItself, type ActionAvailability, type HealthView } from "../health";
+import { describeHealth, type ActionAvailability, type HealthView } from "../health";
 import { refusalParts, type RefusalParts } from "../notices";
 import {
   actionsFeature,
@@ -92,7 +92,7 @@ export function NodePanel({
   // The panel is keyed by the node's name, so another node starts with no refusal shown.
   const [refusal, setRefusal] = useState<{ label: string; parts: RefusalParts } | null>(null);
   // A starting line shows at once here (Infinity); a recovering node's countdown is the graph store's, the box's too.
-  const health = describeHealth(node, Infinity, recoversByItself(schema), useRetryLeft(node));
+  const health = describeHealth(node, Infinity, useRetryLeft(node));
   const companions = useCompanionBadges(node);
   const counters = useNodeCounters(node);
   const lifecycle = features.includes(lifecycleFeature);

@@ -259,6 +259,11 @@ export function reduce(state: GraphState, message: ServerMessage): GraphState {
   return handler === undefined ? state : handler(state, message.params);
 }
 
+/** The browser's monotonic clock, in ms: what the graph store's wait stamps count on. */
+export function monotonicNow(): number {
+  return performance.now();
+}
+
 /**
  * The current graph and who is watching it, outside React (App reads it with
  * useSyncExternalStore). Each server text goes through reduce(); listeners hear a new graph
@@ -268,7 +273,7 @@ export class GraphStore {
   private state: GraphState = null;
   private readonly listeners = new Set<() => void>();
   /**
-   * When each recovering node's wait ends, on the browser's clock: its retryInMs is what was left when ear sent the
+   * When each recovering node's wait ends, on the browser's monotonic clock (a step of the wall clock moves no wait): its retryInMs is what was left when ear sent the
    * message that brought it, so it is stamped once, as that message arrives, and every view counts down from the one
    * stamp (docs/editor.md#a-nodes-health).
    */
@@ -278,18 +283,29 @@ export class GraphStore {
     return this.state;
   }
 
-  apply(message: ServerMessage, now: number = Date.now()): void {
+  apply(message: ServerMessage, now: number = monotonicNow()): void {
     const before = this.state;
     const next = reduce(before, message);
     if (next === before) return;
     this.state = next;
     const previous = new Map((before?.nodes ?? []).map((node) => [node.name, node]));
+    // Only a message that says what is left of a wait carries a new retryInMs: a snapshot (a result, or the Graph a
+    // reconnect brings) or a node.state about the node. Any other message that touches a waiting node (its counters,
+    // status, companions, settings, a diagnostic, a gesture) copies the old retryInMs, which is stale by now.
+    const tellsWait = (name: string): boolean =>
+      !("method" in message) ||
+      (message.method === "node.state" && (message.params as { name?: string } | undefined)?.name === name);
     const kept = new Set<string>();
     for (const node of next?.nodes ?? []) {
       if (node.retryInMs === undefined) continue;
       kept.add(node.name);
-      // A node this message did not change keeps its stamp; one it brought (or a snapshot) is stamped now.
-      if (previous.get(node.name) !== node || !this.retryDue.has(node.name))
+      const old = previous.get(node.name);
+      const waitChanged =
+        old === undefined ||
+        old.retryInMs !== node.retryInMs ||
+        old.attempt !== node.attempt ||
+        old.since !== node.since;
+      if (!this.retryDue.has(node.name) || (old !== node && (tellsWait(node.name) || waitChanged)))
         this.retryDue.set(node.name, now + node.retryInMs);
     }
     for (const name of [...this.retryDue.keys()]) if (!kept.has(name)) this.retryDue.delete(name);
@@ -297,7 +313,7 @@ export class GraphStore {
   }
 
   /** What is left of a recovering node's wait at `now`, never below zero; undefined when it does not wait. */
-  retryLeftMs(name: string, now: number = Date.now()): number | undefined {
+  retryLeftMs(name: string, now: number = monotonicNow()): number | undefined {
     const due = this.retryDue.get(name);
     return due === undefined ? undefined : Math.max(0, due - now);
   }
