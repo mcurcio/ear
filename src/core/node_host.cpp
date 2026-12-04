@@ -1268,7 +1268,9 @@ struct NodeHost::Impl {
 		/// A leaked configuration that refused this node's configuration of `generation` closed late: the node is
 		/// started again, once, as node.restart would, if that refusal is still what it rests failed on.
 		void restartRefused(std::uint64_t generation) {
-			if (refusedGeneration_ != generation || aggregate_.health().state != NodeState::failed) return;
+			const NodeState state = aggregate_.health().state;
+			if (refusedGeneration_ != generation || (state != NodeState::failed && state != NodeState::recovering))
+				return;
 			refusedGeneration_ = 0;
 			NodeOperations::OperationJudged none;
 			static_cast<void>(operate(&lc::NodeAggregate::restart, none));
@@ -2866,6 +2868,10 @@ struct NodeHost::Impl {
 								   tellGone();
 							   },
 							   [&](const lc::Dropped& dropped) { recordDropped(dropped); },
+							   // NodeHost keeps no recovery timer yet: it gives every node no recovery
+							   // (lc::AddFacts' own default), so a failed node stays failed until asked
+							   // (docs/architecture.md#failures).
+							   [&](const lc::RecoveryTimer&) {},
 						   },
 				           action);
 			}

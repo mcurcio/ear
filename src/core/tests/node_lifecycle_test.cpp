@@ -1,7 +1,9 @@
 // The node lifecycle's two pure machines and the aggregate, by table (docs/architecture.md#the-node-lifecycle): every
 // event in every block state and every configuration state, the derivation of phase, state, wanted and cause, every
 // operation in every phase, and the corner cases found reviewing them.
+#include <chrono>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -195,7 +197,8 @@ struct Probe {
 	std::vector<Health> told;
 	std::vector<K> asked;
 	std::vector<BlockAction> blockAsked;
-	std::vector<std::string> dropped; // every fault's detail the aggregate said it dropped
+	std::vector<std::string> dropped;  // every fault's detail the aggregate said it dropped
+	std::vector<RecoveryTimer> timers; // recovery's timers, in order
 	bool gone = false;
 	std::uint64_t version = 1;
 
@@ -204,7 +207,8 @@ struct Probe {
 			std::visit(Overloaded{[&](BlockAction a) { blockAsked.push_back(a); },
 			                      [&](const ConfigAction& a) { asked.push_back(a.kind); },
 			                      [&](const Tell& t) { told.push_back(t.health); }, [&](Gone) { gone = true; },
-			                      [&](const Dropped& d) { dropped.push_back(d.detail); }},
+			                      [&](const Dropped& d) { dropped.push_back(d.detail); },
+			                      [&](const RecoveryTimer& t) { timers.push_back(t); }},
 			           action);
 	}
 	std::optional<LifecycleReply> take(Operated operated) {
@@ -1152,11 +1156,17 @@ TEST_CASE("The phase, state, wanted and cause derived for every combination of t
 TEST_CASE("Phases, states, causes and failure codes have their names", "[lifecycle][machines]") {
 	using P = NodePhase;
 	const std::vector<std::tuple<P, std::string_view, std::string_view>> phases{
-		{P::added, "added", "starting"},           {P::configuring, "configuring", "starting"},
-		{P::configured, "configured", "starting"}, {P::starting, "starting", "starting"},
-		{P::running, "running", "running"},        {P::stopping, "stopping", "stopping"},
-		{P::stopped, "stopped", "stopped"},        {P::disabled, "disabled", "disabled"},
-		{P::failed, "failed", "failed"},           {P::reconfiguring, "reconfiguring", "reconfiguring"},
+		{P::added, "added", "starting"},
+		{P::configuring, "configuring", "starting"},
+		{P::configured, "configured", "starting"},
+		{P::starting, "starting", "starting"},
+		{P::running, "running", "running"},
+		{P::stopping, "stopping", "stopping"},
+		{P::stopped, "stopped", "stopped"},
+		{P::disabled, "disabled", "disabled"},
+		{P::failed, "failed", "failed"},
+		{P::reconfiguring, "reconfiguring", "reconfiguring"},
+		{P::recovering, "recovering", "recovering"},
 	};
 	for (const auto& [phase, name, state] : phases) {
 		CHECK(phaseName(phase) == name);
@@ -1172,6 +1182,8 @@ TEST_CASE("Phases, states, causes and failure codes have their names", "[lifecyc
 	CHECK(causeName(CK::retry) == "retry");
 	CHECK(causeName(CK::enabling) == "enabling");
 	CHECK(causeName(CK::fellBack) == "fell-back");
+	CHECK(causeName(CK::reshape) == "reshape");
+	CHECK(causeName(CK::recovery) == "recovery");
 	using FB = NodeCause::FellBack;
 	CHECK(fellBackName(FB::restartAsked) == "restart-asked");
 	CHECK(fellBackName(FB::deadline) == "deadline");
@@ -2346,4 +2358,324 @@ TEST_CASE("A change of ports restarts with the cause reshape, its keys and the p
 	p.change({"card"});
 	CHECK(p.health().cause == NodeCause{NodeCause::Kind::restarting, NodeCause::Kind::settings, {"card"}});
 	CHECK(causeName(NodeCause::Kind::reshape) == "reshape");
+}
+
+// ---- Recovery (docs/architecture.md#failures) ----
+
+namespace {
+
+using namespace std::chrono_literals;
+using RT = RecoveryTimer;
+
+/// A running node whose type recovers by `policy`.
+Probe runningWith(RecoveryPolicy policy = {}) {
+	Probe p;
+	p.add({.recovery = policy});
+	p.take(p.node.blockReady());
+	p.settle();
+	REQUIRE(p.phase() == NodePhase::running);
+	p.clear();
+	return p;
+}
+
+/// The node fails after it rested (it was running) and its configuration closes.
+void failRunning(Probe& p, std::string detail = "it died") {
+	REQUIRE(p.phase() == NodePhase::running);
+	p.take(p.node.fault(Fact::nodeLost, std::move(detail)));
+	p.settle();
+}
+
+/// The newest wait the aggregate asked for.
+RT lastWait(const Probe& p) {
+	for (auto it = p.timers.rbegin(); it != p.timers.rend(); ++it)
+		if (it->kind == RT::Kind::wait) return *it;
+	FAIL("no wait asked");
+	return {};
+}
+
+/// The wait in flight ends; the node configures again and settles.
+void waitEnds(Probe& p) {
+	p.take(p.node.recoveryWaitEnded(lastWait(p).generation));
+	p.settle();
+}
+
+} // namespace
+
+TEST_CASE("A failed node whose type recovers tells failed while its configuration closes, then recovering with its "
+          "wait, then configures again with the cause recovery",
+          "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	p.take(p.node.fault(Fact::nodeLost, "it died"));
+	CHECK(p.phase() == NodePhase::failed); // its configuration is still closing
+	CHECK(p.timers.empty());
+	p.settle();
+	CHECK(names(p.phases()) == std::vector<std::string_view>{"failed", "recovering"});
+	REQUIRE(p.timers == std::vector<RT>{{RT::Kind::wait, 1, 1s}});
+	const Health h = p.health();
+	CHECK(h.state == NodeState::recovering);
+	CHECK(h.reason == Failure{FailureCode::lost, "it died"});
+	CHECK(h.attempt == 1);
+	CHECK(h.retryIn == 1s);
+	CHECK(h.lastFailure == Failure{FailureCode::lost, "it died"});
+	CHECK(p.node.configuration().state() == ConfigState::none);
+	CHECK(p.asked.empty() == false); // the teardown's own actions
+
+	p.clear();
+	p.take(p.node.recoveryWaitEnded(1));
+	CHECK(p.phase() == NodePhase::configuring);
+	NodeCause cause{NodeCause::Kind::recovery, std::nullopt, {}};
+	cause.attempt = 1;
+	CHECK(p.health().cause == cause);
+	CHECK(p.health().attempt == 0); // only while recovering
+	CHECK_FALSE(p.health().retryIn.has_value());
+	p.settle();
+	CHECK(p.phase() == NodePhase::running);
+	CHECK_FALSE(p.node.failure().has_value());
+	CHECK(p.health().lastFailure == Failure{FailureCode::lost, "it died"}); // kept once it runs again
+	// Running began after an attempt: a minute unbroken resets the count.
+	CHECK(p.timers.back() == RT{RT::Kind::healthy, p.timers.back().generation, 60s});
+}
+
+TEST_CASE("After failures that came once the node had rested the wait is 1 s, doubling to 60 s",
+          "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	std::vector<std::chrono::milliseconds> waits;
+	for (int i = 0; i < 9; ++i) {
+		failRunning(p);
+		REQUIRE(p.phase() == NodePhase::recovering);
+		waits.push_back(p.health().retryIn.value());
+		CHECK(p.health().attempt == static_cast<std::uint32_t>(i + 1));
+		waitEnds(p);
+		REQUIRE(p.phase() == NodePhase::running);
+	}
+	CHECK(waits == std::vector<std::chrono::milliseconds>{1s, 2s, 4s, 8s, 16s, 32s, 60s, 60s, 60s});
+	CHECK(recoveryWait(1000, true) == 60s);
+	CHECK(recoveryWait(std::numeric_limits<std::uint32_t>::max(), true) == 60s);
+}
+
+TEST_CASE("After a failure before the node rested the wait is 60 s from the first attempt",
+          "[lifecycle][machines][recovery]") {
+	SECTION("never rested: configure failed") {
+		Probe p;
+		p.add({.recovery = RecoveryPolicy{}});
+		p.take(p.node.blockReady());
+		REQUIRE(p.node.configuration().state() == ConfigState::readying);
+		p.take(p.node.fault(Fact::configureFailed, "no such device"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::recovering);
+		CHECK(p.health().retryIn == 60s);
+		CHECK(p.health().reason == Failure{FailureCode::startFailed, "no such device"});
+		for (std::uint32_t attempt = 2; attempt <= 3; ++attempt) {
+			p.take(p.node.recoveryWaitEnded(lastWait(p).generation));
+			REQUIRE(p.node.configuration().state() == ConfigState::readying);
+			p.take(p.node.fault(Fact::configureFailed, "no such device"));
+			p.settle();
+			REQUIRE(p.phase() == NodePhase::recovering);
+			CHECK(p.health().attempt == attempt);
+			CHECK(p.health().retryIn == 60s);
+		}
+	}
+	SECTION("ran, then its attempt failed before it rested again") {
+		Probe p = runningWith();
+		failRunning(p);
+		CHECK(p.health().retryIn == 1s);
+		p.take(p.node.recoveryWaitEnded(lastWait(p).generation));
+		REQUIRE(p.node.configuration().state() == ConfigState::readying);
+		p.take(p.node.fault(Fact::configureFailed, "card gone"));
+		p.settle();
+		CHECK(p.health().attempt == 2);
+		CHECK(p.health().retryIn == 60s);
+	}
+}
+
+TEST_CASE("A failure while reconfiguring, or held during a stop, came after the node rested",
+          "[lifecycle][machines][recovery]") {
+	SECTION("reconfiguring") {
+		Probe p = runningWith();
+		p.changeInPlace();
+		REQUIRE(p.phase() == NodePhase::reconfiguring);
+		p.take(p.node.fault(Fact::nodeLost, "lost mid-change"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::recovering);
+		CHECK(p.health().retryIn == 1s);
+	}
+	SECTION("held during a stop's fade") {
+		Probe p = runningWith();
+		p.take(p.node.stop());
+		REQUIRE(p.node.configuration().state() == ConfigState::fading);
+		p.take(p.node.fault(Fact::nodeLost, "lost while stopping"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::recovering);
+		CHECK(p.health().retryIn == 1s);
+		CHECK(p.health().wanted == Wanted::stopped);
+	}
+}
+
+TEST_CASE("A minute running unbroken resets the count and the wait, and a stale minute resets nothing",
+          "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	failRunning(p);
+	waitEnds(p);
+	failRunning(p);
+	REQUIRE(p.health().attempt == 2);
+	waitEnds(p);
+	REQUIRE(p.phase() == NodePhase::running);
+	const RT healthy = p.timers.back();
+	REQUIRE(healthy.kind == RT::Kind::healthy);
+
+	SECTION("the minute passes while it runs") {
+		CHECK(p.node.recoveryHealthy(healthy.generation).empty());
+		CHECK(p.node.attempt() == 0);
+		failRunning(p);
+		CHECK(p.health().attempt == 1);
+		CHECK(p.health().retryIn == 1s);
+	}
+	SECTION("it stopped and started again: the first running's minute is stale") {
+		p.take(p.node.stop());
+		p.settle();
+		p.take(p.node.start());
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::running);
+		p.take(p.node.recoveryHealthy(healthy.generation));
+		CHECK(p.node.attempt() == 2);
+		failRunning(p);
+		CHECK(p.health().attempt == 3);
+		CHECK(p.health().retryIn == 4s);
+	}
+	SECTION("it is stopped when the minute ends") {
+		p.take(p.node.stop());
+		p.settle();
+		p.take(p.node.recoveryHealthy(healthy.generation));
+		CHECK(p.node.attempt() == 2);
+	}
+}
+
+TEST_CASE("A start, a restart or a change skips the wait, keeping the count, and the stale wait then changes nothing",
+          "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	failRunning(p);
+	REQUIRE(p.phase() == NodePhase::recovering);
+	const RT wait = lastWait(p);
+	p.clear();
+	p.timers.clear();
+	NodeCause expected{NodeCause::Kind::retry, std::nullopt, {}};
+	SECTION("start") { CHECK(p.take(p.node.start()) == std::optional<LifecycleReply>{LifecycleApplied::retry}); }
+	SECTION("restart") { CHECK(p.take(p.node.restart()) == std::optional<LifecycleReply>{LifecycleApplied::retry}); }
+	SECTION("a change of a key that is not live") {
+		p.change({"path"});
+		expected = NodeCause{NodeCause::Kind::settings, std::nullopt, {"path"}};
+	}
+	CHECK(p.timers == std::vector<RT>{{RT::Kind::cancel, wait.generation}});
+	CHECK(p.phase() == NodePhase::configuring);
+	CHECK(p.health().cause == expected);
+	CHECK(p.node.recoveryWaitEnded(wait.generation).empty());
+	p.settle();
+	REQUIRE(p.phase() == NodePhase::running);
+	failRunning(p);
+	CHECK(p.health().attempt == 2); // the count was kept
+	CHECK(p.health().retryIn == 2s);
+}
+
+TEST_CASE("A disable or a removal cancels the wait, and a disabled node never recovers",
+          "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	failRunning(p);
+	const RT wait = lastWait(p);
+	p.clear();
+	p.timers.clear();
+	SECTION("disable, then enable configures afresh") {
+		p.take(p.node.disable());
+		CHECK(p.timers == std::vector<RT>{{RT::Kind::cancel, wait.generation}});
+		CHECK(p.phase() == NodePhase::disabled);
+		CHECK(p.node.recoveryWaitEnded(wait.generation).empty());
+		CHECK(p.phase() == NodePhase::disabled);
+		p.take(p.node.enable());
+		CHECK(p.health().cause == NodeCause{NodeCause::Kind::enabling, std::nullopt, {}});
+	}
+	SECTION("remove") {
+		p.take(p.node.remove());
+		CHECK(p.timers == std::vector<RT>{{RT::Kind::cancel, wait.generation}});
+		CHECK(p.gone);
+		CHECK(p.node.recoveryWaitEnded(wait.generation).empty());
+	}
+}
+
+TEST_CASE("A lost block, a wedged data loop or a type's policy keep a failed node failed",
+          "[lifecycle][machines][recovery]") {
+	SECTION("the block lost while recovering cancels the wait, for good") {
+		Probe p = runningWith();
+		failRunning(p);
+		const RT wait = lastWait(p);
+		p.timers.clear();
+		p.take(p.node.blockLost("no driver"));
+		p.settle();
+		CHECK(p.timers == std::vector<RT>{{RT::Kind::cancel, wait.generation}});
+		CHECK(p.phase() == NodePhase::failed);
+		CHECK(p.health().lastFailure == Failure{FailureCode::engineRefused, "no driver"});
+		CHECK(p.node.recoveryWaitEnded(wait.generation).empty());
+		CHECK(p.phase() == NodePhase::failed);
+	}
+	SECTION("the block lost while running never recovers") {
+		Probe p = runningWith();
+		p.take(p.node.blockLost("no driver"));
+		p.settle();
+		CHECK(p.phase() == NodePhase::failed);
+		CHECK(p.timers.empty());
+	}
+	SECTION("the data loop wedged while recovering") {
+		Probe p = runningWith();
+		failRunning(p);
+		const RT wait = lastWait(p);
+		p.timers.clear();
+		p.take(p.node.dataLoopWedged());
+		CHECK(p.timers == std::vector<RT>{{RT::Kind::cancel, wait.generation}});
+		CHECK(p.phase() == NodePhase::failed);
+	}
+	SECTION("none: failed until asked") {
+		Probe p = runningWith(RecoveryPolicy{RecoveryPolicy::Kind::none});
+		failRunning(p);
+		CHECK(p.phase() == NodePhase::failed);
+		CHECK(p.timers.empty());
+		CHECK(p.take(p.node.start()) == std::optional<LifecycleReply>{LifecycleApplied::retry});
+	}
+	SECTION("a cap of two attempts in a row, then failed until asked") {
+		Probe p = runningWith(RecoveryPolicy{RecoveryPolicy::Kind::attempts, 2});
+		failRunning(p);
+		waitEnds(p);
+		failRunning(p);
+		REQUIRE(p.health().attempt == 2);
+		waitEnds(p);
+		failRunning(p);
+		CHECK(p.phase() == NodePhase::failed);
+		CHECK(p.node.attempt() == 2);
+		// An operator's retry is made, and a failure after it keeps the node failed: the count is kept.
+		p.take(p.node.restart());
+		p.settle();
+		failRunning(p);
+		CHECK(p.phase() == NodePhase::failed);
+	}
+}
+
+TEST_CASE("A stop held while recovering makes the attempt rest stopped", "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	failRunning(p);
+	CHECK(p.take(p.node.stop()) == std::optional<LifecycleReply>{LifecycleApplied::stop});
+	CHECK(p.phase() == NodePhase::recovering);
+	CHECK(p.health().wanted == Wanted::stopped);
+	waitEnds(p);
+	CHECK(p.phase() == NodePhase::stopped);
+	CHECK(p.node.stopHeld());
+}
+
+TEST_CASE("A configuration leaked at the close deadline lets its failed node recover",
+          "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	p.take(p.node.fault(Fact::nodeLost, "it died"));
+	for (int i = 0; i < 8 && p.node.configuration().state() != ConfigState::tearing; ++i) p.step();
+	REQUIRE(p.node.configuration().state() == ConfigState::tearing);
+	p.take(p.node.closeBound());
+	CHECK(p.did(K::leak));
+	CHECK(p.phase() == NodePhase::recovering);
+	waitEnds(p);
+	CHECK(p.phase() == NodePhase::running);
 }

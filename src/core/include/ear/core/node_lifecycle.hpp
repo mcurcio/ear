@@ -3,6 +3,7 @@
 // both are tested by table. The aggregate (NodeAggregate) holds both and the node's facts, applies the aggregate's
 // three rules after every input, and tells its derived health after every machine transition that changes it.
 #pragma once
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -15,7 +16,7 @@ namespace ear {
 
 // ---- Names on the wire and on standard output (docs/control-port.md#node-health) ----
 
-/// The exact state. Slice 8 adds recovering. A removed node has no phase: it is gone (NodeAggregate::removed()).
+/// The exact state. A removed node has no phase: it is gone (NodeAggregate::removed()).
 enum class NodePhase {
 	added,
 	configuring,
@@ -26,10 +27,11 @@ enum class NodePhase {
 	stopped,
 	disabled,
 	failed,
-	reconfiguring
+	reconfiguring,
+	recovering
 };
 /// The phase's colour: added, configuring and configured are starting; every other phase is its own name.
-enum class NodeState { starting, running, stopping, stopped, disabled, failed, reconfiguring };
+enum class NodeState { starting, running, stopping, stopped, disabled, failed, reconfiguring, recovering };
 /// What the graph wants of the node: disabled from ear.conf, else stopped while its stop is held, else running.
 enum class Wanted { running, stopped, disabled };
 /// docs/architecture.md#phases-states-and-what-is-wanted failure codes and a failure: FailureReason's (node_type.hpp),
@@ -41,8 +43,20 @@ using Failure = FailureReason;
 struct NodeCause {
 	/// fellBack is a restart's own kind only: a change in place that could not finish
 	/// (docs/architecture.md#changes-in-place). reshape is a settings change that changes the ports
-	/// (docs/architecture.md#reshapes).
-	enum class Kind { stop, removing, disabling, restarting, settings, action, retry, enabling, fellBack, reshape };
+	/// (docs/architecture.md#reshapes). recovery is a failed node configured again by itself once its wait ended.
+	enum class Kind {
+		stop,
+		removing,
+		disabling,
+		restarting,
+		settings,
+		action,
+		retry,
+		enabling,
+		fellBack,
+		reshape,
+		recovery
+	};
 	/// Why a change in place fell back to a restart.
 	enum class FellBack { restartAsked, deadline, resourceRefused, resourceLost, failed, restartRequested };
 	Kind kind;
@@ -55,6 +69,8 @@ struct NodeCause {
 	std::string detail{};
 	/// reshape, or restarting by it: the public ports the change adds and removes against the configuration's.
 	PortsMoved ports{};
+	/// recovery only: which attempt, from 1.
+	std::optional<std::uint32_t> attempt{};
 	bool operator==(const NodeCause&) const = default;
 };
 
@@ -231,6 +247,11 @@ struct Health {
 	/// node takes once it ends.
 	std::vector<std::string> keys{};
 	std::vector<std::string> next{};
+	/// recovering only: the attempt the wait leads to (from 1) and the wait's length.
+	std::uint32_t attempt = 0;
+	std::optional<std::chrono::milliseconds> retryIn{};
+	/// The newest failure, kept in every phase after it, once the node runs again too.
+	std::optional<Failure> lastFailure{};
 	bool operator==(const Health&) const = default;
 };
 /// What the derivation reads: the two machines' states and the aggregate's facts.
@@ -249,6 +270,10 @@ struct DeriveFacts {
 	FailureCode blockLossCode = FailureCode::engineRefused; // a block lost by its own bug: lost
 	std::vector<std::string> changeKeys{};                  // changing or committing: the change's keys
 	std::vector<std::string> nextKeys{};                    // committing: the keys that wait for its end
+	bool recovering = false;                                // waiting to try again: the derivation's recovering
+	std::uint32_t attempt = 0;                              // recovering: the attempt the wait leads to
+	std::chrono::milliseconds retryIn{};                    // recovering: the wait's length
+	std::optional<Failure> lastFailure{};
 };
 Health derive(const DeriveFacts& facts);
 /// The derivation's first row: block gone, configuration none, intent remove.
@@ -259,12 +284,22 @@ struct Queued {
 	std::uint64_t version = 0;
 	bool fades = true;
 };
+/// Recovery's waits (docs/architecture.md#failures): after a failure that came once the node had rested, the first
+/// wait, doubling to the longest; after one before it rested, the longest from the first attempt; and the count and the
+/// wait reset once the node has run unbroken this long.
+inline constexpr std::chrono::milliseconds recoveryFirstWait = std::chrono::seconds(1);
+inline constexpr std::chrono::milliseconds recoveryLongestWait = std::chrono::seconds(60);
+inline constexpr std::chrono::milliseconds recoveryHealthyAfter = std::chrono::seconds(60);
+/// The wait before recovery attempt `attempt` (from 1), by whether the failure came after the node had rested.
+std::chrono::milliseconds recoveryWait(std::uint32_t attempt, bool afterRest) noexcept;
 struct AddFacts {
 	bool disabled = false;
 	bool olderBlock = false; // an older block of the name still exists (T1)
 	bool olderNode = false;  // an older node of the name is not yet gone: no configure before it is (rule 1)
 	bool wedged = false;     // the data loop was judged wedged
 	Queued queued{};
+	/// The type's policy. Left out, a node never recovers by itself: NodeHost passes its type's.
+	RecoveryPolicy recovery{RecoveryPolicy::Kind::none};
 };
 struct Tell {
 	Health health;
@@ -276,7 +311,17 @@ struct Dropped {
 	Fact fact;
 	std::string detail;
 };
-using NodeAction = std::variant<BlockAction, ConfigAction, Tell, Gone, Dropped>;
+/// Recovery's timers, which NodeHost keeps (the machines keep no clock): wait `wait`, then tell
+/// recoveryWaitEnded(generation); cancel the wait in flight; or, once the node has run `wait` since it last began
+/// running, tell recoveryHealthy(generation).
+struct RecoveryTimer {
+	enum class Kind { wait, cancel, healthy };
+	Kind kind;
+	std::uint64_t generation = 0;
+	std::chrono::milliseconds wait{};
+	bool operator==(const RecoveryTimer&) const = default;
+};
+using NodeAction = std::variant<BlockAction, ConfigAction, Tell, Gone, Dropped, RecoveryTimer>;
 using Actions = std::vector<NodeAction>;
 
 /// What the plan said a change of settings can be: a restart, or a change in place (every changed key's row marked).
@@ -350,6 +395,11 @@ public:
 	Actions fellBack(NodeCause::FellBack reason, std::string detail);
 	/// Another node's barrier marked the data loop wedged: this node is never configured again.
 	Actions dataLoopWedged();
+	/// The wait of generation `generation` ended: a node still recovering is configured again (cause recovery), resting
+	/// stopped while a stop is held. A stale generation changes nothing.
+	Actions recoveryWaitEnded(std::uint64_t generation);
+	/// The node has run unbroken since running began with `generation`: the attempt count and the wait reset.
+	Actions recoveryHealthy(std::uint64_t generation);
 	/// configure's return: whether some output the code writes is faded (ConfigurationMachine::outputsFaded).
 	void outputsFaded(bool fades) noexcept { config_.outputsFaded(fades); }
 
@@ -372,6 +422,10 @@ public:
 	std::uint64_t changeVersion() const noexcept { return changeVersion_; }
 	const std::optional<Failure>& failure() const noexcept { return failure_; }
 	const std::optional<Failure>& heldFault() const noexcept { return heldFault_; }
+	/// Waiting to try again (recovering), and the attempts made since the node last ran unbroken.
+	bool recovering() const noexcept { return recovering_; }
+	std::uint32_t attempt() const noexcept { return attempt_; }
+	const std::optional<Failure>& lastFailure() const noexcept { return lastFailure_; }
 
 private:
 	DeriveFacts facts() const;
@@ -388,6 +442,10 @@ private:
 	void configNone(Actions& out);
 	void destroyIfUndriven(Actions& out);
 	void converge(Actions& out);
+	void settle(Actions& out);
+	void recover(Actions& out);
+	void cancelRecovery(Actions& out);
+	void setFailure(Failure failure, bool afterRest);
 	bool failed() const;
 	BlockMachine block_;
 	ConfigurationMachine config_;
@@ -415,6 +473,17 @@ private:
 	bool wedged_ = false;
 	bool goneTold_ = false;
 	std::optional<Health> told_;
+	// Recovery (docs/architecture.md#failures): the type's policy; attempts since the node last ran unbroken; the newest
+	// failure and whether it came after the node rested; the wait in flight and its generation; and the running whose
+	// unbroken minute resets the count.
+	RecoveryPolicy recovery_{RecoveryPolicy::Kind::none};
+	std::uint32_t attempt_ = 0;
+	std::optional<Failure> lastFailure_;
+	bool failedAfterRest_ = false;
+	bool recovering_ = false;
+	std::chrono::milliseconds waitFor_{};
+	std::uint64_t recoveryGeneration_ = 0;
+	std::uint64_t runningGeneration_ = 0;
 };
 
 } // namespace ear

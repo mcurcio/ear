@@ -355,6 +355,7 @@ void StatusLog::nodeChanged(const NodeHealth& health) {
 		}
 		break;
 	case NodeState::disabled:
+	case NodeState::recovering:
 		break;
 	}
 	emit("node", std::move(fields), std::move(msg));

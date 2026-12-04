@@ -98,6 +98,18 @@ struct FailureReason {
 	friend bool operator==(const FailureReason&, const FailureReason&) = default;
 };
 std::string_view failureCode(FailureReason::Code code) noexcept; // "engine-refused" | "start-failed" | "lost"
+/// What a type's failed node does by itself (docs/architecture.md#failures): try again after a wait (backoff, the
+/// default), never (none), or at most `attempts` times in a row (a cap), after which it stays failed until asked.
+struct RecoveryPolicy {
+	enum class Kind { backoff, none, attempts };
+	Kind kind = Kind::backoff;
+	std::uint32_t attempts = 0; // Kind::attempts only: at least 1
+	/// Whether recovery attempt `attempt` (from 1, counted since the node last ran unbroken) may be made.
+	constexpr bool allows(std::uint32_t attempt) const noexcept {
+		return kind == Kind::backoff || (kind == Kind::attempts && attempt <= attempts);
+	}
+	friend bool operator==(const RecoveryPolicy&, const RecoveryPolicy&) = default;
+};
 struct AudioFormat {
 	SampleRate rate;
 	std::uint32_t maxBlock;
