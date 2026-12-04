@@ -859,7 +859,9 @@ void NodeAggregate::onConfig(ConfigInput input, Actions& out) {
 			intent_ = Intent::none; // the stop rested (T7)
 			if (heldFault_) {       // and a fault held during it fails the node before its rest is told
 				intent_ = Intent::fail;
-				setFailure(std::move(*heldFault_), true); // a stop only rests a node that had rested
+				// Whether it had rested is the configuration's when the fault came: a stop asked before the first drive
+				// rests a node that never ran, whose failure waits the longest (docs/architecture.md#recovery).
+				setFailure(std::move(*heldFault_), heldFaultAfterRest_);
 				heldFault_.reset();
 			}
 		}
@@ -1277,6 +1279,7 @@ Actions NodeAggregate::holdOrDrop(Fact fact, std::string detail) {
 	// Only the first fault of a stop is held: a later one, or one during any other teardown, is dropped.
 	if (intent_ == Intent::stop && !heldFault_) {
 		heldFault_ = Failure{failureCodeFor(fact, config_.rested()), std::move(detail)};
+		heldFaultAfterRest_ = config_.rested();
 		return {};
 	}
 	return {Dropped{fact, std::move(detail)}};

@@ -7688,6 +7688,63 @@ TEST_CASE("ear.health-flapping is active once a node failed after running more t
 	f.settle();
 }
 
+TEST_CASE("A node removed while flapping and while waiting says nothing more: its recovery's timers go with it",
+          "[node_host][recovery]") {
+	Fixture f;
+	runningCards(f);
+	for (int i = 0; i < 4; ++i) {
+		unplugged(f);
+		f.timers.advance(*healthOf(f, "motu").retryIn);
+		f.settle();
+		newestCardsReady(f);
+	}
+	REQUIRE(countOf(f.log, "diagnostic motu ear.health-flapping transitions=4 windowMs=600000") == 1);
+	unplugged(f); // a wait pending too
+	REQUIRE(healthOf(f, "motu").state == NodeState::recovering);
+	f.host.nodeRemoved("motu");
+	f.endTurn();
+	f.settle();
+	f.log.clear();
+	f.timers.advance(11min);
+	f.settle();
+	CHECK(std::ranges::none_of(f.log, [](const std::string& line) { return line.find("motu") != std::string::npos; }));
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("A node removed during its wait and added again under its name starts afresh, with no wait and no count",
+          "[node_host][recovery]") {
+	Fixture f;
+	runningCards(f);
+	unplugged(f);
+	REQUIRE(healthOf(f, "motu").state == NodeState::recovering);
+	REQUIRE(healthOf(f, "motu").attempt == 1);
+	f.host.nodeRemoved("motu");
+	f.endTurn();
+	f.settle();
+	auto config = withCards(f.log);
+	config->recovers = RecoveryPolicy{};
+	f.add("motu", config);
+	f.blocks.events.back()->ready();
+	f.settle();
+	REQUIRE(f.cards.events.size() >= 2);
+	newestCardsReady(f);
+	CHECK(healthOf(f, "motu").state == NodeState::running);
+	CHECK(healthOf(f, "motu").attempt == 0);
+	CHECK_FALSE(healthOf(f, "motu").lastFailure.has_value());
+	f.log.clear();
+	f.timers.advance(2s); // the old node's 1 s wait, had it been inherited
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 0); // nothing configured it again
+	CHECK(healthOf(f, "motu").state == NodeState::running);
+	// Its first failure after running is attempt 1 again, 1 s: no count carried over.
+	unplugged(f);
+	CHECK(healthOf(f, "motu").attempt == 1);
+	CHECK(healthOf(f, "motu").retryIn == std::chrono::milliseconds{1000});
+	f.stopAll();
+	f.settle();
+}
+
 TEST_CASE("A companion that misses its readiness deadline is said ear.readiness-missed, before the failure it causes",
           "[node_host][recovery]") {
 	Fixture f;

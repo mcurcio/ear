@@ -467,6 +467,7 @@ private:
 	std::optional<Failure> failure_;
 	bool retryAsked_ = false;
 	std::optional<Failure> heldFault_;
+	bool heldFaultAfterRest_ = false; // whether the configuration had rested when heldFault_ came
 	FailureCode blockLossCode_ = FailureCode::engineRefused;
 	bool olderNode_ = false;
 	bool configuredTold_ = false;

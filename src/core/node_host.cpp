@@ -375,7 +375,13 @@ struct NodeHost::Impl {
 		bool removed() const noexcept { return gone_; }
 		/// Its block exists in the engine, or its making or destruction is still queued (T1: a newer block of its name
 		/// waits for that).
-		void markGone() noexcept { gone_ = true; }
+		/// Gone: nothing of it is told again, so its recovery's timers go with it (docs/architecture.md#recovery).
+		void markGone() noexcept {
+			gone_ = true;
+			recoveryWait_.reset();
+			healthyTimer_.reset();
+			healthFlapTimer_.reset();
+		}
 		bool holdsBlock() const noexcept { return block_ != nullptr || makePending_ || destroyPending_; }
 		/// Its block was leaked on a wedged loop: the block still holds this node as its PortBlockEvents, so the node
 		/// is never freed either.
@@ -2938,7 +2944,11 @@ struct NodeHost::Impl {
 			// and one that replaces another while the node is failed or recovering (its block lost) differs from it.
 			if (health.lastFailure && (!lastFailure_ || newlyFailed || lastFailure_->failure != *health.lastFailure))
 				lastFailure_ = NodeHealth::LastFailure{*health.lastFailure, host_.timers.now()};
-			if (newlyFailed && (before == NodePhase::running || before == NodePhase::reconfiguring))
+			// A change in place is reconfiguring from running or from stopped; only the first had run.
+			if (health.phase == NodePhase::reconfiguring && before != NodePhase::reconfiguring)
+				reconfiguringFromRunning_ = before == NodePhase::running;
+			if (newlyFailed &&
+			    (before == NodePhase::running || (before == NodePhase::reconfiguring && reconfiguringFromRunning_)))
 				failedAfterRunning();
 			tell(composed(health));
 		}
@@ -2951,10 +2961,12 @@ struct NodeHost::Impl {
 		void recoveryTimer(const lc::RecoveryTimer& timer) {
 			switch (timer.kind) {
 			case lc::RecoveryTimer::Kind::wait: {
+				// An input queued behind others may come after a newer wait was armed: it clears only its own.
+				recoveryWaitGeneration_ = timer.generation;
 				recoveryWait_ =
 					host_.timers.after(timer.wait, [&host = host_, serial = serial_, generation = timer.generation] {
 						host.inputFor(serial, [generation](Node& node) {
-							node.recoveryWait_.reset();
+							if (node.recoveryWaitGeneration_ == generation) node.recoveryWait_.reset();
 							node.feed(node.aggregate_.recoveryWaitEnded(generation));
 						});
 					});
@@ -2970,10 +2982,11 @@ struct NodeHost::Impl {
 				recoveryWait_.reset();
 				break;
 			case lc::RecoveryTimer::Kind::healthy:
+				healthyGeneration_ = timer.generation;
 				healthyTimer_ =
 					host_.timers.after(timer.wait, [&host = host_, serial = serial_, generation = timer.generation] {
 						host.inputFor(serial, [generation](Node& node) {
-							node.healthyTimer_.reset();
+							if (node.healthyGeneration_ == generation) node.healthyTimer_.reset();
 							node.feed(node.aggregate_.recoveryHealthy(generation));
 						});
 					});
@@ -3020,6 +3033,7 @@ struct NodeHost::Impl {
 		}
 
 		void healthFlapCheck() {
+			if (gone_) return; // no record names a node after its gone
 			const auto now = host_.timers.now();
 			pruneHealthFailures(now);
 			const auto quiet = now - healthLastAbove_;
@@ -5683,7 +5697,10 @@ struct NodeHost::Impl {
 		static constexpr std::size_t healthFlapsAbove = 3;
 		static constexpr std::chrono::minutes healthFlapWindow{10};
 		std::unique_ptr<Timer> recoveryWait_;
+		std::uint64_t recoveryWaitGeneration_ = 0; // the generation recoveryWait_ was armed for
 		std::unique_ptr<Timer> healthyTimer_;
+		std::uint64_t healthyGeneration_ = 0;
+		bool reconfiguringFromRunning_ = false; // the change in place now told began from running
 		std::optional<NodeHealth::LastFailure> lastFailure_;
 		std::deque<std::chrono::steady_clock::time_point> healthFailures_;
 		std::chrono::steady_clock::time_point healthLastAbove_{};

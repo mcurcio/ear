@@ -279,6 +279,38 @@ TEST_CASE("A rule broken in a change fails the node lost", "[reconfigure]") {
 	CHECK_FALSE(fellBackReason(h.node()));
 }
 
+TEST_CASE("ear.health-flapping counts a failed change in place only when the change began from running",
+          "[reconfigure][recovery]") {
+	reset({.answer = Script::Answer::breakRule});
+	auto owned = running();
+	auto& h = *owned;
+	const auto flapping = [&h] {
+		return std::ranges::count_if(h->diagnostics(), [](const testing::SeenDiagnostic& seen) {
+			return seen.code == "ear.health-flapping" && seen.active;
+		});
+	};
+	SECTION("from stopped: the node never ran, so nothing is counted") {
+		REQUIRE(h.stop() == LifecycleReply{LifecycleApplied::stop});
+		REQUIRE(h->phase() == "stopped");
+		for (int i = 0; i < 5; ++i) {
+			h.change({{"gain", 10 + i}});
+			REQUIRE(h->phase() == "recovering");
+			h->advance(*h->health().retryIn);
+			REQUIRE(h->phase() == "stopped"); // the stop held, the attempt rests stopped
+		}
+		CHECK(flapping() == 0);
+	}
+	SECTION("from running: each counts, and the fourth makes it active") {
+		for (int i = 0; i < 4; ++i) {
+			h.change({{"gain", 10 + i}});
+			REQUIRE(h->phase() == "recovering");
+			h->advance(*h->health().retryIn);
+			REQUIRE(h->phase() == "running");
+		}
+		CHECK(flapping() == 1);
+	}
+}
+
 TEST_CASE("Holds are acknowledged before the commit point and faded back in after it", "[reconfigure][hold]") {
 	reset();
 	auto owned = running(manual());

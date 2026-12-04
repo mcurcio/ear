@@ -2509,6 +2509,21 @@ TEST_CASE("A failure while reconfiguring, or held during a stop, came after the 
 		CHECK(p.health().retryIn == 1s);
 		CHECK(p.health().wanted == Wanted::stopped);
 	}
+	SECTION("held during a stop asked before the first drive: it never rested, so the longest wait") {
+		Probe p;
+		p.add({.recovery = RecoveryPolicy{}});
+		p.take(p.node.blockReady());
+		p.take(p.node.resourcesReady());
+		REQUIRE(p.node.configuration().state() == ConfigState::arming);
+		p.take(p.node.stop());
+		p.take(p.node.fault(Fact::engine, "card gone"));
+		REQUIRE(p.node.heldFault() == Failure{FailureCode::engineRefused, "card gone"});
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::recovering);
+		CHECK(p.health().reason == Failure{FailureCode::engineRefused, "card gone"});
+		CHECK(p.health().retryIn == 60s);
+		CHECK(p.health().wanted == Wanted::stopped);
+	}
 }
 
 TEST_CASE("A minute running unbroken resets the count and the wait, and a stale minute resets nothing",
