@@ -520,6 +520,46 @@ TEST_CASE("With airplay2 and nqptp running, an airplay node lists _raop._tcp and
 	REQUIRE(status == 0);
 }
 
+TEST_CASE("An airplay node whose shairport-sync is killed after it ran fails lost and tries again by itself a second "
+          "later, running again with a new shairport-sync",
+          "[system][airplay][recovery]") {
+	TempDirectory directory;
+	writeGraph(directory);
+	Ear ear(directory, {"node kitchen running"});
+	ChildProcess& process = ear.process();
+	// The program is ear's child: setpriv, which executes shairport-sync in its place (docs/writing-a-node-type.md#programs),
+	// so either name is the one process.
+	const auto programOf = [&] {
+		std::vector<pid_t> found;
+		const std::string parent = ") parent " + std::to_string(process.pid());
+		for (const std::string& entry : processesOf(process.pid(), "shairport-sync"))
+			if (entry.ends_with("(shairport-sync" + parent) || entry.ends_with("(setpriv" + parent))
+				found.push_back(static_cast<pid_t>(std::stol(entry)));
+		return found;
+	};
+	const std::vector<pid_t> before = programOf();
+	INFO("ear (" << process.pid() << ") printed:\n" << process.output());
+	REQUIRE(before.size() == 1);
+	const std::optional<pid_t> first = before.front();
+	const std::size_t from = process.records().size();
+	::kill(*first, SIGKILL);
+	const auto lost = process.waitForLineStartingWith("node kitchen failed lost: ", deadline);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(lost);
+	CHECK(lost->find("shairport-sync was killed by signal 9") != std::string::npos);
+	// It had run, so the cause is likely passing: the shortest wait (docs/architecture.md#recovery).
+	CHECK(process.waitForLineStartingWith("node kitchen recovering in 1s (attempt 1): ", deadline));
+	CHECK(process.waitForLine("node kitchen starting: recovery attempt 1", deadline));
+	const auto running = process.waitForRecord(
+		[](const json& r) { return r.value("msg", "") == "node kitchen running"; }, deadline, from);
+	INFO("ear printed:\n" << process.output());
+	REQUIRE(running);
+	const std::vector<pid_t> now = programOf();
+	REQUIRE(now.size() == 1);
+	CHECK(now.front() != *first);
+	REQUIRE(ear.stop() == 0);
+}
+
 TEST_CASE("With airplay2 and no nqptp, an airplay node fails start-failed in shairport-sync's own words",
           "[system][airplay][nqptp]") {
 	TempDirectory directory;
