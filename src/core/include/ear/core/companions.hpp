@@ -26,6 +26,7 @@
 #include "ear/core/node_type.hpp"
 #include "ear/core/rtp_receiver.hpp"
 #include "ear/core/sound_card.hpp"
+#include "ear/core/status_declarations.hpp"
 namespace ear {
 
 // ---- What a type asks for (CreateOf::attach) ----
@@ -185,6 +186,14 @@ public:
 	/// As lost, when what ended it was ear's own bug in one of its callbacks (docs/architecture.md#faults-by-owner): the
 	/// node fails lost with `detail` (internalErrorDetail's) rather than engine-refused. At most once, instead of lost.
 	virtual void faulted(std::string detail) { lost(std::move(detail)); }
+	/// A fact its kind tells about itself, now `value`: told whenever it changes, and once with its first value. The
+	/// framework copies it into the node's writer::companion field that names this companion's bank and the fact, if
+	/// there is one (docs/writing-a-node-type.md#status-fields). Only an RTP receiver tells one (receiving); the default
+	/// hears nothing.
+	virtual void told(CompanionFact fact, bool value) {
+		static_cast<void>(fact);
+		static_cast<void>(value);
+	}
 
 protected:
 	~EngineCompanionEvents() = default;

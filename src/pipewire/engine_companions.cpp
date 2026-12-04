@@ -60,6 +60,9 @@ private:
 		if (state_ == State::opening) link(nodeId);
 	}
 	void failed(std::string detail) override { fail(std::move(detail)); }
+	void told(CompanionFact fact, bool value) override {
+		if (state_ != State::failing && state_ != State::lost) events_.told(fact, value);
+	}
 
 	/// One link per channel, the engine companion and the block each by its global id (never the block's node.name: an
 	/// older block of the name may still be going, docs/architecture.md#phases-states-and-what-is-wanted), each port by

@@ -50,7 +50,7 @@ template <class Handle> consteval Writer loop(Handle) {
 	static_assert(isLoopHandle<Handle>, "writer::loop takes a loop handle");
 	return Writer{Writer::Kind::loop, Handle::name};
 }
-inline constexpr Writer companion{Writer::Kind::companion};
+// writer::companion(bank, fact) is type_spec.hpp's: it takes a bank handle.
 } // namespace writer
 
 /// A choice field's value, made at compile time by the field (`connection("connected")`), so a misspelt value does not

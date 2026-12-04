@@ -46,7 +46,7 @@ Each step builds and passes the whole suite alone, and changes the library docs 
 | **R3** (done) | The wire: feature `recovery`; `node.state`'s `attempt`, `retryInMs`, `lastFailure`; cause `recovery`; the type schema's `recovery`; `docs/control-port.md`, `test/protocol/`, `src/control/` and `web/src/protocol.ts` in one commit | Yes, for clients |
 | **R4** (done) | The editor: `recovering`'s style, the countdown line, its actions, the polite announcement | Yes |
 | **R5** (done) | The system tests of section 5 (a card staying `failed` until asked, with `recovery::none` built in R2) | — |
-| **R6** | `writer::companion` and its first user, `rtp`'s `receiving` (3.5), with `cleanup.sec` measured [U] | Yes: `rtp`'s status gains `receiving` |
+| **R6** (done) | `writer::companion` and its first user, `rtp`'s `receiving` (3.5), with `cleanup.sec` measured [U] | Yes: `rtp`'s status gains `receiving` |
 | **R7** | Words: this page deleted, what lasts in the library docs | — |
 
 *Found building R1 and R2:* a config written without a spec (which only a test makes) never recovers unless it says
@@ -78,6 +78,15 @@ after it ran is cheapest as an `airplay` node whose program is killed (AirPlay 1
 has no knob a test could shorten without giving an operator one too, so the `rtp` test pays its minute. `sendspin`'s
 server going away is proven status, not a failure, by `sendspin_streams_test.cpp`'s "A server lost mid-stream leaves the
 node running ...", unchanged.
+
+*Found building R6:* a companion's field is `writer::companion(bank, fact)`: a closed list of facts
+(`CompanionFact`, `receiving` its one member), told by the engine companion through `EngineCompanionEvents::told` and
+copied by NodeHost through the configuration's channel as a loop's write is, so the status view, its pace and
+`ear.status-flapping` see it as any other. Every fact is a flag. `cleanup.sec` is 1, the least: the module arms its
+timer with whole seconds alone, so 0 would disarm it and `rtp.receiving` would never turn false; a standby only flips
+the property, since ear does not set `stream.may-pause`. Measured: false 1.0 s after the last packet in the engine
+test and 2.0 s in the system test. The module says it receives before any packet arrives, so a node with no sender
+reads `receiving` for up to two seconds after its receiver starts.
 
 ## 1. The maintainer's words that bind this slice
 

@@ -501,22 +501,19 @@ TEST_CASE("Every property ear sets is held by PipeWire as the property table say
 	Held streamRows;
 	for (const PropertyRow& row : engineProperties)
 		if (row.home == Home::rtpStream) streamRows[std::string(row.key)] = row.value;
-	const Held receiverExpected{{"source.ip", "0.0.0.0"},
-	                            {"source.port", number(udpPort)},
-	                            {"sess.latency.msec", "100"},
-	                            {"audio.format", "S24BE"},
-	                            {"audio.rate", rate},
-	                            {"audio.channels", "2"},
-	                            {"audio.position", "[ AUX0 AUX1 ]"},
-	                            {"node.name", "fpp.rtp"},
-	                            {"node.description", "fpp.rtp"},
+	const Held receiverExpected{{"source.ip", "0.0.0.0"},     {"source.port", number(udpPort)},
+	                            {"sess.latency.msec", "100"}, {"cleanup.sec", "1"},
+	                            {"audio.format", "S24BE"},    {"audio.rate", rate},
+	                            {"audio.channels", "2"},      {"audio.position", "[ AUX0 AUX1 ]"},
+	                            {"node.name", "fpp.rtp"},     {"node.description", "fpp.rtp"},
 	                            {"media.name", "fpp.rtp"}};
 	// The receiver's node holds most arguments; source.ip and source.port as rtp.source.*; remote.name (the module's
-	// connection) and stream.props (the node's own properties, read below) only the module's arguments hold.
+	// connection), cleanup.sec (the module's own timer) and stream.props (the node's own properties, read below) only the
+	// module's arguments hold.
 	instances[Home::rtpReceiver].push_back({"fpp.rtp",
 	                                        *receiverNode,
 	                                        receiverExpected,
-	                                        {"remote.name", "stream.props"},
+	                                        {"remote.name", "cleanup.sec", "stream.props"},
 	                                        {{"source.ip", "rtp.source.ip"}, {"source.port", "rtp.source.port"}}});
 	instances[Home::rtpReceiver].push_back({"rtp-source's arguments", *rtpArguments, receiverExpected});
 	// The module gets the table's receiver arguments and nothing else.

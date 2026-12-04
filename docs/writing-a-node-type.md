@@ -442,8 +442,13 @@ Each field has one **writer**: `writer::loop(handle)`, one of the spec's own loo
 compile when a field names another), which writes it through `Report` from that loop's thread;
 `writer::rt`, the node's code on the realtime thread (a flag, number, decimal or choice, one atomic
 word each, never a text; at most 64 per type; written through `Io`,
-[below](#reporting-from-the-code)); or `writer::companion`, a companion kind's adapter (not built
-yet). A library thread with something to report posts to the loop that owns the
+[below](#reporting-from-the-code)); or `writer::companion(bank, fact)`, the engine companion on one
+of the spec's inside banks, whose `fact` (a `CompanionFact`) the framework copies into the field each
+time the companion tells it. The field is a flag, as every fact is; neither Report nor `Io` writes it
+(it does not compile). An engine companion's kind tells its facts through
+`EngineCompanionEvents::told`; only the RTP receiver tells one, `receiving` (`rtp`'s field:
+[node-types.md](node-types.md#rtp)), and a bank whose companion tells none leaves its field at its
+initial value. A library thread with something to report posts to the loop that owns the
 field.
 
 A field belongs to the configuration: the framework keeps the node's **status view**, every field at

@@ -266,6 +266,29 @@ bool toldStopping(Harness& harness) {
 }
 } // namespace
 
+TEST_CASE("Rtp: receiving is what its receiver tells, a status the framework copies, never its health",
+          "[rtp][status]") {
+	auto harness = runningOk(settingsWith());
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false)); // nothing told yet: its initial value
+	harness->told("from_rtp", ear::CompanionFact::receiving, true);
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(true));
+	harness->told("from_rtp", ear::CompanionFact::receiving, false);
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
+	// No sender is not a failure: the node runs on, silent.
+	CHECK(harness.phase() == "running");
+	// A restart makes a new receiver and puts the field back to its initial value until that one tells.
+	harness->told("from_rtp", ear::CompanionFact::receiving, true);
+	harness.drain();
+	REQUIRE(harness.restart().has_value());
+	harness.ready(rtp::fromRtp);
+	harness.drain();
+	CHECK(harness.phase() == "running");
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
+}
+
 TEST_CASE("Rtp: a port changed in place replaces the receiver make-before-break, stream held until the new one is "
           "ready, the old one destroyed then",
           "[rtp][reconfigure]") {

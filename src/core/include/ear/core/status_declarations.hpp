@@ -21,14 +21,21 @@ std::string_view severityName(EventSeverity severity) noexcept; // "info" | "war
 enum class ValueKind { flag, wholeNumber, decimal, choice, text };
 std::string_view valueKindName(ValueKind kind) noexcept; // "flag" | "wholeNumber" | "decimal" | "choice" | "text"
 
+/// A fact an engine companion kind tells about itself, which a writer::companion field copies
+/// (docs/writing-a-node-type.md#status-fields). Each is a flag. `receiving`: an RTP receiver hears packets.
+enum class CompanionFact { receiving };
+
 namespace writer {
 /// Who writes a status field: the node's code on the realtime thread (through Io:
 /// docs/writing-a-node-type.md#reporting-from-the-code), one of the spec's loops
-/// (through Report, from that loop's thread), or a companion kind's adapter (slice 8).
+/// (through Report, from that loop's thread), or the framework, copying a fact the engine companion on one of the
+/// spec's inside banks tells.
 struct Writer {
 	enum class Kind { rt, loop, companion };
 	Kind kind;
-	std::string_view loop = {}; // Kind::loop: the loop's name
+	std::string_view loop = {};                    // Kind::loop: the loop's name
+	std::string_view bank = {};                    // Kind::companion: the inside bank its companion joins
+	CompanionFact fact = CompanionFact::receiving; // Kind::companion: the fact it copies
 };
 } // namespace writer
 

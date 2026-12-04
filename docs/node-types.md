@@ -904,6 +904,11 @@ node rtp fpp { address "0.0.0.0"; port 5004; format "L24"; channels 2; rate 48kh
   A host name is refused because looking it up blocks the main loop (15 s for `fpp.local` once).
 - **No packets is not a failure.** With no sender the node is `running` and silent (its meters show
   it). A sender that restarts (a new SSRC) is heard again.
+- **Status:** `receiving` (a flag, on the node's box): whether packets arrive, the receiver's own
+  word, copied by the framework ([writing-a-node-type.md](writing-a-node-type.md#status-fields)).
+  It turns `false` between one and two seconds after the last packet, and `true` at the next. A
+  receiver starts out saying it receives, before any packet, so a node with no sender reads
+  `receiving` for up to two seconds after it starts ([engine.md](engine.md#rtp-receivers)).
 - **One node per UDP port.** The port is the node's [claim](writing-a-node-type.md#claims), judged
   before its receiver is made. A second `rtp` node on it fails at once,
   `node fpp2 failed start-failed: cannot bind UDP port 5004: held by node fpp`, even when the two
@@ -911,8 +916,9 @@ node rtp fpp { address "0.0.0.0"; port 5004; format "L24"; channels 2; rate 48kh
   program holds fails the node at once with the kernel's reason,
   `node fpp failed start-failed: cannot bind UDP port 5004: Address already in use`; on a multicast
   `address`, a program that shares the port with `SO_REUSEADDR` (a monitor listening to the group)
-  is left to share it, as PipeWire's receiver would ([engine.md](engine.md#rtp-receivers)). Free the port,
-  then `node.start` or `node.restart` retries it. A node removed and another added on its port in one
+  is left to share it, as PipeWire's receiver would ([engine.md](engine.md#rtp-receivers)). Free the port
+  and the node runs at its next attempt, which comes 60 s after it failed
+  ([architecture.md](architecture.md#recovery)), or at once on `node.start` or `node.restart`. A node removed and another added on its port in one
   edit, or two nodes swapping ports, wait for the old one to let go (`ear.claim-wait`, `waitingFor`
   `claim`), then run.
 - **A program that takes the port after ear checked it** (between the claim's probe and the

@@ -125,6 +125,8 @@ inline constexpr std::string_view receiverChannels =
 	"L24 at the graph rate: channel 1 reaches from_rtp.1 and channel 2 from_rtp.2";
 inline constexpr std::string_view receiverResamples = "L16 sent at 44100 into the 48000 graph is resampled";
 inline constexpr std::string_view receiverSsrc = "A sender that restarts with a new SSRC is heard again";
+inline constexpr std::string_view receiverReceiving =
+	"A receiver tells receiving once packets arrive, and not receiving within two cleanup ticks of the last";
 inline constexpr std::string_view receiverBuffer =
 	"A real receiver's buffer beyond from_rtp reaches stream whole: the told capture latency's least and most are "
 	"both the buffer once the receiver is linked and reports its own";
@@ -194,6 +196,7 @@ inline constexpr std::array engineProperties = std::to_array<PropertyRow>({
 	{Home::rtpReceiver, "sess.latency.msec", "the rtp node's latencyMs", "latency-per-bank-pair",
      pinned::receiverBuffer},
 	{Home::rtpReceiver, "sess.ignore-ssrc", "true", "rtp-receivers", pinned::receiverSsrc},
+	{Home::rtpReceiver, "cleanup.sec", "1", "rtp-receivers", pinned::receiverReceiving},
 	{Home::rtpReceiver, "audio.format", "S16BE or S24BE", "rtp-receivers", pinned::receiverResamples},
 	{Home::rtpReceiver, "audio.rate", "the rtp node's rate", "rtp-receivers", pinned::receiverResamples},
 	{Home::rtpReceiver, "audio.channels", "the bank's channel count", "rtp-receivers", pinned::receiverChannels},

@@ -50,6 +50,12 @@ public:
 	/// here.
 	virtual std::string_view faultNode() const noexcept = 0;
 	virtual void faulted(std::string_view callback, std::string_view detail) = 0;
+	/// A fact of the body's kind, read from its node (EngineCompanionEvents::told): passed on while the companion has
+	/// not failed. A body whose kind tells none never calls it.
+	virtual void told(CompanionFact fact, bool value) {
+		static_cast<void>(fact);
+		static_cast<void>(value);
+	}
 
 protected:
 	~CompanionBodyEvents() = default;

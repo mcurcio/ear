@@ -109,6 +109,18 @@ template <class T> inline constexpr bool isBankHandle = false;
 template <spec_detail::BankName Name, Direction Dir, PortBank::Reach Reach>
 inline constexpr bool isBankHandle<BankHandle<Name, Dir, Reach>> = true;
 
+namespace writer {
+/// The engine companion on inside bank `Bank` (one of the spec's banks: TypeSpec checks it), its fact `fact` copied into
+/// the field by the framework each time the companion tells it; nothing else writes the field
+/// (docs/writing-a-node-type.md#status-fields).
+template <class Bank> consteval Writer companion(Bank, CompanionFact fact) {
+	static_assert(isBankHandle<Bank>, "writer::companion takes a bank handle");
+	static_assert(Bank::reach == PortBank::Reach::inside,
+	              "writer::companion names an inside bank, where a companion joins");
+	return Writer{.kind = Writer::Kind::companion, .bank = Bank::name, .fact = fact};
+}
+} // namespace writer
+
 namespace bank {
 /// A routable output bank: routes name its ports ("<bank>.<member>").
 template <spec_detail::BankName Name>
@@ -182,6 +194,22 @@ inline constexpr std::chrono::milliseconds reconfigureDeadlineLeast = std::chron
 inline constexpr std::chrono::milliseconds reconfigureDeadlineMost = std::chrono::seconds(60);
 
 namespace spec_detail {
+/// Whether each writer::companion field of `Fields` is a flag, as every companion fact is.
+template <class Fields> consteval bool companionWritersFlags() {
+	for (const StatusDeclaration* field : Fields::declared)
+		if (field->writer.kind == writer::Writer::Kind::companion && field->kind != ValueKind::flag) return false;
+	return true;
+}
+/// Whether each writer::companion field of `Fields` names a bank of `BankList`.
+template <class Fields, class BankList> consteval bool companionWritersKnown() {
+	for (const StatusDeclaration* field : Fields::declared) {
+		if (field->writer.kind != writer::Writer::Kind::companion) continue;
+		if (std::ranges::none_of(BankList::declared,
+		                         [&](const BankDeclaration& bank) { return bank.name == field->writer.bank; }))
+			return false;
+	}
+	return true;
+}
 /// Whether each writer::loop field of `Fields` names a loop of `LoopList`.
 template <class Fields, class LoopList> consteval bool loopWritersKnown() {
 	for (const StatusDeclaration* field : Fields::declared) {
@@ -216,6 +244,10 @@ struct TypeSpec {
 	              "(docs/writing-a-node-type.md#change-marks)");
 	static_assert(spec_detail::loopWritersKnown<StatusList, LoopList>(),
 	              "a writer::loop status field names one of its spec's loops");
+	static_assert(spec_detail::companionWritersFlags<StatusList>(),
+	              "a writer::companion status field is a flag, as every companion fact is");
+	static_assert(spec_detail::companionWritersKnown<StatusList, BankList>(),
+	              "a writer::companion status field names one of its spec's banks");
 	static_assert(spec_detail::callLoopsKnown<ActionList, LoopList>(), "a call names one of its spec's loops");
 	Settings settings;
 	BankList banks;

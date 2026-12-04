@@ -33,7 +33,7 @@ template <const auto& Spec> class Report {
 	using Events = EventsOf<Spec>;
 
 public:
-	/// Field `Field`, a writer::loop (or writer::companion) field of the spec, now `value`: a flag bool, a number
+	/// Field `Field`, a writer::loop field of the spec, now `value`: a flag bool, a number
 	/// std::int64_t, a decimal double, a choice its Choice (`field("value")`, checked at compile time), a text its text.
 	template <const auto& Field> void set(typename std::remove_cvref_t<decltype(Field)>::Value value) const {
 		checkField<Field>();
@@ -99,6 +99,8 @@ private:
 		static_assert(Fields::template has<Field>, "set takes only its spec's status fields");
 		static_assert(Field.declaration().writer.kind != writer::Writer::Kind::rt,
 		              "a writer::rt field is written by the node's code, through Io, never through Report");
+		static_assert(Field.declaration().writer.kind != writer::Writer::Kind::companion,
+		              "a writer::companion field is written by its companion's fact, never through Report");
 	}
 	template <const auto& Field> void write(StatusValue value) const {
 		handle_->reportStatus(Fields::template indexOf<Field>, std::move(value));

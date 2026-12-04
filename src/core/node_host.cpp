@@ -1362,6 +1362,17 @@ struct NodeHost::Impl {
 			}
 			void lost(std::string detail) override { tell(lc::Fact::engine, std::move(detail)); }
 			void faulted(std::string detail) override { tell(lc::Fact::adapterFaulted, std::move(detail)); }
+			/// A fact of its kind (docs/writing-a-node-type.md#status-fields): copied into the field that names its bank
+			/// and the fact, as the node's own status write, while it is the bank's companion.
+			void told(CompanionFact fact, bool value) override {
+				host_.inputFor(serial_, [generation = generation_, index = index_, id = id_, fact, value](Node& node) {
+					if (!node.current(generation) || node.config_->tearing ||
+					    index >= node.config_->engineCompanions.size() || !node.config_->engineCompanions[index] ||
+					    node.config_->engineCompanions[index]->id() != id)
+						return;
+					node.companionTold(node.config_->engineAsks[index].target.insideBank, fact, value);
+				});
+			}
 
 		private:
 			void tell(lc::Fact fact, std::string detail) {
@@ -2765,6 +2776,19 @@ struct NodeHost::Impl {
 		}
 
 		/// The configuration of this generation is the current one.
+		/// The configuration's writer::companion field for `bank`'s companion and `fact`, now `value`: through the
+		/// configuration's channel, as a loop's write is, so the status view, its pace and ear.status-flapping see it as
+		/// any other (docs/writing-a-node-type.md#status-fields). A fact no field copies is heard and dropped.
+		void companionTold(const std::string& bank, CompanionFact fact, bool value) {
+			if (!config_ || !config_->channel || !config_->config) return;
+			const std::span<const StatusDeclaration* const> fields = config_->config->statusDeclared();
+			for (std::size_t field = 0; field < fields.size(); ++field) {
+				const writer::Writer& writer = fields[field]->writer;
+				if (writer.kind == writer::Writer::Kind::companion && writer.bank == bank && writer.fact == fact)
+					config_->channel->reportStatus(field, StatusValue(value));
+			}
+		}
+
 		bool current(std::uint64_t generation) const noexcept {
 			return config_ != nullptr && config_->generation == generation;
 		}

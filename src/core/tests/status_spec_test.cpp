@@ -15,6 +15,7 @@ using namespace ear;
 
 constexpr SettingsTable<> table{"probe"};
 constexpr auto out = bank::output<"out">;
+constexpr auto fromWire = bank::insideInput<"from_wire">;
 struct WorkerState {};
 constexpr auto worker = loop::strand<"worker", WorkerState>;
 constexpr auto file = store::file<"key">({.maxBytes = 64});
@@ -28,7 +29,8 @@ constexpr auto streamRate = status::number<"streamRate">(writer::loop(worker), 0
 constexpr auto peakDb = status::decimal<"peakDb">(writer::rt, -90.0, 24.0, "dB", 1).flapsAbove(4, 2000);
 constexpr auto pairingCode = status::text<"pairingCode">(writer::loop(worker), 16).display(Display::callout);
 constexpr auto mode = status::choice<"mode">(writer::loop(worker), connections).initially("listening");
-constexpr auto quiet = status::flag<"quiet">(writer::companion).initially(status::unknown);
+constexpr auto quiet =
+	status::flag<"quiet">(writer::companion(fromWire, CompanionFact::receiving)).initially(status::unknown);
 
 constexpr std::string_view reasons[] = {"attempt-timeout", "pairing-code-mismatch"};
 constexpr auto pairingFailed =
@@ -51,7 +53,7 @@ constexpr TypeSpec logCodesAfterLifecycle{.settings = table,
                                           .lifecycle = {.reconfigureDeadline = std::chrono::seconds(5)},
                                           .logCodes = LogCodes<overrun>{}};
 constexpr TypeSpec whole{.settings = table,
-                         .banks = Banks<out>{},
+                         .banks = Banks<out, fromWire>{},
                          .stores = Stores<file>{},
                          .loops = Loops<worker>{},
                          .lifecycle = {},
@@ -65,7 +67,7 @@ struct Silence {
 	}
 };
 struct Probe {
-	static Members<whole> ports(const CheckedOf<whole>&) { return {out(members("mono"))}; }
+	static Members<whole> ports(const CheckedOf<whole>&) { return {out(members("mono")), fromWire(members("mono"))}; }
 	Configured configure(CreateOf<whole>& cx, const CheckedOf<whole>&) {
 		return cx.applied(Silence{}, cx.state(worker));
 	}
@@ -110,6 +112,10 @@ TEST_CASE("A status field's declaration is what its maker and marks say, with it
 	CHECK(pairingCode.declaration().maxBytes == 16);
 	CHECK(mode.declaration().initial() == StatusValue(std::string("listening")));
 	CHECK(std::holds_alternative<std::monostate>(quiet.declaration().initial()));
+	// A companion's field names its bank and the fact it copies.
+	CHECK(quiet.declaration().writer.kind == writer::Writer::Kind::companion);
+	CHECK(quiet.declaration().writer.bank == "from_wire");
+	CHECK(quiet.declaration().writer.fact == CompanionFact::receiving);
 	STATIC_REQUIRE(connection("connected") == Choice{2});
 }
 

@@ -1463,6 +1463,18 @@ void NodeHarness::lose(std::string_view bank, std::string detail) {
 	impl_->settle();
 }
 
+void NodeHarness::told(std::string_view bank, CompanionFact fact, bool value) {
+	CompanionFake& fake = companion(bank);
+	if (!isEngineKind(fake.kind))
+		throw std::logic_error("the " + std::string(companionKindName(fake.kind)) + " on " + std::string(bank) +
+		                       " tells no fact: only an engine companion does");
+	const auto index = static_cast<std::size_t>(&fake - impl_->companionList.data());
+	EngineCompanionEvents* events = impl_->engineEvents.at(index);
+	if (events == nullptr) throw std::logic_error("no engine companion on " + std::string(bank) + " is alive");
+	events->told(fact, value);
+	impl_->settle();
+}
+
 void NodeHarness::acknowledgeFade() {
 	// As a block not processing: every fade-out waiting ends at zero now.
 	const std::uint64_t acknowledged = impl_->fade.notProcessing();

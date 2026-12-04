@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 
 #include "engine_property_set.hpp"
 #include "module_converter_body.hpp"
@@ -27,6 +28,10 @@ template <> struct ModuleRun<RtpReceiverShape> {
 	                                        .flow = ChannelFlow::nodeToBlock,
 	                                        .nodePort = &channelPort};
 	using Arguments = ModuleArguments<Home::rtpReceiver>;
+	/// The node's own word for whether packets arrive (module-rtp-source.c: "true" while they do, "false" once a
+	/// cleanup.sec tick found none since the last), told as the receiver's fact receiving
+	/// (docs/engine.md#rtp-receivers).
+	static constexpr std::string_view receivingProperty = "rtp.receiving";
 
 	/// The module's arguments, each key from the property table (docs/engine.md#properties-ear-sets says why each): the
 	/// one home of this form. Every value is a number, a closed enum, an RtpAddress or the engine node's name
@@ -45,6 +50,7 @@ template <> struct ModuleRun<RtpReceiverShape> {
 			.add(property<Home::rtpReceiver>("sess.media"), "\"audio\"")
 			.add(property<Home::rtpReceiver>("sess.latency.msec"), std::to_string(shape.latencyMs))
 			.add(property<Home::rtpReceiver>("sess.ignore-ssrc"), "true")
+			.add(property<Home::rtpReceiver>("cleanup.sec"), "1")
 			.add(property<Home::rtpReceiver>("audio.format"),
 		         shape.encoding == RtpEncoding::l24 ? "\"S24BE\"" : "\"S16BE\"")
 			.add(property<Home::rtpReceiver>("audio.rate"), std::to_string(shape.rate.hz()))
