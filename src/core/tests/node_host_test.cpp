@@ -7540,6 +7540,127 @@ TEST_CASE("A start, a restart or a change of a key that is not live skips the wa
 	f.settle();
 }
 
+TEST_CASE("A recovery attempt whose wait ends while the data loop does not answer is held, waiting for data-loop, "
+          "and made at the first beat that says it answers",
+          "[node_host][recovery]") {
+	Fixture f;
+	auto rec = failing(f.log);
+	f.add("rec", rec);
+	f.blocks.events.at(0)->ready();
+	f.settle();
+	REQUIRE(healthOf(f, "rec").state == NodeState::recovering);
+	f.log.clear();
+
+	f.host.dataLoopAnswers(false); // a beat found last beat's ping unanswered: a node's cycle holds the data thread
+	f.timers.advance(60s);
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 0); // its configure would wait on the data loop
+	NodeHealth h = healthOf(f, "rec");
+	CHECK(h.state == NodeState::recovering);
+	CHECK(h.attempt == 1);
+	CHECK(h.waitingFor == std::vector<WaitingFor>{{WaitingFor::Kind::dataLoop}}); // the phase has lasted 60 s
+
+	f.timers.advance(10min); // however long the loop holds, nothing is made
+	f.host.dataLoopAnswers(false);
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 0);
+
+	f.host.dataLoopAnswers(true);
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 1);
+	CHECK(std::ranges::count(f.listener.phases("rec"), "configuring (recovery)") == 1);
+	h = healthOf(f, "rec");
+	CHECK(h.attempt == 2);
+	CHECK(h.waitingFor.empty());
+	f.host.dataLoopAnswers(true); // a beat that says it again makes nothing more
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 1);
+
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("A wait that ends while the data loop answers is not held, and a held attempt shows its wait only once the "
+          "phase lasted 2 s",
+          "[node_host][recovery]") {
+	Fixture f;
+	runningCards(f); // fails after it rested: its first wait is 1 s
+	unplugged(f);
+	REQUIRE(healthOf(f, "motu").retryIn == 1s);
+	f.log.clear();
+	SECTION("answering") {
+		f.host.dataLoopAnswers(true);
+		f.timers.advance(1s);
+		f.settle();
+		CHECK(f.cards.events.size() == 4); // configured again: its two cards asked anew
+	}
+	SECTION("not answering") {
+		f.host.dataLoopAnswers(false);
+		f.timers.advance(1s);
+		f.settle();
+		CHECK(f.cards.events.size() == 2);
+		CHECK(healthOf(f, "motu").waitingFor.empty()); // recovering for 1 s: waits are shown from 2 s
+		f.timers.advance(1s);
+		f.settle();
+		CHECK(healthOf(f, "motu").waitingFor == std::vector<WaitingFor>{{WaitingFor::Kind::dataLoop}});
+		f.host.dataLoopAnswers(true);
+		f.settle();
+		CHECK(f.cards.events.size() == 4);
+	}
+	f.stopAll();
+	f.settle();
+}
+
+TEST_CASE("A held attempt is never made once a start skipped it, the node was removed or the wedge was judged",
+          "[node_host][recovery]") {
+	Fixture f;
+	auto rec = failing(f.log);
+	f.add("rec", rec);
+	f.blocks.events.at(0)->ready();
+	f.settle();
+	f.host.dataLoopAnswers(false);
+	f.timers.advance(60s);
+	f.settle();
+	REQUIRE(healthOf(f, "rec").waitingFor == std::vector<WaitingFor>{{WaitingFor::Kind::dataLoop}});
+	f.log.clear();
+	SECTION("a start, the operator's word, is not held") {
+		CHECK(replyText(f.host.start("rec")) == "retry");
+		f.settle();
+		CHECK(countOf(f.log, "configure 44100") == 1);
+		CHECK(healthOf(f, "rec").attempt == 2); // it failed again: a new wait, not the held attempt
+		f.log.clear();
+		f.host.dataLoopAnswers(true);
+		f.settle();
+		CHECK(countOf(f.log, "configure 44100") == 0);
+		f.stopAll();
+		f.settle();
+	}
+	SECTION("removed") {
+		f.host.nodeRemoved("rec");
+		f.settle();
+		f.host.dataLoopAnswers(true);
+		f.settle();
+		CHECK(countOf(f.log, "configure 44100") == 0);
+		f.stopAll();
+		f.settle();
+	}
+	SECTION("the wedge judged") {
+		addRunning(f, "amp", std::make_shared<OutputConfig>(f.log));
+		f.blocks.hold = true; // the data loop runs no invoke from here on
+		f.host.nodeRemoved("amp");
+		f.timers.advance(100ms);
+		f.timers.advance(5s); // amp's silence overdue: wedged
+		REQUIRE(countOf(f.log, "engine diagnostic ear.data-loop-wedged ms=5000") == 1);
+		f.log.clear();
+		f.host.dataLoopAnswers(true);
+		f.settle();
+		CHECK(countOf(f.log, "configure 44100") == 0);
+		CHECK(healthOf(f, "rec").state == NodeState::failed);
+		f.stopAll();
+		f.endTurn();
+	}
+}
+
 TEST_CASE("A retune of a recovering node starts nothing and skips no wait", "[node_host][recovery]") {
 	Fixture f;
 	auto rec = failing(f.log);

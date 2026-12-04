@@ -177,6 +177,8 @@ function waitingWords(waits: WaitingFor[]): string {
         return `its claim ${wait.name ?? ""}`.trimEnd();
       case "program":
         return `its program ${wait.name ?? ""}`.trimEnd();
+      case "data-loop":
+        return "the data loop";
       default:
         return wait.name !== undefined ? `${wait.kind} ${wait.name}` : wait.kind;
     }
@@ -302,11 +304,13 @@ export function describeHealth(node: GraphNode, seenMs: number = Infinity, retry
       // Waiting to try again by itself: Start tries now (a retry, the wait skipped), as Restart does; Stop makes the
       // attempt rest stopped (it still configures, then rests), and once asked the line says so; it has no
       // configuration, so no type action (actions.ts).
+      // An attempt held until the data loop answers says so (waitingFor data-loop).
       const detail = node.reason?.detail;
       const rests = willRest ? ", then rests stopped" : "";
+      const held = waits.length > 0 ? `, ${waitingWords(waits)}` : "";
       return {
         word,
-        line: `${retryWords(node, seenMs, retryLeftMs)}${rests}${detail !== undefined ? `: ${detail}` : ""}`,
+        line: `${retryWords(node, seenMs, retryLeftMs)}${held}${rests}${detail !== undefined ? `: ${detail}` : ""}`,
         actions: {
           start: { enabled: true, why: "try now" },
           stop: willRest ? off("its attempt will rest stopped") : { enabled: true, why: "its attempt rests stopped" },

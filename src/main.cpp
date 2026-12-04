@@ -138,11 +138,13 @@ private:
 /// The main loop's heartbeat (docs/architecture.md#bounds-the-wedged-data-loop-and-the-watchdog): a main-loop timer
 /// that beats the watchdog every 100 ms, armed again each time it runs. Its first beat arms the watchdog, so boot
 /// before the loop runs is no stall. Each beat also ticks the counters' pacer, which reads them there rather than on a
-/// wake-up of its own (docs/engine.md#reporting-the-counters).
+/// wake-up of its own (docs/engine.md#reporting-the-counters), and pings the data loop, telling NodeHost whether it
+/// answered the beat before's, which a recovery attempt waits for (docs/architecture.md#recovery).
 class Heartbeat {
 public:
-	Heartbeat(ear::Timers& timers, ear::output::StallWatch& watch, ear::CounterWatch& counters)
-		: timers_(timers), watch_(watch), counters_(counters) {
+	Heartbeat(ear::Timers& timers, ear::output::StallWatch& watch, ear::CounterWatch& counters,
+	          ear::pipewire::Engine& engine, ear::NodeHost& nodes)
+		: timers_(timers), watch_(watch), counters_(counters), engine_(engine), nodes_(nodes) {
 		arm();
 	}
 
@@ -151,12 +153,15 @@ private:
 		timer_ = timers_.after(std::chrono::milliseconds(100), [this] {
 			watch_.beat();
 			counters_.tick();
+			nodes_.dataLoopAnswers(engine_.pingDataLoop());
 			arm();
 		});
 	}
 	ear::Timers& timers_;
 	ear::output::StallWatch& watch_;
 	ear::CounterWatch& counters_;
+	ear::pipewire::Engine& engine_;
+	ear::NodeHost& nodes_;
 	std::unique_ptr<ear::Timer> timer_;
 };
 
@@ -555,7 +560,7 @@ int main(int argc, char** argv) {
 	// The counters' reports (docs/engine.md#reporting-the-counters): read at the heartbeat, told to the wire and to
 	// standard output.
 	ear::CounterWatch counterWatch(mainLoop, *engine, nodes, format);
-	Heartbeat heartbeat(mainLoop, stallWatch, counterWatch); // not const: its timer re-arms itself
+	Heartbeat heartbeat(mainLoop, stallWatch, counterWatch, *engine, nodes); // not const: its timer re-arms itself
 
 	// Observers hear each change before the subscribers act on it, so a client gets node.added
 	// before the node.state it causes.

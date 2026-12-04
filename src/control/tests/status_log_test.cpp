@@ -494,6 +494,15 @@ std::vector<std::function<void(StatusLog&, Lines&)>> fixtureCalls() {
 			log.nodeChanged(told);
 		},
 		[](StatusLog& log, Lines&) {
+			// Its wait ended while the data loop did not answer: the attempt is held, and 2 s on it says so.
+			paceNow += std::chrono::seconds(2);
+			ear::NodeHealth told = health("desk", NodePhase::recovering, {},
+		                                  FailureReason{FailureReason::Code::engineRefused, "card lost"},
+		                                  {{ear::WaitingFor::Kind::dataLoop}});
+			told.attempt = 3;
+			log.nodeChanged(told);
+		},
+		[](StatusLog& log, Lines&) {
 			ear::NodeCause recovery = cause(Kind::recovery);
 			recovery.attempt = 3;
 			log.nodeChanged(health("desk", NodePhase::configuring, recovery));

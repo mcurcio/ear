@@ -580,6 +580,17 @@ so a drive or fade never waits for a cycle that will not come.
 - **One invoke in flight per block is a requirement.** An unbounded producer of invokes wedges the
   data loop ([below](#the-one-data-loop-and-invokes)).
 
+### The heartbeat's ping
+
+`Engine::pingDataLoop()`, at each main-loop heartbeat, says whether the data loop ran the ping
+posted at the beat before, and posts the next one only if it did: one non-blocking
+`pw_loop_invoke` that bumps an atomic, so at most one is ever in flight and nothing waits.
+`NodeHost::dataLoopAnswers` takes the answer, and a recovery attempt is held while it is false
+([architecture.md](architecture.md#recovery) says why a ping and not the cycle count). Invokes run
+whether or not the graph has cycles (a block PAUSED or a driver gone still runs them,
+[above](#drive-and-fade)), so a quiet graph answers. The first beat answers, and so does one with
+no data loop. The ping is destroyed after the context, whose data loop may still run the last one.
+
 ### Holds and swaps
 
 A change in place ([architecture.md](architecture.md#changes-in-place)) holds outputs silent and

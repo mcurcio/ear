@@ -188,6 +188,9 @@ std::string waitingText(const std::vector<WaitingFor>& waits) {
 		case WaitingFor::Kind::program:
 			one = "its program " + wait.name;
 			break;
+		case WaitingFor::Kind::dataLoop:
+			one = "the data loop";
+			break;
 		}
 		text += (text.empty() ? "" : ", ") + one;
 	}

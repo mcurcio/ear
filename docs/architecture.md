@@ -1076,12 +1076,16 @@ wait on a main-loop timer, so one node's backoff never delays another's.
 - **Never recovering**: a node whose block was lost (final), a disabled node, and every node once
   the data loop is wedged. A failed node whose policy or spent cap means no attempt of its own will
   come says so on the wire (`waitsForStart`, [control-port.md](control-port.md#node-health)); one
-  with a lost block, or on a wedged loop, does not, since no start retries it. One window is not
-  closed: ear judges the loop wedged only when a barrier is overdue (about 5 s), so an attempt that
-  falls between a node's code hanging on the data thread and that judgment configures, links and
-  invokes into the hung loop, and blocks the main loop for good (only the
-  [watchdog](#bounds-the-wedged-data-loop-and-the-watchdog) says so). An operator's restart had the
-  same window; recovery makes it reachable unasked.
+  with a lost block, or on a wedged loop, does not, since no start retries it.
+- **Held while the data loop does not answer.** An attempt makes blocking invokes into the data
+  loop (a block's make and destroy, links), so one made while a node's code hangs on the data
+  thread would block the main loop for good. Each heartbeat pings the data loop
+  ([engine.md](engine.md#the-heartbeats-ping)); a wait that ends while the last ping went
+  unanswered holds its attempt, the node `recovering` and, once the phase has lasted 2 s, waiting
+  for `data-loop`, and the attempt is made at the first beat that says the loop answers again. A
+  start, a disable, a removal or the wedge's judgment drops the held attempt. `node.start`,
+  `node.restart` and a change are never held: they are the operator's word, and keep the window
+  below.
 - **A type's policy** (`Lifecycle::recovery`,
   [writing-a-node-type.md](writing-a-node-type.md#the-spec)) is `recovery::backoff()` unless the
   type says `recovery::none()` (failed until asked) or `recovery::attempts(n)` (at most `n` in a row,
@@ -1096,7 +1100,17 @@ crashed, a card unplugged), worth trying again soon; one that never started has 
 settings or the host, which a retry every second would only repeat. *Why never giving up is safe:*
 the internal clock always drives and every card follows it ([the timing model](#the-timing-model)),
 and each node's failure and retries are its own ([isolation](#isolation)), so a node that keeps
-failing costs only its own audio. The exceptions declare `recovery::none()`: `card`, whose retry
+failing costs only its own audio. *Why the gate is a ping:* it asks exactly what an attempt needs,
+that the loop runs invokes, and never waits on it (one non-blocking invoke a beat, at most one
+unanswered). The graph's cycle count, which each beat reads already, was rejected: the internal
+clock stops when it drives no node ([engine.md](engine.md#the-internal-clock)), so a graph whose
+only node failed (its block gone) would hold that node's attempt for ever. A blocking invoke was rejected for the hang it guards against. What it
+leaves: a hang that begins after the last answered ping, within one beat (100 ms), still meets an
+attempt, as an operator's restart meets any hang ear has not judged (ear judges the loop wedged only
+when a barrier is overdue, about 5 s, and only the
+[watchdog](#bounds-the-wedged-data-loop-and-the-watchdog) says the main loop then stalled); and a
+hang with no barrier in flight is never judged wedged, so its held node waits for `data-loop` for as
+long as it lasts, which costs that node's audio, not the main loop. The exceptions declare `recovery::none()`: `card`, whose retry
 could stall ear itself ([node-types.md](node-types.md#card) says why), and `file`, whose retry would
 reopen its recording and truncate what it had written ([node-types.md](node-types.md#file)). The
 waits and the flapping threshold are first choices, to be tuned on the hardware.
@@ -1126,7 +1140,7 @@ Every wait the framework makes on another thread has a bound, so no node can hol
 | A drive or silence on the data loop | 5 s (judged after a grace when the whole process stalled) | `ear.barrier-overdue`, then, once, `ear.data-loop-wedged` |
 | A configuration's teardown (sinks drained, its program reaped, loops finished and closed, threads stopped) | 10 s | `ear.close-overdue` (counting what is still open); the configuration is leaked, never freed, and the node moves on; if it closes later, `ear.close-late` ([teardown](#teardown-by-dependency)) |
 | A hook (`configure`, `start()`, `stop()`) on the main loop | 20 ms | `ear.hook-slow`, once per node and hook (a report only) |
-| A phase that lasts | 2 s | The node says what it waits for (`waitingFor`: `older-node`, `block`, `companion`, `consumer`, `loop`, `store`, `recording`, `claim`, `program`) |
+| A phase that lasts | 2 s | The node says what it waits for (`waitingFor`: `older-node`, `block`, `companion`, `consumer`, `loop`, `store`, `recording`, `claim`, `program`; while recovering, `data-loop`) |
 | An engine companion's or a sink's consumer's readiness, from its asking (once the node's loops run) | a card 10 s, an RTP or pipe receiver 5 s, a sink's consumer 5 s | The node fails: `engine-refused` for a card or receiver, `start-failed` for a consumer ([engine.md](engine.md#readiness-deadlines)) |
 | A program's start, from its asking (once every companion is ready) | 5 s | The node fails `start-failed: <name> did not start within 5 s` ([writing-a-node-type.md](writing-a-node-type.md#programs)) |
 | A program's end after its teardown's `SIGTERM` | 3 s | `SIGKILL` to its process group; inside the close deadline, so it is reaped before the configuration would be leaked |
@@ -1140,7 +1154,8 @@ leaves through `std::_Exit(0)` (as it does whenever anything leaked is still ope
 [stop](#stop-sigint-or-sigterm)).
 
 **The main-loop watchdog.** A 100 ms main-loop timer beats a heartbeat (and, at each beat, reads
-the diagnostics counters: [engine.md](engine.md#reporting-the-counters)); the watchdog thread looks
+the diagnostics counters: [engine.md](engine.md#reporting-the-counters), and pings the data loop,
+which [recovery](#recovery) waits on); the watchdog thread looks
 every 250 ms and, once the heartbeat is older than 500 ms, writes `ear.main-loop-stalled` (with
 the call the loop is in, when known), then `ear.main-loop-resumed` once beats return. Any stall
 over 750 ms is seen. It never touches PipeWire or waits on the main loop. *Why:* PipeWire's own

@@ -131,8 +131,12 @@ export interface WaitingFor {
     | "recording"
     | "claim"
     | "program"
+    | "data-loop"
     | (string & {});
-  /** older-node, companion, loop, store, recording (its path), claim (its key: "udp:5004") and program (its name). */
+  /**
+   * older-node, companion, loop, store, recording (its path), claim (its key: "udp:5004") and program (its name);
+   * block and data-loop (a recovering node's attempt held until the engine's data loop answers) have none.
+   */
   name?: string;
 }
 

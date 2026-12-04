@@ -152,6 +152,30 @@ pw_properties* contextProperties(const EngineSettings& settings) {
 
 } // namespace
 
+/// The data loop's ping (docs/architecture.md#recovery): one non-blocking invoke at a time, posted at a heartbeat and
+/// answered between two cycles, so the main loop learns whether the data loop runs invokes without ever waiting on it.
+/// Posted on the main thread, answered on the data thread; it outlives the context (Impl's destructor destroys it
+/// first).
+class DataLoopPing {
+public:
+	/// Main thread: whether the ping posted at the last call ran (true at the first), then, if it did, another.
+	bool beat(pw_data_loop* dataLoop) noexcept {
+		const bool answers = answered_.load(std::memory_order_acquire) == posted_;
+		if (answers && dataLoop != nullptr) {
+			++posted_;
+			// A loop whose thread is not running runs it inline; an invoke refused posts nothing, so none is awaited.
+			if (invoke(DataLoop(dataLoop), realtime<&DataLoopPing::answer>, this, false) < 0) --posted_;
+		}
+		return answers;
+	}
+
+private:
+	/// Data loop, between two cycles.
+	void answer() noexcept { answered_.fetch_add(1, std::memory_order_acq_rel); }
+	std::uint64_t posted_ = 0;               // main thread only
+	std::atomic<std::uint64_t> answered_{0}; // written on the data loop
+};
+
 struct Engine::Impl {
 	bool boundaryInstalled = false;
 	sigset_t previousMask{};
@@ -163,6 +187,7 @@ struct Engine::Impl {
 	std::function<void()> stopHandler;
 	LoopSource sigint;
 	LoopSource sigterm;
+	DataLoopPing ping; // destroyed after the context, whose data loop may still run its last ping
 
 	~Impl() {
 		// First, while the internal clock it listens to exists (on a wedged data loop its listener and ring are kept by
@@ -264,6 +289,8 @@ void Engine::onStopSignal(std::function<void()> handler) {
 	if (!impl_->sigint) addSignal(impl_->sigint, loop, SIGINT, guarded<&Impl::onSignal>, impl_.get());
 	if (!impl_->sigterm) addSignal(impl_->sigterm, loop, SIGTERM, guarded<&Impl::onSignal>, impl_.get());
 }
+
+bool Engine::pingDataLoop() noexcept { return impl_->ping.beat(pw_context_get_data_loop(impl_->context)); }
 
 /// The context's one data loop (engine.conf pins context.num-data-loops = 1)
 /// runs every port block's process(); the question is asked on that thread itself.

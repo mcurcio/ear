@@ -51,6 +51,10 @@ public:
 	void run();                                       // runs the main loop until quit()
 	void quit();                                      // from a main-loop callback
 	void onStopSignal(std::function<void()> handler); // SIGINT/SIGTERM, as main-loop events
+	/// Main thread, at each heartbeat: whether the data loop ran the ping posted at the call before (true at the first),
+	/// then, if it did, another, one non-blocking invoke at a time (docs/architecture.md#recovery). Never waits on the
+	/// data loop.
+	bool pingDataLoop() noexcept;
 	/// Main thread. How the thread that runs the port blocks' process() is scheduled.
 	Scheduling dataThreadScheduling() const;
 	/// Which graph cycles the internal clock cut short, counted from the engine's start (docs/engine.md#graphcycle):

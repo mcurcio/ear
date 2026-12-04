@@ -220,6 +220,11 @@ describe("a recovering node", () => {
     expect(describeHealth(recovering(), 0).line).toBe("retrying (attempt 3): card lost");
   });
 
+  it("says its attempt is held while ear waits for the data loop to answer", () => {
+    const held = { ...recovering(), waitingFor: [{ kind: "data-loop" as const }] };
+    expect(describeHealth(held, 0).line).toBe("retrying (attempt 3), waiting for the data loop: card lost");
+  });
+
   it("says once a stop is asked that its attempt will rest stopped, and Stop is spent", () => {
     const stopping = { ...recovering(4000), wanted: "stopped" as const };
     const view = describeHealth(stopping, 0);
