@@ -299,6 +299,8 @@ if(BUILD_TESTS)
 	                             "a writer::companion status field names one of its spec's inside banks")
 	ear_status_spec_compile_fail(writer-companion-routable-bank-of-its-name
 	                             "a writer::companion status field names one of its spec's inside banks")
+	ear_status_spec_compile_fail(writer-companion-bank-facing-away
+	                             "a writer::companion status field names one of its spec's inside banks")
 	ear_status_spec_compile_fail(writer-companion-not-a-flag "a writer::companion status field is a flag")
 	ear_status_spec_compile_fail(choice-value-misspelt "not one of the choice field's values")
 	ear_status_spec_compile_fail(initially-not-a-value "initial value is outside its range")

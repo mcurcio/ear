@@ -2795,10 +2795,6 @@ struct NodeHost::Impl {
 			block_->reshape(ports_);
 		}
 
-		/// The configuration of this generation is the current one.
-		/// The configuration's writer::companion field for `bank`'s companion and `fact`, now `value`: through the
-		/// configuration's channel, as a loop's write is, so the status view, its pace and ear.status-flapping see it as
-		/// any other (docs/writing-a-node-type.md#status-fields). A fact no field copies is heard and dropped.
 		/// The companion now in slot `index` (or none) has the bank: each writer::companion field of that bank takes
 		/// what it last told, or the field's initial value if it told nothing yet, so the field never shows what an
 		/// earlier companion of the bank said (docs/writing-a-node-type.md#status-fields).
@@ -2816,6 +2812,9 @@ struct NodeHost::Impl {
 			}
 		}
 
+		/// The configuration's writer::companion field for `bank`'s companion and `fact`, now `value`: through the
+		/// configuration's channel, as a loop's write is, so the status view, its pace and ear.status-flapping see it as
+		/// any other (docs/writing-a-node-type.md#status-fields). A fact no field copies is heard and dropped.
 		void companionTold(const std::string& bank, CompanionFact fact, bool value) {
 			if (!config_ || !config_->channel || !config_->config) return;
 			const std::span<const StatusDeclaration* const> fields = config_->config->statusDeclared();
@@ -2826,6 +2825,7 @@ struct NodeHost::Impl {
 			}
 		}
 
+		/// The configuration of this generation is the current one.
 		bool current(std::uint64_t generation) const noexcept {
 			return config_ != nullptr && config_->generation == generation;
 		}

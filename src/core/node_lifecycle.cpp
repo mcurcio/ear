@@ -401,6 +401,8 @@ void ConfigurationMachine::reset() noexcept {
 	started_ = false;
 	driven_ = false;
 	rested_ = false;
+	everRested_ = false;
+	restedBeforeDrive_ = false;
 	stopAsked_ = false;
 	changeFrom_ = ConfigState::none;
 }
@@ -425,6 +427,7 @@ void ConfigurationMachine::throwStart() {
 	if (state_ != ConfigState::driving && changeFrom_ != ConfigState::driving) return;
 	started_ = false;
 	rested_ = false;
+	everRested_ = restedBeforeDrive_; // a rest before this drive (stopped) still counts for recovery's wait
 }
 
 /// A driven code goes silent: a fade first, or a silence at once when no output is faded.
@@ -504,9 +507,11 @@ std::vector<ConfigAction> ConfigurationMachine::on(const ConfigInput& input) {
 		}
 		if (event == ConfigEvent::rest) {
 			rested_ = true;
+			everRested_ = true;
 			return {};
 		}
 		if (event == ConfigEvent::drive) {
+			restedBeforeDrive_ = rested_;
 			driven_ = true;
 			state_ = arming;
 			return {post(Kind::drive)};
@@ -522,6 +527,7 @@ std::vector<ConfigAction> ConfigurationMachine::on(const ConfigInput& input) {
 			}
 			started_ = true;
 			rested_ = true;
+			everRested_ = true;
 			state_ = driving;
 			return {{Kind::start}};
 		}
@@ -1204,6 +1210,14 @@ Operated NodeAggregate::start() {
 	if (config_.state() == ConfigState::arming && intent_ == Intent::stop) {
 		intent_ = Intent::none; // a start cancels the stop while its drive is in flight
 		askConfig(ConfigEvent::startAsked, out);
+		// A fault held for that stop no longer waits for a rest that will not come: it is a fault of the configuration
+		// now driven, and fails it as one in arming does.
+		if (heldFault_) {
+			raise(Intent::fail);
+			setFailure(std::move(*heldFault_), heldFaultAfterRest_);
+			heldFault_.reset();
+			askConfig(ConfigEvent::teardownAsked, out);
+		}
 	}
 	converge(out);
 	tell(out);
@@ -1263,7 +1277,7 @@ Actions NodeAggregate::fault(Fact fact, std::string detail) {
 	case ConfigState::changing:                     // ends the change, then as from where it began
 	case ConfigState::committing:                   // its teardown waits for the commit's invoke
 		if (!raise(Intent::fail)) return dropped(); // a disable or removal in flight drops it
-		setFailure(Failure{failureCodeFor(fact, config_.rested()), std::move(detail)}, config_.rested());
+		setFailure(Failure{failureCodeFor(fact, config_.rested()), std::move(detail)}, config_.everRested());
 		askConfig(ConfigEvent::teardownAsked, out);
 		break;
 	case ConfigState::fading:
@@ -1281,7 +1295,7 @@ Actions NodeAggregate::holdOrDrop(Fact fact, std::string detail) {
 	// Only the first fault of a stop is held: a later one, or one during any other teardown, is dropped.
 	if (intent_ == Intent::stop && !heldFault_) {
 		heldFault_ = Failure{failureCodeFor(fact, config_.rested()), std::move(detail)};
-		heldFaultAfterRest_ = config_.rested();
+		heldFaultAfterRest_ = config_.everRested();
 		return {};
 	}
 	return {Dropped{fact, std::move(detail)}};

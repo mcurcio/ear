@@ -183,6 +183,9 @@ public:
 	bool started() const noexcept { return started_; } // start() returned and stop() not called since
 	bool driven() const noexcept { return driven_; }   // a code handed to the block since the last silence
 	bool rested() const noexcept { return rested_; }   // reached running or stopped
+	/// Whether this configuration ever rested, for recovery's wait: as rested(), but a start() that threw after the
+	/// node rested stopped keeps that rest (docs/architecture.md#recovery).
+	bool everRested() const noexcept { return everRested_; }
 	bool stopAsked() const noexcept { return stopAsked_; }
 	bool fades() const noexcept { return fades_; }
 	std::uint64_t barrier() const noexcept { return barrier_; } // the newest request's number
@@ -210,6 +213,8 @@ private:
 	bool started_ = false;
 	bool driven_ = false;
 	bool rested_ = false;
+	bool everRested_ = false;
+	bool restedBeforeDrive_ = false; // rested_ when the newest drive began
 	bool stopAsked_ = false;
 	bool fades_ = true;
 	std::uint64_t barrier_ = 0;

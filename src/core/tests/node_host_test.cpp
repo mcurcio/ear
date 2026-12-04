@@ -7517,6 +7517,8 @@ TEST_CASE("A start, a restart or a change of a key that is not live skips the wa
 	f.blocks.events.at(0)->ready();
 	f.settle();
 	REQUIRE(healthOf(f, "rec").attempt == 1);
+	f.timers.advance(30s); // halfway through the first wait, so its end and the new wait's are 30 s apart
+	f.settle();
 	f.log.clear();
 
 	SECTION("start") { CHECK(replyText(f.host.start("rec")) == "retry"); }
@@ -7526,10 +7528,13 @@ TEST_CASE("A start, a restart or a change of a key that is not live skips the wa
 	CHECK(countOf(f.log, "configure 44100") == 1); // at once, not after 60 s
 	CHECK(healthOf(f, "rec").attempt == 2);        // the count was kept
 	f.log.clear();
-	// The skipped wait never fires: only the new wait does, 60 s from the skip.
+	// The skipped wait never fires (it would have 30 s from the skip): only the new wait does, 60 s from the skip.
 	f.timers.advance(60s - 1ms);
 	f.settle();
 	CHECK(countOf(f.log, "configure 44100") == 0);
+	f.timers.advance(1ms);
+	f.settle();
+	CHECK(countOf(f.log, "configure 44100") == 1);
 
 	f.stopAll();
 	f.settle();

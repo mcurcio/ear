@@ -60,6 +60,14 @@ constexpr auto heard = status::flag<"heard">(writer::companion(fromWire, Compani
 constexpr TypeSpec bad{.settings = table, .banks = Banks<out, wire>{}, .status = StatusTable<heard>{}};
 #endif
 
+#ifdef EAR_CASE_writer_companion_bank_facing_away
+// The spec's inside bank of that name faces the other way: the companion the field names is not the one that joins it.
+constexpr auto fromWire = bank::insideInput<"from_wire">;
+constexpr auto toWire = bank::insideOutput<"from_wire">;
+constexpr auto heard = status::flag<"heard">(writer::companion(fromWire, CompanionFact::receiving));
+constexpr TypeSpec bad{.settings = table, .banks = Banks<out, toWire>{}, .status = StatusTable<heard>{}};
+#endif
+
 #ifdef EAR_CASE_writer_companion_not_a_flag
 // Every companion fact is a flag, so the field that copies one is too.
 constexpr auto fromWire = bank::insideInput<"from_wire">;

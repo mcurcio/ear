@@ -2682,6 +2682,113 @@ TEST_CASE("A stop held while recovering makes the attempt rest stopped", "[lifec
 	CHECK(p.node.stopHeld());
 }
 
+TEST_CASE("A start that cancels a stop in flight applies the fault held for that stop, which never lingers",
+          "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	p.take(p.node.stop());
+	p.settle();
+	REQUIRE(p.phase() == NodePhase::stopped);
+	p.take(p.node.start());
+	REQUIRE(p.node.configuration().state() == ConfigState::arming);
+	p.take(p.node.stop());
+	p.take(p.node.fault(Fact::engine, "card gone"));
+	REQUIRE(p.node.heldFault() == Failure{FailureCode::engineRefused, "card gone"});
+	p.take(p.node.start());
+	CHECK_FALSE(p.node.heldFault().has_value());
+	p.settle();
+	CHECK(p.phase() == NodePhase::recovering);
+	CHECK(p.health().reason == Failure{FailureCode::engineRefused, "card gone"});
+	CHECK(p.health().retryIn == 1s); // the node had rested: it ran, then rested stopped
+	waitEnds(p);
+	REQUIRE(p.phase() == NodePhase::running);
+	// A later, ordinary stop rests stopped: nothing of that fault is left to fail it.
+	p.take(p.node.stop());
+	p.settle();
+	CHECK(p.phase() == NodePhase::stopped);
+}
+
+TEST_CASE("A start() that throws waits by whether the node had rested before that start",
+          "[lifecycle][machines][recovery]") {
+	SECTION("it rested stopped, then its start() threw: the first wait") {
+		Probe p = runningWith();
+		p.take(p.node.stop());
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::stopped);
+		p.take(p.node.start());
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::running);
+		p.take(p.node.startThrew("start() threw: boom"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::recovering);
+		CHECK(p.health().reason == Failure{FailureCode::startFailed, "start() threw: boom"});
+		CHECK(p.health().retryIn == 1s);
+	}
+	SECTION("its first start() threw: it never rested, so the longest wait") {
+		Probe p;
+		p.add({.recovery = RecoveryPolicy{}});
+		p.take(p.node.blockReady());
+		p.take(p.node.resourcesReady());
+		p.take(p.node.driven(p.node.configuration().barrier()));
+		REQUIRE(p.phase() == NodePhase::running);
+		p.take(p.node.startThrew("start() threw: boom"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::recovering);
+		CHECK(p.health().retryIn == 60s);
+	}
+}
+
+TEST_CASE("A disable and an enable keep the count, and an enable whose configuration fails is retried",
+          "[lifecycle][machines][recovery]") {
+	SECTION("the count is kept") {
+		Probe p = runningWith();
+		failRunning(p);
+		REQUIRE(p.health().attempt == 1);
+		p.take(p.node.disable());
+		p.settle();
+		p.take(p.node.enable());
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::running);
+		failRunning(p);
+		CHECK(p.health().attempt == 2);
+		CHECK(p.health().retryIn == 2s);
+	}
+	SECTION("the enable's configuration fails") {
+		Probe p = runningWith();
+		p.take(p.node.disable());
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::disabled);
+		p.take(p.node.enable());
+		REQUIRE(p.node.configuration().state() == ConfigState::readying);
+		p.take(p.node.fault(Fact::hookThrew, "configure threw: no file"));
+		p.settle();
+		REQUIRE(p.phase() == NodePhase::recovering);
+		CHECK(p.health().attempt == 1);
+		waitEnds(p);
+		CHECK(p.phase() == NodePhase::running);
+	}
+}
+
+TEST_CASE("A change in place begins the healthy minute again, as a new run", "[lifecycle][machines][recovery]") {
+	Probe p = runningWith();
+	failRunning(p);
+	waitEnds(p);
+	REQUIRE(p.phase() == NodePhase::running);
+	const RT first = p.timers.back();
+	REQUIRE(first.kind == RT::Kind::healthy);
+	p.timers.clear();
+	p.changeInPlace();
+	p.settle();
+	REQUIRE(p.phase() == NodePhase::running);
+	REQUIRE_FALSE(p.timers.empty());
+	const RT second = p.timers.back();
+	CHECK(second.kind == RT::Kind::healthy);
+	CHECK(second.generation != first.generation);
+	CHECK(p.node.recoveryHealthy(first.generation).empty()); // the first run's minute is stale
+	CHECK(p.node.attempt() == 1);
+	p.take(p.node.recoveryHealthy(second.generation));
+	CHECK(p.node.attempt() == 0);
+}
+
 TEST_CASE("A configuration leaked at the close deadline lets its failed node recover",
           "[lifecycle][machines][recovery]") {
 	Probe p = runningWith();
