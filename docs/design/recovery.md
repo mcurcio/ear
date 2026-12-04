@@ -27,7 +27,8 @@ section and a later one disagree, this one holds.
 
 ### 0.2 The question for the maintainer
 
-**Q-R1. Should a `card` node recover by itself before the MOTU check in section 7 is done?** The risk: a card
+**Q-R1. Should a `card` node recover by itself before the MOTU check in section 7 is done?** **Answered (the
+maintainer, 2026-12-04, binding): no, until checked.** The risk: a card
 that failed because its USB device is wedged is opened again on ear's main loop every 60 s, and if `snd_pcm_open`
 blocks on a wedged device, the whole of ear stalls each time, not only that node. The MOTU is known to freeze
 (the `ear-on-talos` skill). *Recommendation: no, until checked.* `card` declares `recovery::none` in step R5, so a
@@ -44,7 +45,7 @@ Each step builds and passes the whole suite alone, and changes the library docs 
 | **R2** | NodeHost: one main-loop timer per node carrying out R1's action; `Lifecycle::recovery` (`recovery::backoff` the default, `recovery::none`, `recovery::attempts(n)`), with its compile-time checks; `NodeHealth`'s `attempt`, `retryInMs` and `lastFailure`; the `node` record for `recovering` and the `starting: recovery attempt <n>` message; `ear.recovery-attempt`, `ear.readiness-missed` and `ear.health-flapping` | Yes: a failed node tries again by itself |
 | **R3** | The wire: feature `recovery`; `node.state`'s `attempt`, `retryInMs`, `lastFailure`; cause `recovery`; the type schema's `recovery`; `docs/control-port.md`, `test/protocol/`, `src/control/` and `web/src/protocol.ts` in one commit | Yes, for clients |
 | **R4** | The editor: `recovering`'s style, the countdown line, its actions, the polite announcement | Yes |
-| **R5** | The system tests of section 5; `card`'s policy as Q-R1 decides | Yes, for `card` if Q-R1 says so |
+| **R5** | The system tests of section 5; `card` declares `recovery::none` (Q-R1), so its system test shows a card staying `failed` until asked | No, for `card` |
 | **R6** | `writer::companion` and its first user, `rtp`'s `receiving` (3.5), with `cleanup.sec` measured [U] | Yes: `rtp`'s status gains `receiving` |
 | **R7** | Words: this page deleted, what lasts in the library docs | — |
 
