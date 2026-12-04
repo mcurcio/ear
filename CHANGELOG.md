@@ -1,3 +1,24 @@
+## [5.10.0](https://github.com/mcurcio/ear/compare/v5.9.0...v5.10.0) (2026-12-04)
+
+### Features
+
+* **control:** recovery on the wire (slice 8) ([6109667](https://github.com/mcurcio/ear/commit/6109667b6d7e79284cd9e8360839e8b29bfead67))
+* **core:** a failed node tries again by itself, with a backoff (slice 8) ([c501e73](https://github.com/mcurcio/ear/commit/c501e736581efc161ebf3ba8cdd022eb9524ea1d))
+* **core:** the recovering phase and its transitions in the lifecycle machine (slice 8) ([30687f8](https://github.com/mcurcio/ear/commit/30687f89b04e04560a154863a20fabc4f18e168c))
+* **editor:** a recovering node counts down to its next attempt (slice 8) ([20ab3c0](https://github.com/mcurcio/ear/commit/20ab3c07970bfac44199e8d0b3d1811413d1720d))
+* **rtp:** receiving, the first status a companion writes (slice 8) ([d0fb222](https://github.com/mcurcio/ear/commit/d0fb222ddeb9b0e5ce5f5a903c5b8422e692495a))
+
+### Bug Fixes
+
+* **control:** forget a replaced node's failure time, and date a failure at or before its since ([6c83580](https://github.com/mcurcio/ear/commit/6c835802657c03791f3539b41c5ad691d62f6de4))
+* **control:** retryInMs is what is left of the wait, a spent cap says it waits for Start (slice 8) ([c2a05f0](https://github.com/mcurcio/ear/commit/c2a05f09ecf58a9fb2d87d1bad01a8432085e084))
+* **core:** a companion's status field never shows a replaced companion's word (slice 8) ([e9c2f04](https://github.com/mcurcio/ear/commit/e9c2f04188871f9f180f804b14bd79deb4da7d40))
+* **core:** apply a stop's held fault on start, and wait by whether the node rested before it ([42580b3](https://github.com/mcurcio/ear/commit/42580b3b6a1ec63535f71e47e32fd3873057c170))
+* **core:** recovery's waits and diagnostics, from the review (slice 8) ([ba4ace5](https://github.com/mcurcio/ear/commit/ba4ace54d5d1b51f3c8c6feb9885c31982f9a8a2))
+* **core:** the type harness gives a node its type's recovery policy (slice 8) ([30a2873](https://github.com/mcurcio/ear/commit/30a28739ac827b173fdd9ec7703f45c29459ca0e))
+* **editor:** keep a recovering node's countdown across unrelated messages, and word its health by waitsForStart ([7b39965](https://github.com/mcurcio/ear/commit/7b399659169631d7e7ac4139223a49753482a1d1))
+* **file:** a failed file node stays failed rather than retrying ([d67bec6](https://github.com/mcurcio/ear/commit/d67bec650742f5d59467b13b647ffcfb4937d89a))
+
 ## [5.9.0](https://github.com/mcurcio/ear/compare/v5.8.0...v5.9.0) (2026-12-04)
 
 ### Features
