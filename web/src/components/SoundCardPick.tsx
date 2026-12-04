@@ -6,20 +6,20 @@
 import { Button, Select, TextInput } from "@mcurcio/patchbay/primitives";
 import { useMemo, useState } from "react";
 import type { FieldView } from "../form";
-import type { GraphNode } from "../protocol";
 import { CardList, cardOptions, cardUsers, pickWords, typeCardOption, type CardListState } from "../soundCards";
 import { useEditor, useGraph } from "./hooks";
 
 export function SoundCardPick({
   id,
   field,
-  node,
+  self,
   disabled,
   onChange,
 }: {
   id: string;
   field: FieldView;
-  node: GraphNode;
+  /** The node the pick is for (a new node's name in the add-node form): it is not among a card's other users. */
+  self: string;
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
@@ -30,7 +30,7 @@ export function SoundCardPick({
   const [typing, setTyping] = useState(false);
   const value = String(field.value);
   const users = (card: string) =>
-    graph === null ? [] : cardUsers(graph, (type) => editor.types.schemaOf(graph, type), card, node.name);
+    graph === null ? [] : cardUsers(graph, (type) => editor.types.schemaOf(graph, type), card, self);
   const words = pickWords(state);
   const status = words !== undefined && (
     <span className="settings-hint" role="status">

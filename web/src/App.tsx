@@ -26,7 +26,7 @@ import { shortcutKeys, shortcutLines, shortcutTable, type ShortcutAction } from 
 import type { PlaceHint, Position } from "./layout";
 import { paletteItems, type PaletteScope } from "./palette";
 import { checkFlag, checkWidth, themeKey, type Prefs } from "./prefs";
-import { nodeTextFeature, type RouteEnds } from "./protocol";
+import type { RouteEnds } from "./protocol";
 import { nothingSelected, removals, selectionKey, subjectOf } from "./selection";
 import { inspectorInitialWidth } from "./sizes";
 import { Canvas } from "./components/Canvas";
@@ -149,22 +149,19 @@ export function App({ prefs }: { prefs: Prefs }) {
     [holdView, canvas.select, flow],
   );
 
-  // An Add command: the Graph subject's form with that type's template; quick add's place is kept as a hint for the
-  // template's name (with no template, the JSON form, for the next node that arrives).
+  // An Add command: the Graph subject's form with that type chosen; quick add's place is kept as a hint for the name
+  // the form starts from, which every side of it shares (docs/editor.md#adding-on-the-canvas).
   const openAdd = useCallback(
     (type: string, place?: Position) => {
       canvas.select(nothingSelected);
       setAddIntent((previous) => ({ type, nonce: (previous?.nonce ?? 0) + 1 }));
       if (narrow) setSheetOpen(true);
       let hint: PlaceHint | null = null;
-      if (place !== undefined && graph !== null) {
-        const knobly = (graph.features ?? []).includes(nodeTextFeature) && fileState !== null;
-        const names = graph.nodes.map((node) => node.name);
-        hint = { name: knobly ? freeName(type, names) : null, position: place };
-      }
+      if (place !== undefined && graph !== null)
+        hint = { name: freeName(type, graph.nodes.map((node) => node.name)), position: place };
       canvas.hint(hint);
     },
-    [canvas.select, canvas.hint, narrow, graph, fileState],
+    [canvas.select, canvas.hint, narrow, graph],
   );
 
   const { commands, run } = useCommands(

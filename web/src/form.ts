@@ -209,6 +209,11 @@ function expandedRows(
 export interface FormOptions {
   gestures?: boolean;
   soundCards?: boolean;
+  /**
+   * The add-node form's (docs/editor.md#adding-a-node): a node not made yet, so every field is a draft (no live
+   * control, nothing sent at once) and no field says how a change to it applies.
+   */
+  newNode?: boolean;
 }
 
 /**
@@ -236,7 +241,7 @@ export function fieldsOf(
   return expandedRows(schema, settings, drafts).map(({ row, family, member, inactive, count }) => {
     const draft = drafts.get(row.key);
     const control = controlOf(row);
-    const hints = hintsOf(row);
+    const hints = options.newNode === true ? [] : hintsOf(row);
     const kept =
       inactive === true && family?.indexed !== undefined
         ? `kept; not used while ${family.indexed.by} is ${count ?? 0}`
@@ -259,9 +264,9 @@ export function fieldsOf(
       if (inactive === true) field.inactive = true;
       if (kept !== undefined) field.kept = kept;
     }
-    if (commitsAtOnce(row)) field.atOnce = true;
+    if (commitsAtOnce(row) && options.newNode !== true) field.atOnce = true;
     if (control === "text" && row.valuesFrom === "soundCards" && options.soundCards === true) field.soundCards = true;
-    const live = liveNumberOf(row, options);
+    const live = options.newNode === true ? undefined : liveNumberOf(row, options);
     if (live !== undefined) {
       field.live = live;
       field.row = row;
@@ -551,6 +556,36 @@ export function patchOf(
     else patch[key] = valueOf(row, draft.value, settings[key]);
   }
   return problems.size > 0 ? { problems } : { patch };
+}
+
+/**
+ * A new node's settings from the add-node form's drafts (docs/editor.md#adding-a-node), node.add's `settings`: each
+ * drafted key's value, an emptied one left out; or each field's problem, a required row left empty among them
+ * ("required"), so Add says what is missing before it asks. ear still judges what is sent.
+ */
+export function newNodeSettings(
+  schema: TypeSchema,
+  drafts: Drafts,
+): { settings: JsonObject } | { problems: Map<string, string> } {
+  const made = patchOf(schema, {}, drafts);
+  const problems = "problems" in made ? new Map(made.problems) : new Map<string, string>();
+  for (const row of schema.settings) {
+    if (!row.required || row.indexed !== undefined || problems.has(row.key)) continue;
+    const draft = drafts.get(row.key);
+    if (draft === undefined || draft.value === "") problems.set(row.key, "required");
+  }
+  if (problems.size > 0 || !("patch" in made)) return { problems };
+  const settings: JsonObject = {};
+  for (const [key, value] of Object.entries(made.patch)) if (value !== null) settings[key] = value;
+  return { settings };
+}
+
+/** The fields with `problems` placed under their keys, a field's own problem first. */
+export function withProblems(fields: FieldView[], problems: ReadonlyMap<string, string>): FieldView[] {
+  return fields.map((field) => {
+    const problem = problems.get(field.key);
+    return problem === undefined || field.problem !== undefined ? field : { ...field, problem };
+  });
 }
 
 /**

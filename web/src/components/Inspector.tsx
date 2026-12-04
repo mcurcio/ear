@@ -45,6 +45,7 @@ function Subject({
             types={graph.types}
             names={graph.nodes.map((node) => node.name)}
             features={graph.features ?? []}
+            schemaOf={(type) => types.schemaOf(graph, type)}
             intent={addIntent}
           />
           <EarLog graph={graph} />

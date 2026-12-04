@@ -238,7 +238,9 @@ subject, chosen by the selection (`selection.ts`, `selection.test.ts`):
 
 - nothing selected: **Graph**: the engine facts in full (patchbay's `KeyValue`, a wrong or newer fact in the err
   or warn tone), the graph's counters, ear's diagnostics, the add-node form and ear's log
-  ([below](#ears-log-and-diagnostics));
+  ([below](#ears-log-and-diagnostics)), each its own area (`InspectorArea.tsx`: a region named by its title,
+  patchbay's `SectionTitle`, set apart from the next by a rule and space). *Why:* the owner, on the add-node form
+  running into the diagnostics and the log around it: the inspector's widgets want structured areas of their own;
 - one node: **Node**: its name and type, its state pill as the box draws it, its line, the
   how long it has been in its phase (patchbay's `RelativeTime` of its `since`: "for 3 minutes", the time itself its
   tooltip), the lifecycle bar (patchbay's `ButtonGroup`: the buttons joined in one row, one Tab stop with the arrow
@@ -433,7 +435,9 @@ events feed this queue too ([status, events and diagnostics](#status-events-and-
 
 ### Where a refusal lands
 
-`file-changed` and `invalid-text` stay in the drawer, the node box and the add form as built, with no toast. A
+`file-changed` and `invalid-text` stay in the drawer, the node box and the add form as built, with no toast. Every
+refusal of the add-node form is placed in it, under the field it names or with its text
+([adding a node](#adding-a-node)), with no toast. A
 refused route shows on its ghost and in a toast. A lifecycle refusal shows under the inspector's lifecycle bar and in
 a toast. Everything else is a toast. A refused Save still opens the drawer.
 
@@ -450,7 +454,7 @@ macOS) or the top bar's button opens it, centred near the top of the window. Its
 | Command | Does |
 |---|---|
 | `Go to <node>` | selects it and pans to it, as a toast's Show does |
-| `Add <type>` | opens the inspector's add-node form with that type's template ([below](#adding-a-node)): the knobly form with `node-text`, the JSON one without |
+| `Add <type>` | opens the inspector's add-node form with that type chosen and focused ([below](#adding-a-node)): its name on the form's side, the template's first line on the text's |
 | `Start`, `Stop`, `Restart`, `Disable`, `Enable <node>` | the lifecycle call, only with the `lifecycle` feature and only as `health.ts` allows ([below](#a-nodes-health)), its why as the hint; a refusal is a toast and the inspector's spinner shows it on its way |
 | `Remove <node>`, `Remove route <from> → <to>` | as the Delete key, for any route whatever its status |
 | `Open ear.conf` or `Close ear.conf`, `Save ear.conf`, `Reload ear.conf` | the drawer's actions: Save only while the draft can be saved, Reload only while it is stale; none from an ear that sent no graph file |
@@ -507,24 +511,44 @@ today) is not a text field.
 
 ## Adding a node
 
-`web/src/addText.ts` is the add-node form's logic (`addText.test.ts` replays `node-text.json`'s
-refusals through it); `components/AddNodeText.tsx` draws it. With the `node-text` feature the form
-takes a whole statement, `node <type> <name> { ... }`, in a code editor as the drawer's is, and Add sends
-`node.addText` ([control-port.md](control-port.md#a-nodes-own-text)): ear appends it where
-`node.add` would, reads it with the whole file (so `$ch` and `@use card_out MOTU;` work as by
-hand), and places its diagnostics in the form's text. Its type list is patchbay's `Field` and `Select`; an ear
-without the feature gets the JSON form instead (`AddNodePanel.tsx`): a name (`TextInput`), the type list and the
-settings as JSON, each in a `Field`, which names its control and spaces the form. The rules:
+The add-node form is its own area of the Graph subject ([above](#the-inspector)): the type list (patchbay's `Field`
+and `Select`), then, by a Form/Text choice as the node panel has ([the settings form](#the-settings-form)), the new
+node as a **form** made from its type's schema or as its **text** in knobly. `components/AddNodePanel.tsx` draws it;
+the form's logic is `web/src/addNode.ts` and `form.ts` (`addNode.test.ts`, on `types.json`'s real schemas and
+`errors.json`'s refusals), the text's `web/src/addText.ts` (`addText.test.ts` replays `node-text.json`'s refusals
+through it). The form is offered once the editor holds the type's schema (feature `types`); without it only the text
+is. Both sides stay drawn while the other shows, so switching drops neither draft. *Why a form first:* the owner, on
+adding a `player` from its empty template and being refused `path: missing`: there was no way to know what the text
+box wanted, and adding should be structured as the node panel's edit is.
 
-- **A template per type.** Choosing a type writes `node <type> <name> {\n}`, the name the type's
-  word and the first number no node holds (`file1`, `white2`); the block starts empty, since a
-  type's settings are not on the wire. The template follows the chosen type, and the nodes as they
-  change, only while the text is still the last template: what the person typed is never written
-  over.
+- **A name per type.** The name starts as the type's word and the first number no node holds (`file1`, `white2`),
+  and follows the chosen type, and the nodes as they change, until the person types one. The text's template is
+  `node <type> <name> {\n}` with that name, and follows the same way while it is still the last template written:
+  what the person typed is never written over.
+- **The form** is the name (patchbay's `TextInput`) and one field per row of the type's schema, drawn as the settings
+  form draws them ([below](#the-settings-form): a select, a text, a number, a checkbox, the card pick; families as
+  lists, tables and strips), each row's unit, `required` and help beside it. Every field is a draft: a node not made
+  yet has nothing live to send at once and nothing to restart, so there is no fader, no switch sent at once and no
+  hint of how a change applies (`form.ts`'s `newNode`). A value outside the hints is its field's problem as it is
+  typed. Choosing another type keeps the drafts its schema reads (`channels`) and drops the rest. Clear empties the
+  form.
+- **Add checks, then sends `node.add`.** Add first says under each required row left empty "required", and "1 setting
+  needs a value" over the buttons, and sends nothing. Otherwise it sends `node.add` with the name, the type and the
+  drafted values as the schema types them (an emptied optional field, or a flag left at its default, is left out, so
+  ear reads its default). ear writes the node's statement into `ear.conf` as for any edit. Its refusal is placed, with
+  no toast ([control-port.md](control-port.md#error-codes)): `invalid-settings` under the field its `data.key` names,
+  in `data.detail`'s words; `invalid-name` and `duplicate-node` under the name, saying why ("another node has this
+  name"); any other at the form's top with its code. A node added gives an empty form with a fresh name.
+- **The text** (feature `node-text`; an ear without it gets the name and the settings as JSON instead) is the whole
+  statement, `node <type> <name> { ... }`, in a code editor as the drawer's is, and Add sends `node.addText`
+  ([control-port.md](control-port.md#a-nodes-own-text)): ear appends it where `node.add` would, reads it with the whole
+  file (so `$ch` and `@use card_out MOTU;` work as by hand), and places its diagnostics in the form's text, listed
+  under it as the pane's, a click putting the caret there. The list is drawn only once ear has placed a diagnostic:
+  before ear has read the text, an empty list would say "No problems" of a text no one checked. Any other refusal
+  (`invalid-settings`, `duplicate-node`) has no place in the text, so it is shown under it in ear's words ("refused:
+  invalid-settings player1: path: missing") until the next edit, with no toast.
 - **Add sends the newest version the editor holds.** `file-changed` then means ear.conf changed
-  while the request was on its way; the form keeps the text and says to press Add again.
-- **A node added gives a fresh template.** The node appears when ear announces it; the form's
-  diagnostics are listed under it as the pane's, and a click puts the caret there.
+  while the request was on its way; the text is kept and the form says to press Add again.
 
 ## Adding on the canvas
 
@@ -534,8 +558,8 @@ settings as JSON, each in a `Field`, which names its control and spaces the form
   ([its docs](https://github.com/mcurcio/patchbay/blob/v0.16.0/docs/graph.md#useaddat)), which finds the place on the
   flow; `connect.ts`'s `quickAddKind` keeps ear's rule that a wire from an input opens nothing. Choosing a type opens the inspector's add-node form with its template, as `Add <type>` does; ear still
   judges the text, and the node still appears only on `node.added`.
-- **Placement hints.** The pointer's place is kept for the template's name (with no template, the JSON form, for
-  the next node added). When `node.added` brings that name, `Places` puts it there (`layout.ts`'s `quickPlace`: the
+- **Placement hints.** The pointer's place is kept for the name the add-node form starts from (each of its sides
+  starts from the same one). When `node.added` brings that name, `Places` puts it there (`layout.ts`'s `quickPlace`: the
   box centred on a double-click with its header at the pointer, its left edge at a wire's drop) instead of asking
   dagre, even over a kept place. A node arriving under another name (the person renamed it) drops the hint, as does
   selecting something (which drops the form, [above](#the-inspector)), and that node is laid out as before. A

@@ -1,6 +1,6 @@
 // The add-node form's knobly text against node-text.json: a template per type with a free name, never written over
 // what the person typed; Add sends the text and the newest version; invalid-text's diagnostics are placed in the text,
-// file-changed asks for Add again, and a node added gives a fresh template.
+// file-changed asks for Add again, any other refusal is kept with the text, and a node added gives a fresh template.
 import { describe, expect, it } from "vitest";
 import { addFrom, addReduce, addRequest, canAdd, freeName, templateFor } from "./addText";
 import type { GraphFile, RpcErrorObject, ServerMessage } from "./protocol";
@@ -52,5 +52,20 @@ describe("the add-node form's text", () => {
     expect(addReduce(raced, { kind: "added", type: "file", names: [...names, "take"] })).toStrictEqual(
       addFrom("file", [...names, "take"]),
     );
+  });
+
+  it("keeps any other refusal with the text, in ear's words, until the next edit", () => {
+    // The graph's refusal of node.addText: the name taken (node-text.json), or settings the type refuses (errors.json's
+    // invalid-settings, the code node.addText also answers): nothing to place in the text, so it is shown beside it.
+    const state = addReduce(addFrom("white", names), { kind: "edit", text: "node white noise {\n}" });
+    const taken = addReduce(state, { kind: "refused", error: reply(13) });
+    expect(taken.refusal).toStrictEqual({ code: "duplicate-node", detail: "noise" });
+    expect(taken.errors).toStrictEqual([]);
+    expect(taken.text).toBe(state.text);
+    const missing = messagesOf(fixtures.errors.messages).find((m: ServerMessage) => "error" in m && m.id === 4);
+    if (missing === undefined || !("error" in missing)) throw new Error("no invalid-settings reply");
+    const refused = addReduce(taken, { kind: "refused", error: missing.error });
+    expect(refused.refusal).toStrictEqual({ code: "invalid-settings", detail: "tape: path: missing" });
+    expect(addReduce(refused, { kind: "edit", text: "node white noise2 {\n}" }).refusal).toBeUndefined();
   });
 });

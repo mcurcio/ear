@@ -2,11 +2,12 @@
 // rate and block size, realtime or the "not realtime" badge) with the dropouts badge and the newer-protocol chip; and
 // the inspector's Graph subject, the facts in full with the graph's counters (docs/editor.md#counters). The words are
 // shell.ts's and counters.ts's.
-import { Badge, KeyValue, SectionTitle } from "@mcurcio/patchbay/primitives";
+import { Badge, KeyValue } from "@mcurcio/patchbay/primitives";
 import type { Graph } from "../protocol";
 import { engineChip, engineFacts, protocolChip } from "../shell";
 import { CounterTable, DropoutsBadge } from "./Counters";
 import { useGraphCounters } from "./hooks";
+import { InspectorArea } from "./InspectorArea";
 
 export function GraphChips({ graph }: { graph: Graph }) {
   const chip = engineChip(graph);
@@ -37,8 +38,7 @@ export function GraphChips({ graph }: { graph: Graph }) {
 export function EngineFactsSection({ graph }: { graph: Graph }) {
   const { rows } = useGraphCounters(graph);
   return (
-    <section className="inspector-section">
-      <SectionTitle level={3}>Engine</SectionTitle>
+    <InspectorArea title="Engine">
       <KeyValue
         className="facts"
         rows={engineFacts(graph).map((fact) => ({
@@ -49,6 +49,6 @@ export function EngineFactsSection({ graph }: { graph: Graph }) {
         }))}
       />
       <CounterTable heading="Since ear started" rows={rows} />
-    </section>
+    </InspectorArea>
   );
 }
