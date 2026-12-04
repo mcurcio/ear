@@ -1067,14 +1067,21 @@ wait on a main-loop timer, so one node's backoff never delays another's.
   (only a removal starts it afresh), so a node enabled again that soon fails waits where it left
   off. An enable whose configuration fails is retried as any start that fails. It never gives up: an operator
   who does not want it disables the node. A node that fails at a steady rate just past its reset
-  (every 61 s) never waits less, writes a `node` record a minute, and `ear.health-flapping` names it.
+  (every 61 s) never waits longer than the first wait, writes a `node` record a minute, and
+  `ear.health-flapping` names it.
 - **The operator's word skips it**: `node.start`, `node.restart` and a change of a key that is not
   live configure at once, keeping the count; a [retune](#retunes) skips nothing. A disable or a
-  removal cancels the wait.
+  removal cancels the wait. The count goes up when a wait begins, so a wait skipped this way still
+  counts as an attempt toward `recovery::attempts(n)`.
 - **Never recovering**: a node whose block was lost (final), a disabled node, and every node once
   the data loop is wedged. A failed node whose policy or spent cap means no attempt of its own will
   come says so on the wire (`waitsForStart`, [control-port.md](control-port.md#node-health)); one
-  with a lost block does not, since no start retries it.
+  with a lost block, or on a wedged loop, does not, since no start retries it. One window is not
+  closed: ear judges the loop wedged only when a barrier is overdue (about 5 s), so an attempt that
+  falls between a node's code hanging on the data thread and that judgment configures, links and
+  invokes into the hung loop, and blocks the main loop for good (only the
+  [watchdog](#bounds-the-wedged-data-loop-and-the-watchdog) says so). An operator's restart had the
+  same window; recovery makes it reachable unasked.
 - **A type's policy** (`Lifecycle::recovery`,
   [writing-a-node-type.md](writing-a-node-type.md#the-spec)) is `recovery::backoff()` unless the
   type says `recovery::none()` (failed until asked) or `recovery::attempts(n)` (at most `n` in a row,
@@ -1089,10 +1096,10 @@ crashed, a card unplugged), worth trying again soon; one that never started has 
 settings or the host, which a retry every second would only repeat. *Why never giving up is safe:*
 the internal clock always drives and every card follows it ([the timing model](#the-timing-model)),
 and each node's failure and retries are its own ([isolation](#isolation)), so a node that keeps
-failing costs only its own audio. The one exception is a type whose retry could stall ear itself,
-which declares `recovery::none()`: `card`, until it is known that opening a wedged USB device
-cannot block the main loop ([node-types.md](node-types.md#card)). The waits and the flapping
-threshold are first choices, to be tuned on the hardware.
+failing costs only its own audio. The exceptions declare `recovery::none()`: `card`, whose retry
+could stall ear itself ([node-types.md](node-types.md#card) says why), and `file`, whose retry would
+reopen its recording and truncate what it had written ([node-types.md](node-types.md#file)). The
+waits and the flapping threshold are first choices, to be tuned on the hardware.
 
 ### Fades
 
