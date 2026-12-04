@@ -117,7 +117,10 @@ template <class Bank> consteval Writer companion(Bank, CompanionFact fact) {
 	static_assert(isBankHandle<Bank>, "writer::companion takes a bank handle");
 	static_assert(Bank::reach == PortBank::Reach::inside,
 	              "writer::companion names an inside bank, where a companion joins");
-	return Writer{.kind = Writer::Kind::companion, .bank = Bank::name, .fact = fact};
+	return Writer{.kind = Writer::Kind::companion,
+	              .bank = Bank::name,
+	              .output = Bank::direction == Direction::output,
+	              .fact = fact};
 }
 } // namespace writer
 
@@ -200,12 +203,16 @@ template <class Fields> consteval bool companionWritersFlags() {
 		if (field->writer.kind == writer::Writer::Kind::companion && field->kind != ValueKind::flag) return false;
 	return true;
 }
-/// Whether each writer::companion field of `Fields` names a bank of `BankList`.
+/// Whether each writer::companion field of `Fields` names an inside bank of `BankList`, of its handle's direction: a
+/// bank of that name that is routable, or faces the other way, has no companion of the field's (a name alone could
+/// match a routable bank, and a Writer made by hand carries no handle).
 template <class Fields, class BankList> consteval bool companionWritersKnown() {
 	for (const StatusDeclaration* field : Fields::declared) {
 		if (field->writer.kind != writer::Writer::Kind::companion) continue;
-		if (std::ranges::none_of(BankList::declared,
-		                         [&](const BankDeclaration& bank) { return bank.name == field->writer.bank; }))
+		if (std::ranges::none_of(BankList::declared, [&](const BankDeclaration& bank) {
+				return bank.name == field->writer.bank && bank.reach == PortBank::Reach::inside &&
+			           (bank.direction == Direction::output) == field->writer.output;
+			}))
 			return false;
 	}
 	return true;
@@ -247,7 +254,7 @@ struct TypeSpec {
 	static_assert(spec_detail::companionWritersFlags<StatusList>(),
 	              "a writer::companion status field is a flag, as every companion fact is");
 	static_assert(spec_detail::companionWritersKnown<StatusList, BankList>(),
-	              "a writer::companion status field names one of its spec's banks");
+	              "a writer::companion status field names one of its spec's inside banks, of its direction");
 	static_assert(spec_detail::callLoopsKnown<ActionList, LoopList>(), "a call names one of its spec's loops");
 	Settings settings;
 	BankList banks;

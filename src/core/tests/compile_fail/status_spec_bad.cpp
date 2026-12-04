@@ -52,6 +52,14 @@ constexpr auto heard = status::flag<"heard">(writer::companion(fromWire, Compani
 constexpr TypeSpec bad{.settings = table, .banks = Banks<out>{}, .status = StatusTable<heard>{}};
 #endif
 
+#ifdef EAR_CASE_writer_companion_routable_bank_of_its_name
+// The spec's bank of that name is routable, so no companion joins it: a name alone is not enough.
+constexpr auto fromWire = bank::insideInput<"from_wire">;
+constexpr auto wire = bank::output<"from_wire">;
+constexpr auto heard = status::flag<"heard">(writer::companion(fromWire, CompanionFact::receiving));
+constexpr TypeSpec bad{.settings = table, .banks = Banks<out, wire>{}, .status = StatusTable<heard>{}};
+#endif
+
 #ifdef EAR_CASE_writer_companion_not_a_flag
 // Every companion fact is a flag, so the field that copies one is too.
 constexpr auto fromWire = bank::insideInput<"from_wire">;

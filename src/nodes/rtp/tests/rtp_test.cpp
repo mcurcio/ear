@@ -290,6 +290,31 @@ TEST_CASE("Rtp: receiving is what its receiver tells, a status the framework cop
 	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
 }
 
+TEST_CASE("Rtp: receiving follows the receiver that holds the bank, never a dropped replacement's word",
+          "[rtp][status][reconfigure]") {
+	auto harness = runningOk(settingsWith());
+	harness->told("from_rtp", ear::CompanionFact::receiving, false); // no sender on the old port
+	harness.drain();
+	REQUIRE(harness.status<rtp::receiving>() == ear::StatusValue(false));
+	REQUIRE(harness.change(settingsWith({{"port", 5006}})) == ear::NodeOutcome::reconfigure);
+	REQUIRE(harness.phase() == "reconfiguring");
+	// The replacement holds the bank from its making: it told nothing yet, so the field is its initial value.
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
+	harness->told("from_rtp", ear::CompanionFact::receiving, true); // the module's own "true" before any packet
+	harness.drain();
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(true));
+	// A newer change back to the applied port supersedes it before its commit point. The replacement that said true
+	// goes, and every rtp change attaches a receiver of its own, so a third one holds the bank: it has told nothing,
+	// so the field is its initial value again, never the dropped replacement's true.
+	const auto made = harness->companions().size();
+	REQUIRE(harness.change(settingsWith()) != ear::NodeOutcome::restart);
+	harness.drain();
+	REQUIRE(harness->companions().size() == made + 1);
+	CHECK(harness->companions()[made - 1].destroyed);
+	CHECK(harness.status<rtp::receiving>() == ear::StatusValue(false));
+}
+
 TEST_CASE("Rtp: a port changed in place replaces the receiver make-before-break, stream held until the new one is "
           "ready, the old one destroyed then",
           "[rtp][reconfigure]") {

@@ -1371,6 +1371,12 @@ struct NodeHost::Impl {
 			/// A fact of its kind (docs/writing-a-node-type.md#status-fields): copied into the field that names its bank
 			/// and the fact, as the node's own status write, while it is the bank's companion.
 			void told(CompanionFact fact, bool value) override {
+				// Remembered even while it is out of its bank's slot, so a companion that takes the slot back (a change
+				// dropped before its commit point) shows what it last said, not its replacement's.
+				for (auto& [known, last] : facts_)
+					if (known == fact) last = value;
+				if (std::ranges::none_of(facts_, [fact](const auto& known) { return known.first == fact; }))
+					facts_.emplace_back(fact, value);
 				host_.inputFor(serial_, [generation = generation_, index = index_, id = id_, fact, value](Node& node) {
 					if (!node.current(generation) || node.config_->tearing ||
 					    index >= node.config_->engineCompanions.size() || !node.config_->engineCompanions[index] ||
@@ -1378,6 +1384,13 @@ struct NodeHost::Impl {
 						return;
 					node.companionTold(node.config_->engineAsks[index].target.insideBank, fact, value);
 				});
+			}
+
+			/// What it last told of `fact`; none before it told it.
+			std::optional<bool> lastTold(CompanionFact fact) const noexcept {
+				for (const auto& [known, last] : facts_)
+					if (known == fact) return last;
+				return std::nullopt;
 			}
 
 		private:
@@ -1392,7 +1405,8 @@ struct NodeHost::Impl {
 					node.feed(node.aggregate_.fault(fact, std::move(detail)));
 				});
 			}
-			Impl& host_; // never the node: a queued destruction may outlive it
+			Impl& host_;                                        // never the node: a queued destruction may outlive it
+			std::vector<std::pair<CompanionFact, bool>> facts_; // main loop: what it last told of each fact
 			std::uint64_t serial_;
 			std::uint64_t generation_;
 			std::size_t index_;
@@ -2785,6 +2799,23 @@ struct NodeHost::Impl {
 		/// The configuration's writer::companion field for `bank`'s companion and `fact`, now `value`: through the
 		/// configuration's channel, as a loop's write is, so the status view, its pace and ear.status-flapping see it as
 		/// any other (docs/writing-a-node-type.md#status-fields). A fact no field copies is heard and dropped.
+		/// The companion now in slot `index` (or none) has the bank: each writer::companion field of that bank takes
+		/// what it last told, or the field's initial value if it told nothing yet, so the field never shows what an
+		/// earlier companion of the bank said (docs/writing-a-node-type.md#status-fields).
+		void companionTookSlot(std::size_t index) {
+			if (!config_ || !config_->channel || !config_->config || index >= config_->engineAsks.size()) return;
+			const auto* holder =
+				index < config_->engineCompanions.size() ? config_->engineCompanions[index].get() : nullptr;
+			const std::string& bank = config_->engineAsks[index].target.insideBank;
+			const std::span<const StatusDeclaration* const> fields = config_->config->statusDeclared();
+			for (std::size_t field = 0; field < fields.size(); ++field) {
+				const writer::Writer& writer = fields[field]->writer;
+				if (writer.kind != writer::Writer::Kind::companion || writer.bank != bank) continue;
+				const std::optional<bool> last = holder ? holder->lastTold(writer.fact) : std::nullopt;
+				config_->channel->reportStatus(field, last ? StatusValue(*last) : fields[field]->initial());
+			}
+		}
+
 		void companionTold(const std::string& bank, CompanionFact fact, bool value) {
 			if (!config_ || !config_->channel || !config_->config) return;
 			const std::span<const StatusDeclaration* const> fields = config_->config->statusDeclared();
@@ -4784,6 +4815,7 @@ struct NodeHost::Impl {
 				if (found->companion) std::erase(c.retiredIds, found->companion->id());
 				c.engineCompanions[r.index] = std::move(found->companion);
 				c.retiring.erase(found);
+				companionTookSlot(r.index);
 			}
 		}
 
@@ -4797,6 +4829,7 @@ struct NodeHost::Impl {
 			Configuration& c = *config_;
 			auto& companion =
 				*(c.engineCompanions[index] = std::make_unique<Companion>(host_, serial_, c.generation, index, id));
+			companionTookSlot(index); // it has told nothing yet: its fields start from their initial values
 			EngineAsk& asked = c.engineAsks[index];
 			asked.target.blockId = block_->blockId();
 			try {

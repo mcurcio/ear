@@ -443,13 +443,17 @@ compile when a field names another), which writes it through `Report` from that 
 `writer::rt`, the node's code on the realtime thread (a flag, number, decimal or choice, one atomic
 word each, never a text; at most 64 per type; written through `Io`,
 [below](#reporting-from-the-code)); or `writer::companion(bank, fact)`, the engine companion on one
-of the spec's inside banks, whose `fact` (a `CompanionFact`) the framework copies into the field each
+of the spec's inside banks (the spec's bank of that name must be inside and face the handle's way, or
+it does not compile), whose `fact` (a `CompanionFact`) the framework copies into the field each
 time the companion tells it. The field is a flag, as every fact is; neither Report nor `Io` writes it
 (it does not compile). An engine companion's kind tells its facts through
 `EngineCompanionEvents::told`; only the RTP receiver tells one, `receiving` (`rtp`'s field:
 [node-types.md](node-types.md#rtp)), and a bank whose companion tells none leaves its field at its
-initial value. A library thread with something to report posts to the loop that owns the
-field.
+initial value. The field follows the companion that holds the bank: a change in place's replacement
+holds it from its making, so the field takes its initial value until the replacement tells, and a
+companion that takes the bank back (a change dropped before its commit point) brings back what it last
+told; what a companion says while it does not hold the bank is remembered, not copied. A library
+thread with something to report posts to the loop that owns the field.
 
 A field belongs to the configuration: the framework keeps the node's **status view**, every field at
 its initial value until written, and puts it back to every initial value when a configuration

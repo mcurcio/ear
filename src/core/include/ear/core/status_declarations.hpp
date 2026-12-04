@@ -35,6 +35,7 @@ struct Writer {
 	Kind kind;
 	std::string_view loop = {};                    // Kind::loop: the loop's name
 	std::string_view bank = {};                    // Kind::companion: the inside bank its companion joins
+	bool output = false;                           // Kind::companion: that bank is an output (its handle's direction)
 	CompanionFact fact = CompanionFact::receiving; // Kind::companion: the fact it copies
 };
 } // namespace writer
