@@ -187,12 +187,15 @@ std::expected<Plan, CommandError> DesiredGraph::plan(std::span<const NodeSpec> n
                                                      std::span<const Route> routes) const {
 	if (impl_->closed) return std::unexpected(Stopping{});
 
-	// The wanted nodes, checked in the given order; a node equal to a held one keeps its config.
+	// The wanted nodes, checked in the given order; a node of a held one's type and settings keeps its config (a type's
+	// parse reads its name and settings alone, never its `disabled` or display).
 	std::map<NodeName, Impl::Wanted, std::less<>> wanted;
 	for (const auto& node : nodes) {
 		if (!validName(node.name)) return std::unexpected(InvalidName{node.name});
 		std::shared_ptr<const NodeConfig> config;
-		if (const auto held = impl_->nodes.find(node.name); held != impl_->nodes.end() && held->second.spec == node) {
+		if (const auto held = impl_->nodes.find(node.name); held != impl_->nodes.end() &&
+		                                                    held->second.spec.type == node.type &&
+		                                                    held->second.spec.settings == node.settings) {
 			config = held->second.config;
 		} else {
 			auto parsed = impl_->parse(node);

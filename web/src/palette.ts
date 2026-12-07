@@ -7,6 +7,7 @@ import { themeChoices, type ThemeChoice } from "@mcurcio/patchbay/hooks";
 import { edgeId } from "./connect";
 import { describeHealth, type HealthView } from "./health";
 import { shortcutKeys, type ShortcutAction } from "./keys";
+import { nodeText } from "./names";
 import { lifecycleFeature, type Graph, type GraphNode, type RouteEnds } from "./protocol";
 import { lifecycleLabels, type LifecycleMethod } from "./requests";
 import type { Selection } from "./selection";
@@ -67,7 +68,7 @@ function lifecycleCommands(node: GraphNode, group: CommandGroup): Command[] {
     .filter(({ action }) => health.actions[action].enabled)
     .map(({ method, action }) => ({
       id: `${method}:${node.name}`,
-      label: `${lifecycleLabels[method]} ${node.name}`,
+      label: `${lifecycleLabels[method]} ${nodeText(node)}`,
       group,
       hint: health.actions[action].why,
       action: { kind: "lifecycle", method, node: node.name },
@@ -77,7 +78,7 @@ function lifecycleCommands(node: GraphNode, group: CommandGroup): Command[] {
 function removeNode(node: GraphNode, group: CommandGroup): Command {
   return {
     id: `remove:${node.name}`,
-    label: `Remove ${node.name}`,
+    label: `Remove ${nodeText(node)}`,
     group,
     action: { kind: "remove-node", node: node.name },
   };
@@ -125,7 +126,7 @@ export function commandsOf(context: PaletteContext, scope: PaletteScope = "all")
 
   const goTo: Command[] = graph.nodes.map((node) => ({
     id: `go:${node.name}`,
-    label: `Go to ${node.name}`,
+    label: `Go to ${nodeText(node)}`,
     group: "Go to",
     action: { kind: "go", node: node.name },
   }));

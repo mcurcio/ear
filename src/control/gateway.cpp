@@ -162,11 +162,14 @@ void MainLoopGateway::nodeReplaced(const NodeSpec& node, std::shared_ptr<const N
 }
 
 void MainLoopGateway::nodeUpdated(const NodeSpec& node, std::shared_ptr<const NodeConfig>) {
-	impl_->post(NodeUpdated{node.name, node.settings, node.disabled, NodeOutcome::restart});
+	NodeUpdated updated{node.name, node.settings, node.disabled, NodeOutcome::restart};
+	updated.display = node.display;
+	impl_->post(std::move(updated));
 }
 
 void MainLoopGateway::nodeChanged(const NodeSpec& node, std::shared_ptr<const NodeConfig>, const NodeChange& change) {
 	NodeUpdated updated{node.name, node.settings, node.disabled, change.outcome};
+	updated.display = node.display;
 	for (const Retuned& retune : change.retuned) updated.retuned.push_back(retune.key);
 	// A change of ports keeps the node, its block and the links of the ports it keeps (docs/architecture.md#reshapes):
 	// the client redraws its handles in place (docs/control-port.md#notifications).

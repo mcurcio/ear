@@ -37,6 +37,12 @@ describe("the inspector's subject", () => {
     expect(subjectTitle({ kind: "graph" })).toBe("Graph");
   });
 
+  it("heads a titled node with its title (the naming fixture)", () => {
+    const named = fixtures.naming.graph;
+    expect(subjectTitle(subjectOf(named, { nodes: ["rec"], routes: [] }))).toBe("The take");
+    expect(subjectTitle(subjectOf(named, { nodes: ["noise"], routes: [] }))).toBe("noise");
+  });
+
   it("ignores a name or wire id the graph does not hold", () => {
     expect(subjectOf(graph, { nodes: ["gone"], routes: [] })).toStrictEqual({ kind: "graph" });
     const ghost = edgeId({ from: { node: "gone", port: "a" }, to: { node: "rec", port: "record.left" } });

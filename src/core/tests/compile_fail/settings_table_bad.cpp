@@ -75,6 +75,14 @@ constexpr auto bad = setting::optional("disabled", setting::text<anyText>("true 
 constexpr auto bad = setting::required("disabled.1", setting::number(0, 1));
 #endif
 
+#ifdef EAR_CASE_key_reserved_title
+constexpr auto bad = setting::optional("title", setting::text<anyText>("a node's title"));
+#endif
+
+#ifdef EAR_CASE_key_reserved_label_family
+constexpr auto bad = setting::required("label.1", setting::number(0, 1));
+#endif
+
 #ifdef EAR_CASE_key_twice
 constexpr auto twin = setting::required("n", setting::number(1, 2));
 constexpr SettingsTable<numberRow, twin> bad{"t"};

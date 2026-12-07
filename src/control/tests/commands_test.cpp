@@ -129,7 +129,47 @@ TEST_CASE("The frame: graph.get says protocol 1 and the lifecycle, counters, com
 	CHECK(graph["protocol"] == 1);
 	CHECK(graph["features"] == json::array({"lifecycle", "counters", "companions", "node-text", "reshape", "node.set",
 	                                        "dryRun", "types", "status", "actions", "live", "gestures", "meters",
-	                                        "sound-cards", "logs", "graph-diagnostics", "recovery"}));
+	                                        "sound-cards", "logs", "graph-diagnostics", "recovery", "naming"}));
+}
+
+TEST_CASE("node.setTitle and node.setLabel take a string or null, and node.add takes a title and labels",
+          "[commands][naming]") {
+	const auto title = decodeCommand("node.setTitle", json::parse(R"({"name": "FamilyRoom", "title": "Family Room"})"));
+	CHECK(std::get<SetTitle>(title.value()).node == "FamilyRoom");
+	CHECK(std::get<SetTitle>(title.value()).title == "Family Room");
+	const auto empty = decodeCommand("node.setTitle", json::parse(R"({"name": "n", "title": ""})"));
+	CHECK(std::get<SetTitle>(empty.value()).title == ""); // any string is a title, the empty one too
+	const auto cleared = decodeCommand("node.setTitle", json::parse(R"({"name": "n", "title": null})"));
+	CHECK_FALSE(std::get<SetTitle>(cleared.value()).title.has_value());
+	const auto label =
+		decodeCommand("node.setLabel", json::parse(R"({"name": "FamilyRoom", "port": "in1.1", "label": "TV left"})"));
+	CHECK(std::get<SetLabel>(label.value()).port == "in1.1");
+	CHECK(std::get<SetLabel>(label.value()).label == "TV left");
+	const auto unlabelled =
+		decodeCommand("node.setLabel", json::parse(R"({"name": "n", "port": "a.1", "label": null})"));
+	CHECK_FALSE(std::get<SetLabel>(unlabelled.value()).label.has_value());
+
+	CHECK(invalid("node.setTitle", R"({"name": "n"})") == "/title: missing");
+	CHECK(invalid("node.setTitle", R"({"name": "n", "title": 3})") == "/title: must be a string or null");
+	CHECK(invalid("node.setTitle", R"({"title": "x"})") == "/name: missing");
+	CHECK(invalid("node.setTitle", R"({"name": "n", "title": "x", "port": "a"})") == "/port: unknown key");
+	CHECK(invalid("node.setLabel", R"({"name": "n", "label": "x"})") == "/port: missing");
+	CHECK(invalid("node.setLabel", R"({"name": "n", "port": "", "label": "x"})") ==
+	      "/port: must be a non-empty string");
+	CHECK(invalid("node.setLabel", R"({"name": "n", "port": "a.1"})") == "/label: missing");
+	CHECK(invalid("node.setLabel", R"({"name": "n", "port": "a.1", "label": false})") ==
+	      "/label: must be a string or null");
+
+	const auto add = decodeCommand(
+		"node.add",
+		json::parse(R"({"name": "m", "type": "mix", "title": "M", "labels": {"in1.1": "TV", "out.1": ""}})"));
+	ear::NodeSpec expected{"m", "mix", json::object()};
+	expected.display = {"M", {{"in1.1", "TV"}, {"out.1", ""}}};
+	CHECK(std::get<AddNode>(add.value()).node == expected);
+	CHECK(invalid("node.add", R"({"name": "m", "type": "mix", "title": null})") == "/title: must be a string");
+	CHECK(invalid("node.add", R"({"name": "m", "type": "mix", "labels": []})") == "/labels: must be an object");
+	CHECK(invalid("node.add", R"({"name": "m", "type": "mix", "labels": {"in1.1": 2}})") ==
+	      "/labels/in1.1: must be a string");
 }
 
 TEST_CASE("A snapshot's node carries its companion list in request order, each counter only on its kind, and [] for "

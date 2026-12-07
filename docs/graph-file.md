@@ -34,7 +34,7 @@ Only ear's three directives are allowed at the top level.
 | Directive | Form | Rules |
 |---|---|---|
 | `graph` | `graph { rate <rate>; block_size <frames>; }` | Required, once; no value; its block holds exactly `rate` and `block_size`, each once |
-| `node` | `node <type> <name>;` or `node <type> <name> { <key> <value>; ... }` | One type, one name, an optional block of settings, each key once |
+| `node` | `node <type> <name>;` or `node <type> <name> { <key> <value>; ... }` | One type, one name, an optional block of settings, each key once, beside the framework's `disabled`, `title` and `label` ([below](#disabled-true)) |
 | `route` | `route <node>:<port> <node>:<port>;` | From an output to an input; no block |
 
 Anything else is `ear/unknown-directive`, a malformed directive is `ear/bad-directive`, and a
@@ -158,6 +158,42 @@ keeps the node (its block, ports and routes) and configures nothing
 the word `disabled` on it (`node white noise disabled;`) is `ear/bad-directive` with the hint "to
 disable a node, write disabled true; inside its braces".
 
+### Titles and labels
+
+`title` and `label` are the framework's keys too, beside the settings as `disabled` is: what a
+person reads for a node and its ports, shown by the editor and nothing else.
+
+```conf
+node mix FamilyRoom {
+    title "Family Room";          # the editor shows it as the node's title; without one, FamilyRoom
+    inputs 3;
+    label in1.1 "TV left";        # label <port> <text>: one line per port
+    label in1.2 "TV right";
+    label in2.1 Turntable;
+}
+route tv:out.1 FamilyRoom:in1.1;  # routes still name the port by its id
+```
+
+- `title <text>;` is given at most once in a node's braces, `label <port> <text>;` at most once per
+  port, anywhere in the braces. Each text is read as any text setting is: a word, a quoted string or
+  a variable holding one.
+- **A title or label is a label, nothing more.** Any text is one: it may repeat across nodes or
+  ports, be empty, span lines. No rule judges it, and ear derives nothing from it: the node's name
+  (`FamilyRoom`) is what routes and the control port name, and a port keeps its id (`in1.1`). An
+  `airplay` node's `name` setting, the service name senders see, is its own and never follows the
+  title.
+- A label names a port by its id, and a label on a port the node does not have (now) is kept and
+  shown nowhere: a `card` set from `playback 6` to `4` and back keeps the labels of `play.5` and
+  `play.6`. Nothing warns of a mistyped port.
+- A change of a title or label alone is no change for the node: it is not restarted or retuned
+  ([architecture.md](architecture.md#restarts-and-changes-of-settings)).
+- `title;`, `title Family Room;` (two values) or a block is `ear/bad-directive` ("title takes one
+  text: write title "Family Room";"), and a `label` line without exactly a port and a text (an
+  empty port, `label "" x;`, is none) is `ear/bad-directive` ("label takes a port and a text: write label in1.1 "TV";"); a second `title`
+  ("title is given twice") or a second label for one port ("label in1.1 is given twice") is too.
+- No node type may declare a setting named `disabled`, `title` or `label`
+  ([writing-a-node-type.md](writing-a-node-type.md#settings-one-table-of-typed-rows)).
+
 ## Diagnostics
 
 A problem in the text is a diagnostic: a severity (`error` or `warning`), a code, a message, and
@@ -170,7 +206,7 @@ codes look like `E2001`; ear's are:
 | `ear/unreadable-file` | `ear.conf` is a symlink, a directory, another kind of file, or larger than 1 MiB |
 | `ear/include-unsupported` | An `@include` |
 | `ear/unknown-directive` | A directive other than `graph`, `node` and `route`, an old `graph_frequency` or `block_size` among them |
-| `ear/bad-directive` | A malformed directive or `graph` block, a setting given twice, a bad `disabled` line |
+| `ear/bad-directive` | A malformed directive or `graph` block, a setting given twice, a bad `disabled`, `title` or `label` line |
 | `ear/missing-directive` | No `graph` block, or one without `rate` or `block_size` |
 | `ear/bad-rate` | A rate not written as a number and `hz` or `khz`, not whole hertz, or (the graph's) outside 8 kHz to 768 kHz ([rates](#rates)) |
 | `ear/too-large` | An edit's or a `graphFile.set`'s text over 1 MiB (answered `invalid-text`) |
@@ -190,7 +226,8 @@ running what it ran. `running` then names the version the graph actually runs.
 ## Edits at the source
 
 An edit through the control port (`node.add`, `node.update`, `node.remove`, `route.add`,
-`route.remove`, `node.disable`, `node.enable`) changes the file **where the value is defined**:
+`route.remove`, `node.disable`, `node.enable`, `node.setTitle`, `node.setLabel`) changes the file
+**where the value is defined**:
 
 - Setting `playback 4` on `desk` rewrites `@set $ch 4;`, so both cards change in one commit.
 - Setting `card` on `desk` rewrites only `MOTU` on its `@use` line.
@@ -202,13 +239,22 @@ An edit through the control port (`node.add`, `node.update`, `node.remove`, `rou
   that other nodes share becomes `disabled true;` on that node alone, `$quiet` left as it was.
 - `node.enable` removes the node's own `disabled` line, and braces left empty with it
   (`node white noise;` comes back).
-- `node.update` never touches the `disabled` line, and a `disabled` key in given settings is
-  `invalid-settings`; `node.add` takes `"disabled": true` beside its settings.
+- `node.update` never touches the `disabled`, `title` or `label` lines, and one of those keys in
+  given settings is `invalid-settings`; `node.add` takes `"disabled": true`, a `"title"` and
+  `"labels"` beside its settings, and writes the title first, then `disabled true;`, the settings
+  and the labels.
+- `node.setTitle` sets the node's own `title` line's text (quoted), or writes `title "...";` first
+  in its braces (making braces on a node written without them); a `title $t;` shared with other
+  nodes becomes the text on that node alone. Clearing it removes the line, and braces left empty
+  with it, as `node.enable` does. `node.setLabel` is the same for the `label` line naming its port,
+  a new one written last in the braces; it sets labels only on ports the node has now, and may
+  clear one kept for a port gone. Each changes only its own line, so comments and layout stay.
 
 **`shared-definition`.** An edit that would have to change or remove a line that also makes other
 nodes or routes is refused `shared-definition`, with that line's place. Removing `playback` from
 `desk` above is refused, because that line sits in the snippet both cards use; so is a
-`node.disable` whose `disabled` line sits in a shared snippet. Edit the text instead
+`node.disable` whose `disabled` line, or a `node.setTitle` whose `title` line, sits in a shared
+snippet. Edit the text instead
 (`graphFile.set`, or by hand), which changes every user in one judged commit.
 
 **Judge before keep.** Every edit becomes a candidate text, is judged by the desired graph

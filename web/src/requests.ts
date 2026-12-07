@@ -19,11 +19,16 @@ export const lifecycleLabels: Record<LifecycleMethod, string> = {
   "node.enable": "Enable",
 };
 
-/** What asked for a request: a route's two ends, a node's name (and so its button), or the drawer or the form. */
+/**
+ * What asked for a request: a route's two ends, a node's name (and so its button; a label's port too), or the drawer
+ * or the form.
+ */
 export type Asked =
   | { method: "route.add" | "route.remove"; ends: RouteEnds }
   | { method: "node.add" | "node.remove" | "node.update" | "node.set" | "node.setText" | LifecycleMethod; node: string }
   | { method: "node.invoke"; node: string; action: string }
+  | { method: "node.setTitle"; node: string }
+  | { method: "node.setLabel"; node: string; port: string }
   | { method: "node.addText" | "graphFile.set" };
 
 export type AskedMethod = Asked["method"];
@@ -42,6 +47,10 @@ export function askedOf<M extends AskedMethod>(method: M, params: Methods[M]["pa
     case "node.invoke": {
       const { name, action } = params as { name: string; action: string };
       return { method, node: name, action };
+    }
+    case "node.setLabel": {
+      const { name, port } = params as { name: string; port: string };
+      return { method, node: name, port };
     }
     default:
       return { method, node: (params as { name: string }).name } as Asked;
@@ -70,6 +79,10 @@ export function describeAsked(asked: Asked): string {
       return "save ear.conf";
     case "node.invoke":
       return `${asked.action} ${asked.node}`;
+    case "node.setTitle":
+      return `${asked.node}'s title`;
+    case "node.setLabel":
+      return `${asked.node}'s label for ${asked.port}`;
     default:
       return `${lifecycleLabels[asked.method]} ${asked.node}`;
   }
@@ -222,5 +235,12 @@ export function lifecycleAsked(view: RequestsView, node: string): ReadonlySet<Li
 export function isAsking(view: RequestsView, method: AskedMethod, node?: string): boolean {
   return view.inFlight.some(
     ({ asked }) => asked.method === method && (node === undefined || !("node" in asked) || asked.node === node),
+  );
+}
+
+/** Whether a node.setLabel for `node`'s `port` is in flight, so only that port's field says so. */
+export function isLabelling(view: RequestsView, node: string, port: string): boolean {
+  return view.inFlight.some(
+    ({ asked }) => asked.method === "node.setLabel" && asked.node === node && asked.port === port,
   );
 }

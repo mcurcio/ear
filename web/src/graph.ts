@@ -6,7 +6,8 @@
 // ignored, never a failure. The counters (docs/control-port.md#counters) are kept as sent, whole, an unknown counter
 // among them, and counters.changed replaces those it names. A node's companion list (docs/control-port.md#companions) is
 // kept as sent, and node.companionsChanged replaces it whole. A change of a node's ports (node.updated with its inputs and
-// outputs) keeps the node and its routes. A node's status (docs/control-port.md#status) is merged by
+// outputs) keeps the node and its routes. A node's title and labels (feature naming) are kept as sent, and node.updated
+// replaces both whole. A node's status (docs/control-port.md#status) is merged by
 // node.statusChanged, replaced whole by one with reset; its diagnostics are kept one per code and subject, each
 // node.diagnostic replacing the entry it names or joining the list; node.eventRaised changes nothing here (activity.ts).
 import type {
@@ -53,7 +54,8 @@ const protocol0Health: NodeHealth = { state: "starting", phase: "added", wanted:
  * knows (a protocol 0 ear sends no health: such a node is starting), so a member it does not know never goes stale.
  */
 function nodeOf(from: GraphNode): GraphNode {
-  const { name, type, settings, inputs, outputs, disabled, counters, companions, status, diagnostics, gestures } = from;
+  const { name, type, settings, inputs, outputs, disabled, title, labels, counters, companions, status, diagnostics, gestures } =
+    from;
   return {
     name,
     type,
@@ -62,6 +64,8 @@ function nodeOf(from: GraphNode): GraphNode {
     outputs,
     ...healthOf({ ...protocol0Health, ...from }),
     ...(disabled === true ? { disabled } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(labels !== undefined ? { labels } : {}),
     ...(counters !== undefined ? { counters } : {}),
     ...(companions !== undefined ? { companions } : {}),
     ...(status !== undefined ? { status } : {}),
@@ -149,14 +153,21 @@ const handlers: { [N in keyof Notifications]: (graph: Graph, params: Event<N>) =
     const nodes = [...graph.nodes, nodeOf(added)].sort((a, b) => compare(a.name, b.name));
     return { ...graph, nodes };
   },
-  // A change of ports (feature reshape) brings the node's new inputs and outputs: the same node, redrawn in place.
-  "node.updated": (graph, { name, settings, disabled, inputs, outputs }) =>
-    updateNode(graph, name, ({ disabled: _old, ...node }) => {
+  // A change of ports (feature reshape) brings the node's new inputs and outputs: the same node, redrawn in place. Its
+  // title and labels (feature naming) are whole, as its settings are: one absent is none now.
+  "node.updated": (graph, { name, settings, disabled, title, labels, inputs, outputs }) =>
+    updateNode(graph, name, ({ disabled: _old, title: _title, labels: _labels, ...node }) => {
       const ports = {
         ...(inputs !== undefined ? { inputs } : {}),
         ...(outputs !== undefined ? { outputs } : {}),
       };
-      return disabled === true ? { ...node, settings, ...ports, disabled } : { ...node, settings, ...ports };
+      const named = {
+        ...(title !== undefined ? { title } : {}),
+        ...(labels !== undefined ? { labels } : {}),
+      };
+      return disabled === true
+        ? { ...node, settings, ...named, ...ports, disabled }
+        : { ...node, settings, ...named, ...ports };
     }),
   "node.removed": (graph, { name }) =>
     hasNode(graph, name) ? { ...graph, nodes: graph.nodes.filter((node) => node.name !== name) } : graph,

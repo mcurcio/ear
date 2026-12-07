@@ -345,6 +345,8 @@ std::optional<CommandResult> Keeper::take(const control::Command& command) {
 								  answer.node = c.node;
 								  return working_.enableNode(c.node);
 							  },
+							  [&](const control::SetTitle& c) { return working_.setTitle(c.node, c.title); },
+							  [&](const control::SetLabel& c) { return working_.setLabel(c.node, c.port, c.label); },
 							  [](const auto&) -> EditOutcome { throw std::logic_error("keeper: not an edit"); },
 						  },
 		                  command);

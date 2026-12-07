@@ -1,14 +1,15 @@
-// The inspector's Node subject (docs/editor.md#the-inspector), under the heading the shell draws (the node's name and
-// type): its state pill as the box draws it and its line (health.ts, docs/editor.md#a-nodes-health), the lifecycle bar
-// (Start, Stop, Restart, Disable and Enable when ear has the lifecycle feature, each enabled by health.ts, in patchbay's
-// ButtonGroup), how long it has been in its phase (patchbay's RelativeTime of its since), its type's
-// actions after it (with the actions feature and the type's schema held: ActionBar, docs/editor.md#actions), its
-// settings form (with the types and node.set features and the type's schema held, docs/editor.md#the-settings-form) or,
-// by the Form/Text choice, its text in knobly (with the node-text feature, docs/editor.md#the-node-panels-text; else
-// its settings as JSON), its status, its ports with a "Connect to" choice each (PortConnect), its counters, its
-// companions in words, its diagnostics and activity (docs/editor.md#status-events-and-diagnostics) and Delete. Every
-// change is a request to ear; the canvas changes only when ear announces it. A lifecycle button is busy while its own
-// request is on its way, and a refusal shows under the bar as well as in a toast (docs/editor.md#where-a-refusal-lands).
+// The inspector's Node subject (docs/editor.md#the-inspector), under the heading the shell draws (the node's title, its
+// name and type): with feature naming its Title field first (NameInput, docs/editor.md#titles-and-labels), its state
+// pill as the box draws it and its line (health.ts, docs/editor.md#a-nodes-health), the lifecycle bar (Start, Stop,
+// Restart, Disable and Enable when ear has the lifecycle feature, each enabled by health.ts, in patchbay's
+// ButtonGroup), how long it has been in its phase (patchbay's RelativeTime of its since), its type's actions after it
+// (with the actions feature and the type's schema held: ActionBar, docs/editor.md#actions), its settings form (with the
+// types and node.set features and the type's schema held, docs/editor.md#the-settings-form) or, by the Form/Text
+// choice, its text in knobly (with the node-text feature, docs/editor.md#the-node-panels-text; else its settings as
+// JSON), its status, its ports with a "Connect to" choice each (PortConnect), its counters, its companions in words,
+// its diagnostics and activity (docs/editor.md#status-events-and-diagnostics) and Delete. Every change is a request to
+// ear; the canvas changes only when ear announces it. A lifecycle button is busy while its own request is on its way,
+// and a refusal shows under the bar as well as in a toast (docs/editor.md#where-a-refusal-lands).
 import { Button, ButtonGroup, Field, RadioGroup, RelativeTime } from "@mcurcio/patchbay/primitives";
 import { useEffect, useState } from "react";
 import { describeHealth, type ActionAvailability, type HealthView } from "../health";
@@ -19,13 +20,14 @@ import {
   gesturesFeature,
   soundCardsFeature,
   lifecycleFeature,
+  namingFeature,
   nodeSetFeature,
   nodeTextFeature,
   type Graph,
   type GraphNode,
   type TypeSchema,
 } from "../protocol";
-import { lifecycleAsked, lifecycleLabels, type LifecycleMethod } from "../requests";
+import { isAsking, lifecycleAsked, lifecycleLabels, type LifecycleMethod } from "../requests";
 import { parseSettings } from "../settings";
 import { ActionBar } from "./ActionBar";
 import { CompanionList } from "./CompanionStrip";
@@ -39,6 +41,7 @@ import {
   useRequests,
   useRetryLeft,
 } from "./hooks";
+import { NameInput } from "./NameInput";
 import { NodeTextBox } from "./NodeTextBox";
 import { PortConnect } from "./PortConnect";
 import { SettingsForm } from "./SettingsForm";
@@ -88,7 +91,8 @@ export function NodePanel({
   onRemove: (name: string) => void;
 }) {
   const editor = useEditor();
-  const asked = lifecycleAsked(useRequests(), node.name);
+  const requests = useRequests();
+  const asked = lifecycleAsked(requests, node.name);
   // The panel is keyed by the node's name, so another node starts with no refusal shown.
   const [refusal, setRefusal] = useState<{ label: string; parts: RefusalParts } | null>(null);
   // A starting line shows at once here (Infinity); a recovering node's countdown is the graph store's, the box's too.
@@ -123,12 +127,22 @@ export function NodePanel({
 
   return (
     <section className="inspector-section">
+      {features.includes(namingFeature) && (
+        <NameInput
+          label="Title"
+          value={node.title}
+          placeholder={node.name}
+          saving={isAsking(requests, "node.setTitle", node.name)}
+          onCommit={(title) => editor.send("node.setTitle", { name: node.name, title })}
+        />
+      )}
       <header className="inspector-node">
         <StatePill node={node} health={health} />
         {/* How long it has been in its phase ("for 3 minutes"), patchbay's words, the absolute time its title. */}
         {node.since !== undefined && <RelativeTime className="inspector-since" time={node.since} mode="for" />}
         {health.line !== "" && <p className="inspector-line">{health.line}</p>}
-        {/* Feature recovery: the newest failure, once the node is past it (while failed or recovering, the line says it). */}
+        {/* Feature recovery: the newest failure, once the node is past it (while failed or recovering, the line says
+            it). */}
         {node.lastFailure !== undefined && node.phase !== "failed" && node.phase !== "recovering" && (
           <p className="inspector-last-failure">
             last failed: <code>{node.lastFailure.code}</code> {node.lastFailure.detail}
@@ -200,7 +214,7 @@ export function NodePanel({
         </>
       )}
       <NodeStatus node={node} schema={schema} />
-      <PortConnect graph={graph} node={node} />
+      <PortConnect graph={graph} node={node} naming={features.includes(namingFeature)} />
       <CounterTable heading="Counters since it was added" rows={counters.rows} />
       <CompanionList badges={companions} />
       <NodeDiagnostics node={node} />

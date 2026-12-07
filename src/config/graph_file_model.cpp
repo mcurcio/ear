@@ -43,14 +43,28 @@ constexpr std::string_view nodeName = "node";
 constexpr std::string_view routeName = "route";
 constexpr std::string_view includeWord = "@include";
 constexpr std::string_view includeMessage = "@include is not supported yet: write the whole graph in ear.conf";
-/// The framework's reserved key in a node's block (docs/architecture.md#phases-states-and-what-is-wanted): read beside
-/// the settings, never one of them.
-constexpr std::string_view disabledKey = "disabled";
+// The framework's keys in a node's block (graph_spec.hpp's disabledKey, titleKey and labelKey): read beside the
+// settings, never one of them.
 constexpr std::string_view disabledShape = "disabled takes true or false: write disabled true;";
 constexpr std::string_view disabledHint = "to disable a node, write disabled true; inside its braces";
 /// A `disabled` key given inside a node's settings (docs/control-port.md#methods).
 constexpr std::string_view disabledNotASetting =
 	"disabled is not a setting: use node.disable and node.enable, or \"disabled\": true on node.add";
+constexpr std::string_view titleShape = "title takes one text: write title \"Family Room\";";
+constexpr std::string_view labelShape = "label takes a port and a text: write label in1.1 \"TV\";";
+/// A `title` or `label` key given inside a node's settings (docs/control-port.md#titles-and-labels).
+constexpr std::string_view titleNotASetting = "title is not a setting: use node.setTitle, or \"title\" on node.add";
+constexpr std::string_view labelNotASetting = "label is not a setting: use node.setLabel, or \"labels\" on node.add";
+
+/// A framework key given among a node's settings (graph_spec.hpp): refused, saying what to use; none otherwise.
+std::optional<InvalidSettings> frameworkKeyIn(const NodeName& node, const NodeSettings& settings) {
+	for (const auto& [key, words] : {std::pair{disabledKey, disabledNotASetting}, std::pair{titleKey, titleNotASetting},
+	                                 std::pair{labelKey, labelNotASetting}})
+		if (settings.contains(key)) return InvalidSettings{node, std::string(words), std::string(key)};
+	return std::nullopt;
+}
+
+bool frameworkKey(std::string_view key) { return key == disabledKey || key == titleKey || key == labelKey; }
 
 control::TextPlace placeOf(std::string_view text, const vl::place& place) {
 	const auto start = place.span().start();
@@ -340,12 +354,22 @@ private:
 		NodeSettings settings = NodeSettings::object();
 		bool disabledSeen = false;
 		bool disabled = false;
+		bool titleSeen = false;
+		NodeDisplay display;
 		if (const auto block = directive.block()) {
 			const NodeType* nodeType = type ? catalogue_.find(*type) : nullptr;
 			for (const vr::directive& setting : *block) {
 				const std::string key = setting.name();
 				if (key == disabledKey) { // the framework's, read before and apart from the type's settings
 					if (!readDisabled(setting, disabledSeen, disabled)) ok = false;
+					continue;
+				}
+				if (key == titleKey) { // the framework's too: display data no type sees
+					if (!readTitle(setting, titleSeen, display)) ok = false;
+					continue;
+				}
+				if (key == labelKey) {
+					if (!readLabel(setting, display)) ok = false;
 					continue;
 				}
 				if (settings.contains(key)) {
@@ -380,7 +404,7 @@ private:
 			}
 		}
 		if (!ok) return;
-		nodes.push_back(NodeSpec{*name, *type, std::move(settings), disabled});
+		nodes.push_back(NodeSpec{*name, *type, std::move(settings), disabled, std::move(display)});
 		placements.nodes.push_back(placeOf(text_, directive.written().place()));
 		nodeTexts.push_back(nodeTextOf(text_, *name, directive.written()));
 	}
@@ -413,6 +437,48 @@ private:
 		const auto value = attempt([&] { return setting.values().at(0).boolean(); });
 		if (!value) return false;
 		disabled = *value;
+		return true;
+	}
+
+	/// One `title` line: one text (a word, a string or a variable holding one), no block, at most once in a block. Any
+	/// text is a title (docs/graph-file.md#titles-and-labels). False when the line is refused.
+	bool readTitle(const vr::directive& setting, bool& seen, NodeDisplay& display) {
+		if (seen) {
+			report(setting.error(std::format("{} is given twice", titleKey), vl::program_code(badDirectiveCode)));
+			return false;
+		}
+		seen = true;
+		if (setting.values().size() != 1 || setting.block()) {
+			report(setting.error(std::string(titleShape), vl::program_code(badDirectiveCode)));
+			return false;
+		}
+		const auto text = attempt([&] { return setting.values().at(0).string(); });
+		if (!text) return false;
+		display.title = *text;
+		return true;
+	}
+
+	/// One `label <port> <text>` line: two values read as text, the port not empty, no block, at most once per port in a
+	/// block. The port is not checked against the node's ports: a label on a port the node lacks now is kept. An empty
+	/// port is refused, as the control port refuses one, so every label read is one `node.add` takes back
+	/// (docs/graph-file.md#titles-and-labels). False when refused.
+	bool readLabel(const vr::directive& setting, NodeDisplay& display) {
+		if (setting.values().size() != 2 || setting.block()) {
+			report(setting.error(std::string(labelShape), vl::program_code(badDirectiveCode)));
+			return false;
+		}
+		const auto port = attempt([&] { return setting.values().at(0).string(); });
+		const auto text = attempt([&] { return setting.values().at(1).string(); });
+		if (!port || !text) return false;
+		if (port->empty()) {
+			report(setting.error(std::string(labelShape), vl::program_code(badDirectiveCode)));
+			return false;
+		}
+		if (!display.labels.emplace(*port, *text).second) {
+			report(setting.error(std::format("{} {} is given twice", labelKey, *port),
+			                     vl::program_code(badDirectiveCode)));
+			return false;
+		}
 		return true;
 	}
 
@@ -570,6 +636,22 @@ std::expected<std::string, InvalidSettings> settingsText(const NodeName& node, c
 	return all;
 }
 
+/// A port as a `label` line names it: bare when it is a word with a port's '.', otherwise quoted.
+std::string portText(const PortName& port) { return bareWord(port, ".") ? port : knoblyQuoted(port); }
+
+/// A `title` line's values: the text quoted (as any text setting's is).
+std::string titleValues(const std::string& text) { return knoblyQuoted(text); }
+
+/// A `label` line's values: the port and the text quoted.
+std::string labelValues(const PortName& port, const std::string& text) {
+	return std::format("{} {}", portText(port), knoblyQuoted(text));
+}
+
+/// One framework line: `<key> <values>;`.
+std::string frameworkLine(std::string_view key, const std::string& values) {
+	return std::format("{} {};", key, values);
+}
+
 /// A fresh load of one text, rendered, with what the edits look up in it.
 class Editing {
 public:
@@ -582,10 +664,23 @@ public:
 	}
 
 	/// The node's own `disabled` line as rendered (from its block, a snippet it uses or a variable); none when absent.
-	static std::optional<vr::directive> disabledOf(const vr::directive& node) {
+	static std::optional<vr::directive> disabledOf(const vr::directive& node) { return lineOf(node, disabledKey); }
+
+	/// The node's own line of a framework key as rendered: `title`, or with `port` the `label` line naming it; none
+	/// when absent.
+	static std::optional<vr::directive> lineOf(const vr::directive& node, std::string_view key,
+	                                           const std::optional<PortName>& port = std::nullopt) {
 		if (const auto block = node.block())
-			for (const vr::directive& setting : *block)
-				if (setting.name() == disabledKey) return setting;
+			for (const vr::directive& setting : *block) {
+				if (setting.name() != key) continue;
+				if (!port) return setting;
+				const auto values = setting.values();
+				if (values.size() != 2) continue;
+				try {
+					if (values.at(0).string() == *port) return setting;
+				} catch (const vl::diagnostic_error&) {
+				}
+			}
 		return std::nullopt;
 	}
 
@@ -771,16 +866,29 @@ std::unexpected<EditRefusal> refuse(control::FileRefusal refusal) {
 	return std::unexpected(EditRefusal{std::move(refusal)});
 }
 
+/// An edit knobly cannot write: invalid-text with one error unwritableEditCode at 1:1, saying why.
+std::unexpected<EditRefusal> unwritable(std::string_view what) {
+	return refuse(control::FileRefusal{control::InvalidText{{control::Diagnostic{
+		control::Severity::error, std::string(unwritableEditCode),
+		std::format("the edit cannot be written in {}: {}", rootDocument, what), control::TextPlace{1, 1}}}}});
+}
+
+/// A title or label knobly cannot write (a control character other than newline, tab and carriage return): its refusal.
+/// No other text is refused: a title or label is any text (docs/graph-file.md#titles-and-labels).
+std::optional<std::unexpected<EditRefusal>> unwritableDisplay(const NodeDisplay& display) {
+	if (display.title && !writable(*display.title))
+		return unwritable("the title holds a control character ear.conf cannot hold");
+	for (const auto& [port, text] : display.labels)
+		if (!writable(port) || !writable(text))
+			return unwritable("a label holds a control character ear.conf cannot hold");
+	return std::nullopt;
+}
+
 /// Runs one edit. Every text an edit writes is checked first, so knobly's written layer throwing is a
 /// backstop: an invalid-text refusal, never an exception escaping to the keeper's thread (which would
 /// end ear). knobly_error: the text is not what the place takes; misuse_error: quote() was given
 /// text that is not UTF-8. ear's own logic_errors are bugs and are not caught.
 template <class Edit> EditOutcome guarded(Edit edit) {
-	const auto unwritable = [](std::string_view what) {
-		return refuse(control::FileRefusal{control::InvalidText{{control::Diagnostic{
-			control::Severity::error, std::string(unwritableEditCode),
-			std::format("the edit cannot be written in {}: {}", rootDocument, what), control::TextPlace{1, 1}}}}});
-	};
 	try {
 		return edit();
 	} catch (const vl::knobly_error& error) {
@@ -871,6 +979,18 @@ EditOutcome finish(const Editing& editing, const NodeCatalogue& catalogue) {
 	return finish(editing.text(), editing.original(), catalogue);
 }
 
+/// The candidate of `removed`, a text a line was removed from: the node's block goes too when the removal left it with
+/// nothing in it, on a fresh load of that text (addBlock's inverse).
+EditOutcome withoutEmptyBlock(const NodeName& name, const std::string& removed, const std::string& original,
+                              const NodeCatalogue& catalogue) {
+	const Editing after(removed);
+	const auto node = after.node(name);
+	if (!node) throw std::logic_error("graph file model: an edited node is not in its render");
+	const vw::written_directive statement = node->written();
+	if (const auto block = statement.block(); block && block->size() == 0) dropBlock(statement, removed);
+	return finish(after.text(), original, catalogue);
+}
+
 } // namespace
 
 namespace {
@@ -903,10 +1023,14 @@ std::string_view ownLines(std::string_view text, const vl::sequence<vl::syntax::
 	return {};
 }
 
-/// A node's `node` line: its statement's own text up to its block's `{` or its `;`.
+/// A node's `node` line: its statement's own text up to its block's `{` or its `;`, without the whitespace before it, so
+/// a block written onto a node that had none (a title, a label or `disabled true;`) leaves its line as it was.
 std::string_view nodeLine(std::string_view own) {
 	const auto stop = own.find_first_of("{;");
-	return stop == std::string_view::npos ? own : own.substr(0, stop);
+	std::string_view line = stop == std::string_view::npos ? own : own.substr(0, stop);
+	while (!line.empty() && std::string_view(" \t\r\n").find(line.back()) != std::string_view::npos)
+		line.remove_suffix(1);
+	return line;
 }
 
 /// How many members of `row`'s family are active: its count row's value as `settings` hold it, else its default.
@@ -1005,8 +1129,7 @@ EditOutcome GraphFileModel::updateNode(const NodeName& name, const NodeSettings&
 		const NodeSpec* held = heldNode(wantedOf(impl_->read), name);
 		if (held == nullptr) return refuse(UnknownNode{name});
 		if (!settings.is_object()) return refuse(InvalidSettings{name, "settings: must be an object"});
-		if (settings.contains(disabledKey))
-			return refuse(InvalidSettings{name, std::string(disabledNotASetting), std::string(disabledKey)});
+		if (auto framework = frameworkKeyIn(name, settings)) return refuse(std::move(*framework));
 		if (held->settings == settings) return std::optional<GraphFileModel>{};
 		const NodeType* type = impl_->catalogue->find(held->type);
 		std::map<std::string, std::string> written; // every key's value as knobly text, checked before any edit
@@ -1025,7 +1148,7 @@ EditOutcome GraphFileModel::updateNode(const NodeName& name, const NodeSettings&
 		if (const auto block = node->block())
 			for (const vr::directive& setting : *block) {
 				const std::string key = setting.name();
-				if (key == disabledKey) continue; // never a setting: an update keeps the node's disabled line
+				if (frameworkKey(key)) continue; // never a setting: an update keeps its disabled, title and label lines
 				present.insert(key);
 				if (!settings.contains(key)) {
 					if (auto shared = editing.shared(setting.written())) return refuse(std::move(*shared));
@@ -1065,15 +1188,22 @@ EditOutcome GraphFileModel::addNode(const NodeSpec& node) const {
 		if (!writable(node.type)) return refuse(UnknownNodeType{node.type});
 		if (!writable(node.name)) return refuse(InvalidName{node.name});
 		if (!node.settings.is_object()) return refuse(InvalidSettings{node.name, "settings: must be an object"});
-		if (node.settings.contains(disabledKey))
-			return refuse(InvalidSettings{node.name, std::string(disabledNotASetting), std::string(disabledKey)});
+		if (auto framework = frameworkKeyIn(node.name, node.settings)) return refuse(std::move(*framework));
 		auto settings = settingsText(node.name, impl_->catalogue->find(node.type), node.settings);
 		if (!settings) return refuse(settings.error());
-		if (node.disabled) // the reserved key first, so the state reads before the settings
-			*settings = settings->empty() ? "disabled true;" : "disabled true; " + *settings;
+		if (auto refusal = unwritableDisplay(node.display)) return *refusal;
+		// The title and the state read before the settings, the labels after them.
+		std::vector<std::string> lines;
+		if (node.display.title) lines.push_back(frameworkLine(titleKey, titleValues(*node.display.title)));
+		if (node.disabled) lines.push_back(frameworkLine(disabledKey, "true"));
+		if (!settings->empty()) lines.push_back(*settings);
+		for (const auto& [port, text] : node.display.labels)
+			lines.push_back(frameworkLine(labelKey, labelValues(port, text)));
+		std::string block;
+		for (const std::string& line : lines) block += (block.empty() ? "" : " ") + line;
 		const Editing editing(impl_->text);
 		const std::string head = std::format("node {} {}", wordText(node.type), wordText(node.name));
-		editing.append(settings->empty() ? head + ";" : std::format("{} {{ {} }}", head, *settings));
+		editing.append(block.empty() ? head + ";" : std::format("{} {{ {} }}", head, block));
 		return finish(editing, *impl_->catalogue);
 	});
 }
@@ -1135,14 +1265,76 @@ EditOutcome GraphFileModel::enableNode(const NodeName& name) const {
 			own->written().remove();
 			removed = editing.text();
 		}
-		// A block the removal left with nothing in it goes too, on a fresh load of the text it left.
-		const Editing after(removed);
-		const auto node = after.node(name);
-		if (!node) throw std::logic_error("graph file model: an enabled node is not in its render");
-		const vw::written_directive statement = node->written();
-		if (const auto block = statement.block(); block && block->size() == 0) dropBlock(statement, removed);
-		return finish(after.text(), impl_->text, *impl_->catalogue);
+		return withoutEmptyBlock(name, removed, impl_->text, *impl_->catalogue);
 	});
+}
+
+EditOutcome GraphFileModel::setTitle(const NodeName& name, const std::optional<std::string>& title) const {
+	return guarded([&]() -> EditOutcome {
+		const NodeSpec* held = heldNode(wantedOf(impl_->read), name);
+		if (held == nullptr) return refuse(UnknownNode{name});
+		if (held->display.title == title) return std::optional<GraphFileModel>{};
+		NodeDisplay wanted;
+		wanted.title = title;
+		if (auto refusal = unwritableDisplay(wanted)) return *refusal;
+		return setDisplayLine(name, titleKey, std::nullopt,
+		                      title ? std::optional<std::string>(titleValues(*title)) : std::nullopt, true);
+	});
+}
+
+EditOutcome GraphFileModel::setLabel(const NodeName& name, const PortName& port,
+                                     const std::optional<std::string>& label) const {
+	return guarded([&]() -> EditOutcome {
+		const NodeSpec* held = heldNode(wantedOf(impl_->read), name);
+		if (held == nullptr) return refuse(UnknownNode{name});
+		const auto kept = held->display.labels.find(port);
+		if ((kept == held->display.labels.end() ? std::nullopt : std::optional<std::string>(kept->second)) == label)
+			return std::optional<GraphFileModel>{};
+		if (label) {
+			// A new label names a port the node has now; one it kept for a port gone may still be cleared.
+			const auto ports = portsOf(name);
+			const auto has = [&](const std::vector<PortName>& names) { return std::ranges::contains(names, port); };
+			if (!ports || (!has(ports->inputs()) && !has(ports->outputs()))) return refuse(UnknownPort{{name, port}});
+			NodeDisplay wanted;
+			wanted.labels.emplace(port, *label);
+			if (auto refusal = unwritableDisplay(wanted)) return *refusal;
+		}
+		return setDisplayLine(name, labelKey, port,
+		                      label ? std::optional<std::string>(labelValues(port, *label)) : std::nullopt, false);
+	});
+}
+
+EditOutcome GraphFileModel::setDisplayLine(const NodeName& name, std::string_view key,
+                                           const std::optional<PortName>& port,
+                                           const std::optional<std::string>& values, bool first) const {
+	std::string removed;
+	{
+		const Editing editing(impl_->text);
+		const auto node = editing.node(name);
+		if (!node) throw std::logic_error("graph file model: a wanted node is not in its render");
+		if (const auto own = Editing::lineOf(*node, key, port)) {
+			// Only this node's line: its values become the text's, wherever they came from; a variable it named is left.
+			const vw::written_directive written = own->written();
+			if (auto shared = editing.shared(written)) return refuse(std::move(*shared));
+			if (values) {
+				written.set(vl::text(*values));
+				return finish(editing, *impl_->catalogue);
+			}
+			written.remove();
+			removed = editing.text();
+		} else {
+			if (!values) throw std::logic_error("graph file model: a display line to clear is not in its render");
+			const vw::written_directive statement = node->written();
+			if (auto shared = editing.shared(statement)) return refuse(std::move(*shared));
+			const std::string line = frameworkLine(key, *values);
+			if (const auto block = statement.block()) {
+				if (first) insertFirst(statement, *block, editing.original(), line);
+				else block->add_statements(vl::text(line));
+			} else addBlock(statement, editing.original(), line);
+			return finish(editing, *impl_->catalogue);
+		}
+	}
+	return withoutEmptyBlock(name, removed, impl_->text, *impl_->catalogue);
 }
 
 EditOutcome GraphFileModel::addRoute(const Route& route) const {

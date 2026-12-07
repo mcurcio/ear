@@ -230,6 +230,93 @@ TEST_CASE("node-text.json against the real ear: where each node is written, node
 	CHECK(ear.stop(rpc) == 0);
 }
 
+TEST_CASE("naming.json against the real ear: titles and labels read, set and cleared at the source, each edit's "
+          "node.updated or node.added carrying them whole, and only their lines written",
+          "[system][graph-file][naming]") {
+	std::ifstream fixtureFile(std::string(EAR_PROTOCOL_DIR) + "/naming.json");
+	REQUIRE(fixtureFile);
+	const json document = json::parse(fixtureFile);
+	const json& messages = document["messages"];
+	const json& boot = messages[0]["result"];
+	/// The fixture's reply to `id`, and its graphFile.changed, node.updated and node.added before that reply.
+	const auto expectedFor = [&](const json& id) {
+		json told = json::array();
+		for (const json& message : messages) {
+			const std::string method = message.value("method", "");
+			if (method == "graphFile.changed" || method == "node.updated" || method == "node.added")
+				told.push_back(message);
+			if (message.contains("id") && message["id"] == id) return std::pair{message, told};
+			if (message.contains("id")) told = json::array();
+		}
+		FAIL("naming.json has no reply to " << id);
+		return std::pair{json(), json()};
+	};
+
+	TempDirectory directory;
+	writeGraphFile(directory, boot["text"].get<std::string>());
+	Ear ear(directory, {linkedLine("noise:noise.mono", "rec:record.left")});
+	INFO("ear printed:\n" << ear.process().output());
+	// Both enabled nodes running before the subscribe, so any node.state of theirs from here on is an edit's.
+	REQUIRE(ear.process().waitForLine("node noise running", deadline));
+	REQUIRE(ear.process().waitForLine("node rec running", deadline));
+	Rpc rpc(ear.port());
+	const json file = rpc.call("graphFile.subscribe")["result"];
+	CHECK(file["text"] == boot["text"]);
+	const json graph = rpc.call("graph.subscribe")["result"];
+	const std::size_t edits = rpc.notifications.size();
+	const json& bootGraph = messages[1]["result"];
+	REQUIRE(graph["nodes"].size() == bootGraph["nodes"].size());
+	for (std::size_t i = 0; i < graph["nodes"].size(); ++i) { // the real reader's titles and labels are the fixture's
+		CHECK(graph["nodes"][i].value("title", json()) == bootGraph["nodes"][i].value("title", json()));
+		CHECK(graph["nodes"][i].value("labels", json()) == bootGraph["nodes"][i].value("labels", json()));
+	}
+	std::string last = file["version"].get<std::string>();
+
+	const auto requests = document["requests"];
+	for (std::size_t i = 2; i < requests.size(); ++i) {
+		const json request = json::parse(requests[i].get<std::string>());
+		const std::size_t from = rpc.notifications.size();
+		const json reply = rpc.call(request["method"].get<std::string>(), request["params"]);
+		const auto [expected, told] = expectedFor(request["id"]);
+		INFO("request " << request.dump() << "\nreply " << reply.dump());
+		if (expected.contains("error")) {
+			CHECK(reply["error"] == expected["error"]);
+			continue;
+		}
+		CHECK(reply["result"] == expected["result"]);
+		for (const json& one : told) { // each told before the reply, with the members a client keeps
+			const std::string method = one["method"].get<std::string>();
+			const std::size_t at = rpc.indexOf(method, {{"name", one["params"].value("name", "")}}, from);
+			if (method == "graphFile.changed") {
+				const std::size_t changed = rpc.indexOf(method, {{"cause", "edit"}}, from);
+				REQUIRE(changed < rpc.notifications.size());
+				const json& got = rpc.notifications[changed]["params"];
+				CHECK(got["text"] == one["params"]["text"]);
+				CHECK(got["nodeTexts"] == one["params"]["nodeTexts"]);
+				last = got["version"].get<std::string>();
+				continue;
+			}
+			REQUIRE(at < rpc.notifications.size());
+			const json& got = rpc.notifications[at]["params"];
+			for (const char* member : {"title", "labels", "settings", "applied", "disabled"})
+				CHECK(got.value(member, json()) == one["params"].value(member, json()));
+		}
+		if (told.empty()) CHECK(rpc.indexOf("graphFile.changed", json::object(), from) == rpc.notifications.size());
+	}
+	// A title or label restarts and retunes nothing (docs/control-port.md#titles-and-labels): the last request's added
+	// node running, after every title and label edit was answered, and no node.state of another node since the boot.
+	rpc.waitFor([](const json& m) { return Rpc::matches(m, "node.state", {{"name", "hiss"}, {"state", "running"}}); },
+	            edits);
+	INFO("notifications: " << json(rpc.notifications).dump());
+	for (std::size_t i = edits; i < rpc.notifications.size(); ++i) {
+		const json& one = rpc.notifications[i];
+		if (one.value("method", "") == "node.state") CHECK(one["params"]["name"] == "hiss");
+	}
+	CHECK(ear.process().waitForLine("graph-file written " + last, deadline));
+	CHECK(readText(directory.graphFile()) == document["file"]["text"]); // every other byte as it was
+	CHECK(ear.stop(rpc) == 0);
+}
+
 TEST_CASE("T3: a hand typo stops edits until a fixing graphFile.set, and the graph keeps running",
           "[system][graph-file]") {
 	TempDirectory directory;

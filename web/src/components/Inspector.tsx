@@ -4,6 +4,7 @@
 // and resizes it, or below the narrow width puts it in a sheet (docs/editor.md#narrow-windows). Every change is a request to ear. An Add command (docs/editor.md#the-palette)
 // reaches the add-node form as an intent: its type chosen and the form focused.
 import { Button } from "@mcurcio/patchbay/primitives";
+import { nodeSubtitle, nodeText, nodeTitle } from "../names";
 import type { Graph, RouteEnds } from "../protocol";
 import { subjectTitle, type InspectorSubject, type Selection } from "../selection";
 import { wireEnds } from "../wires";
@@ -63,13 +64,20 @@ function Subject({
         />
       );
     case "route":
-      return <RoutePanel route={subject.route} onSelect={onSelect} onRemove={(route) => onRemove([], [route])} />;
+      return (
+        <RoutePanel
+          graph={graph}
+          route={subject.route}
+          onSelect={onSelect}
+          onRemove={(route) => onRemove([], [route])}
+        />
+      );
     case "several":
       return (
         <section className="inspector-section">
           <ul className="inspector-list">
             {subject.nodes.map((node) => (
-              <li key={`node ${node.name}`}>{node.name}</li>
+              <li key={`node ${node.name}`}>{nodeText(node)}</li>
             ))}
             {subject.routes.map((route) => {
               const ends = wireEnds(route);
@@ -119,12 +127,15 @@ export function Inspector({
   );
 }
 
-/** The inspector's heading, which AppShell draws as its one header row: the subject's title, a node's with its type. */
+/**
+ * The inspector's heading, which AppShell draws as its one header row: the subject's title, a node's with the line its
+ * box has under its title (names.ts: its name and type when titled, else its type).
+ */
 export function InspectorTitle({ subject }: { subject: InspectorSubject }) {
   if (subject.kind !== "node") return subjectTitle(subject);
   return (
     <>
-      {subject.node.name} <span className="ear-node-type">{subject.node.type}</span>
+      {nodeTitle(subject.node)} <span className="ear-node-type">{nodeSubtitle(subject.node)}</span>
     </>
   );
 }

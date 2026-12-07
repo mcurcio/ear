@@ -2,6 +2,7 @@
 // (the graph, one node, one route or several), the count in words, and the requests Delete makes. Names and wire ids
 // are resolved against the graph ear announced, so the inspector never shows what ear has not.
 import { edgeId } from "./connect";
+import { nodeTitle } from "./names";
 import type { Graph, GraphNode, GraphRoute, RouteEnds } from "./protocol";
 
 /** What the canvas has selected: node names and wire ids (connect.ts's edgeId). */
@@ -58,13 +59,13 @@ export function subjectOf(graph: Graph, selection: Selection): InspectorSubject 
   return { kind: "several", nodes, routes, text: selectionText(nodes.length, routes.length) };
 }
 
-/** The inspector's heading: "Graph", the node's name, "Route", or the count. */
+/** The inspector's heading: "Graph", the node's title (names.ts: its name when it has none), "Route", or the count. */
 export function subjectTitle(subject: InspectorSubject): string {
   switch (subject.kind) {
     case "graph":
       return "Graph";
     case "node":
-      return subject.node.name;
+      return nodeTitle(subject.node);
     case "route":
       return "Route";
     case "several":
