@@ -107,7 +107,7 @@ TEST_CASE("title and label are read beside the settings, as a word, a string or 
 	const Fixture f;
 	const auto model = f.load(formatLines + "@set $left \"TV left\";\n"
 	                                        "node card FamilyRoom {\n"
-	                                        "    title \"Family Room\";   # shown big\n"
+	                                        "    title \"Family Room\";   # the node's title\n"
 	                                        "    card USB2;\n"
 	                                        "    playback 3;\n"
 	                                        "    label play.1 $left;\n"

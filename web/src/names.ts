@@ -54,18 +54,16 @@ export function portRefText(graph: Pick<Graph, "nodes">, ref: PortRef): string {
   return words === `${ref.node}: ${ref.port}` ? ids : `${words} (${ids})`;
 }
 
-/** What a title or label field shows of ear's text: the text, or nothing (its placeholder) when it shows nothing. */
-export function fieldText(text: string | undefined): string {
-  return shown(text) ?? "";
-}
-
 /**
- * What an edit of a title or label sends (node.setTitle's title, node.setLabel's label): the text typed, trimmed, and
- * null (cleared) when that leaves nothing; undefined when it reads as what ear holds now (spaces at its ends aside), so
- * leaving a field untouched never rewrites a hand-written text.
+ * What an edit of a title or label sends (node.setTitle's title, node.setLabel's label), from the field that shows ear's
+ * text as it is written: the text typed, trimmed, and null (cleared) when that leaves nothing; undefined when the field
+ * is untouched or reads as what ear holds (spaces at its ends aside), so leaving a field never rewrites a hand-written
+ * text. A text of only spaces reads as nothing only when ear holds none, so emptying a field showing one clears it.
  */
 export function editedText(draft: string, current: string | undefined): string | null | undefined {
+  const held = current ?? "";
+  if (draft === held) return undefined;
   const trimmed = draft.trim();
-  if (trimmed === (current ?? "").trim()) return undefined;
+  if (trimmed === held.trim() && (trimmed !== "" || held === "")) return undefined;
   return trimmed === "" ? null : trimmed;
 }

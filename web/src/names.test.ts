@@ -1,7 +1,7 @@
 // The words a person reads for nodes and ports (docs/editor.md#titles-and-labels), over the naming fixture's graph as
 // the reducer leaves it, and what an edit of a title or label sends.
 import { describe, expect, it } from "vitest";
-import { editedText, fieldText, nodeSubtitle, nodeText, nodeTitle, portRefText, portText, portWords } from "./names";
+import { editedText, nodeSubtitle, nodeText, nodeTitle, portRefText, portText, portWords } from "./names";
 import type { GraphNode } from "./protocol";
 import { fixtures } from "./testFixtures";
 
@@ -9,7 +9,7 @@ const graph = fixtures.naming.graph;
 const node = (name: string): GraphNode => graph.nodes.find((n) => n.name === name)!;
 
 describe("a node's words", () => {
-  it("draws a title big with the name and type under it, and the name in its place when it has none", () => {
+  it("shows a title with the name and type under it, and the name in its place when it has none", () => {
     expect(nodeTitle(node("hiss"))).toBe("Second hiss");
     expect(nodeSubtitle(node("hiss"))).toBe("hiss · white");
     expect(nodeTitle(node("noise"))).toBe("noise");
@@ -63,9 +63,12 @@ describe("what an edit sends", () => {
     expect(editedText("Den", "Family Room")).toBe("Den");
   });
 
-  it("shows a field empty, its placeholder in sight, for a text that is absent, empty or only spaces", () => {
-    expect(fieldText(undefined)).toBe("");
-    expect(fieldText("   ")).toBe("");
-    expect(fieldText(" Family Room")).toBe(" Family Room");
+  it("clears a text of only spaces once its field is emptied, and leaves it when the field is untouched", () => {
+    expect(editedText("   ", "   ")).toBeUndefined();
+    expect(editedText("", "   ")).toBeNull();
+    expect(editedText(" ", "   ")).toBeNull();
+    expect(editedText("   ", undefined)).toBeUndefined();
+    expect(editedText("   ", "")).toBeUndefined();
+    expect(editedText(" Family Room ", " Family Room ")).toBeUndefined();
   });
 });

@@ -256,10 +256,14 @@ TEST_CASE("naming.json against the real ear: titles and labels read, set and cle
 	writeGraphFile(directory, boot["text"].get<std::string>());
 	Ear ear(directory, {linkedLine("noise:noise.mono", "rec:record.left")});
 	INFO("ear printed:\n" << ear.process().output());
+	// Both enabled nodes running before the subscribe, so any node.state of theirs from here on is an edit's.
+	REQUIRE(ear.process().waitForLine("node noise running", deadline));
+	REQUIRE(ear.process().waitForLine("node rec running", deadline));
 	Rpc rpc(ear.port());
 	const json file = rpc.call("graphFile.subscribe")["result"];
 	CHECK(file["text"] == boot["text"]);
 	const json graph = rpc.call("graph.subscribe")["result"];
+	const std::size_t edits = rpc.notifications.size();
 	const json& bootGraph = messages[1]["result"];
 	REQUIRE(graph["nodes"].size() == bootGraph["nodes"].size());
 	for (std::size_t i = 0; i < graph["nodes"].size(); ++i) { // the real reader's titles and labels are the fixture's
@@ -298,6 +302,15 @@ TEST_CASE("naming.json against the real ear: titles and labels read, set and cle
 				CHECK(got.value(member, json()) == one["params"].value(member, json()));
 		}
 		if (told.empty()) CHECK(rpc.indexOf("graphFile.changed", json::object(), from) == rpc.notifications.size());
+	}
+	// A title or label restarts and retunes nothing (docs/control-port.md#titles-and-labels): the last request's added
+	// node running, after every title and label edit was answered, and no node.state of another node since the boot.
+	rpc.waitFor([](const json& m) { return Rpc::matches(m, "node.state", {{"name", "hiss"}, {"state", "running"}}); },
+	            edits);
+	INFO("notifications: " << json(rpc.notifications).dump());
+	for (std::size_t i = edits; i < rpc.notifications.size(); ++i) {
+		const json& one = rpc.notifications[i];
+		if (one.value("method", "") == "node.state") CHECK(one["params"]["name"] == "hiss");
 	}
 	CHECK(ear.process().waitForLine("graph-file written " + last, deadline));
 	CHECK(readText(directory.graphFile()) == document["file"]["text"]); // every other byte as it was

@@ -165,7 +165,7 @@ person reads for a node and its ports, shown by the editor and nothing else.
 
 ```conf
 node mix FamilyRoom {
-    title "Family Room";          # shown big on the node; without one, the editor shows FamilyRoom
+    title "Family Room";          # the editor shows it as the node's title; without one, FamilyRoom
     inputs 3;
     label in1.1 "TV left";        # label <port> <text>: one line per port
     label in1.2 "TV right";

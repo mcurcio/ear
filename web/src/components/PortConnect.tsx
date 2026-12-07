@@ -2,8 +2,8 @@
 // a route, listing the ports on the other side that the canvas's own rule accepts (connect.ts's portTargets over
 // patchbay's connectTargets and connectRule), so the choice never offers what a drag would refuse, a route already held
 // among it. Choosing one sends route.add, as a drop does; the route appears when ear announces it, and its ghost wire
-// shows while it is on its way. Ports and choices read in names.ts's words, the ids beside a label or title. With
-// feature naming each port has a Label field before its choice (NameInput, docs/editor.md#titles-and-labels), which
+// shows while it is on its way. Ports and choices read in names.ts's words, the ids beside a label or title, the
+// choices in the code face as every one shows its ids. With feature naming each port has a Label field before its choice (NameInput, docs/editor.md#titles-and-labels), which
 // sends node.setLabel.
 import { Field, SectionTitle, Select } from "@mcurcio/patchbay/primitives";
 import { portTargets, type Direction } from "../connect";
@@ -44,6 +44,7 @@ function PortChoice({
       )}
       <Field label={`Connect ${side} ${words} to`}>
         <Select
+          font="code"
           value=""
           disabled={targets.length === 0}
           onChange={(event) => {

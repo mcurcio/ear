@@ -272,8 +272,8 @@ settings ([status, events and diagnostics](#status-events-and-diagnostics)).
 The Node subject lists the node's ports under "Ports", its inputs then its outputs, each a patchbay `Select` named
 "Connect input `<port>` to" or "Connect output `<port>` to" (`components/PortConnect.tsx`; a labelled port as
 "`<label> (<port>)`"), after its Label field with the `naming` feature ([titles and labels](#titles-and-labels)). Its
-choices are the ports a wire from that port could be dropped on, as `node:port` in the graph's order (a title or label
-in their place with the ids after them, `names.ts`'s `portRefText`): `connect.ts`'s `portTargets`
+choices, in the code face, are the ports a wire from that port could be dropped on, as `node:port` in the graph's
+order (a title or label in their place with the ids after them, `names.ts`'s `portRefText`): `connect.ts`'s `portTargets`
 asks patchbay's `connectTargets`
 ([its docs](https://github.com/mcurcio/patchbay/blob/v0.16.0/docs/graph.md#connecttargets)) with the canvas's own
 rule, `connectRule`, so the list never offers what a drag would refuse: it is the rule's accepted list alone, and the
@@ -1051,8 +1051,7 @@ may not change).
   disabled one (`disabled`) has a dashed border, a hatched stripe and muted words. `configuring` pulses the dot only,
   never the text, and not at all under reduced motion (the Pill's `pulse`).
 - **The title, the name and the type.** The node's title is the box's title, cut with an ellipsis and whole in its
-  tooltip, a third larger than NodeBox's 13 px header line and bold (`editor.css`'s `.ear-node .pb-node-title`, from
-  `--pb-text-md`; both header lines still fit NodeBox's 46 px header); a node with no title has its name there. The subtitle under
+  tooltip, in NodeBox's own title face (its 13 px header line); a node with no title has its name there. The subtitle under
   it, in `--pb-muted` and smaller, is the name and the type (`FamilyRoom · mix`) when titled, else the type's word as
   sent ([titles and labels](#titles-and-labels)). Nothing in `web/` names a node type, so there are no per-type icons
   or colours.
@@ -1114,15 +1113,15 @@ title or label.
   that is absent, empty or only spaces shows the id in its place. A label on a port the node lacks now shows nowhere.
 - **Editing.** The Node subject's **Title** field (patchbay's `Field` and `TextInput`, its placeholder the node's
   name) and a **Label** field per port in its Ports list (placeholder the port's id, `components/NameInput.tsx`)
-  show what ear holds (empty, the placeholder in sight, when it is only spaces). Enter, leaving the field or the
+  show what ear holds as it is written (a text of only spaces too, so emptying the field clears it). Enter, leaving the field or the
   field going away with the panel (another node chosen from the palette, say) sends `node.setTitle` or `node.setLabel` when the text differs from
   ear's: trimmed, and empty sends `null`, which clears it (`names.ts`'s `editedText`). Escape puts back ear's text.
   While the request is on its way the field says `Saving…` under it ([requests in flight](#requests-in-flight)); a
   refusal is a toast ([where a refusal lands](#where-a-refusal-lands)). The field shows ear's text again once
   `node.updated` brings it, unless the person is typing something else in it then. The node's text in the knobly box edits both as text too
   ([the node panel's text](#the-node-panels-text)). Without `naming` there are no fields.
-- **Not yet.** Editing on the box itself is deferred. The larger title is ear's own rule on NodeBox's title, as
-  patchbay has no title size of its own yet ([what patchbay draws](#what-patchbay-draws)).
+- **Not yet.** Editing on the box itself is deferred, and so is a title larger than the port rows: it waits on a
+  patchbay release that gives NodeBox's title a size of its own ([what patchbay draws](#what-patchbay-draws)).
 
 ### Wires
 

@@ -141,7 +141,8 @@ export function NodePanel({
         {/* How long it has been in its phase ("for 3 minutes"), patchbay's words, the absolute time its title. */}
         {node.since !== undefined && <RelativeTime className="inspector-since" time={node.since} mode="for" />}
         {health.line !== "" && <p className="inspector-line">{health.line}</p>}
-        {/* Feature recovery: the newest failure, once the node is past it (while failed or recovering, the line says it). */}
+        {/* Feature recovery: the newest failure, once the node is past it (while failed or recovering, the line says
+            it). */}
         {node.lastFailure !== undefined && node.phase !== "failed" && node.phase !== "recovering" && (
           <p className="inspector-last-failure">
             last failed: <code>{node.lastFailure.code}</code> {node.lastFailure.detail}
