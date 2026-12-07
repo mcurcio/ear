@@ -1,3 +1,18 @@
+## [5.11.0](https://github.com/mcurcio/ear/compare/v5.10.1...v5.11.0) (2026-12-07)
+
+### Features
+
+* name nodes and ports with titles and labels ([47bdf53](https://github.com/mcurcio/ear/commit/47bdf53ec5776987472339920fa97b361e498821))
+
+### Bug Fixes
+
+* **config:** refuse a label with an empty port, as the control port does ([e271a0b](https://github.com/mcurcio/ear/commit/e271a0b8b8e8f570a0bb3e03e12e4428474bff1e))
+* **web:** clear a title of only spaces, keep patchbay's title face ([d06858d](https://github.com/mcurcio/ear/commit/d06858d2cb4df5fa1ff7867ac9e24960097de6ca))
+
+### Dependencies
+
+* **deps:** upgrade patchbay to 0.17.0 ([367e7ba](https://github.com/mcurcio/ear/commit/367e7ba151c6835d3cd262178419f348a1bcf196))
+
 ## [5.10.1](https://github.com/mcurcio/ear/compare/v5.10.0...v5.10.1) (2026-12-04)
 
 ### Bug Fixes
