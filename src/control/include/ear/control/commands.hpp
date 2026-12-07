@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -61,6 +62,18 @@ struct DisableNode {
 struct EnableNode {
 	NodeName node;
 }; // node.enable {"name"}
+/// node.setTitle {"name", "title"} (feature naming, docs/control-port.md#titles-and-labels): the node's title, any
+/// string; null (std::nullopt) clears it.
+struct SetTitle {
+	NodeName node;
+	std::optional<std::string> title;
+};
+/// node.setLabel {"name", "port", "label"} (feature naming): one port's label, any string; null clears it.
+struct SetLabel {
+	NodeName node;
+	PortName port;
+	std::optional<std::string> label;
+};
 /// node.set {"name", "settings", "dryRun"?, "dropRoutes"?} (feature node.set; dryRun, feature dryRun): `settings` is a
 /// JSON merge patch of the node's settings, null removing a key (docs/control-port.md#nodeset-and-dry-runs).
 struct SetNode {
@@ -87,7 +100,7 @@ struct GestureEnded {
 };
 using Command = std::variant<GetGraph, AddNode, UpdateNode, RemoveNode, AddRoute, RemoveRoute, GetGraphFile,
                              SetGraphFile, StartNode, StopNode, RestartNode, DisableNode, EnableNode, SetNodeText,
-                             AddNodeText, SetNode, InvokeNode, CommitGesture>;
+                             AddNodeText, SetNode, InvokeNode, CommitGesture, SetTitle, SetLabel>;
 using CommandResult = std::variant<GraphView, std::expected<void, CommandError>, GraphFile, FileRefusal, Applied,
                                    ControlRefusal, GestureEnded>;
 /// The wire's frame (docs/control-port.md#protocol-and-features): graph.get's "protocol" and "features".
@@ -124,17 +137,22 @@ inline constexpr std::string_view graphDiagnosticsFeature = "graph-diagnostics";
 /// A failed node trying again by itself: the phase and state `recovering`, health's `attempt`, `retryInMs` and
 /// `lastFailure`, the cause `recovery`, and each type schema's `recovery` (docs/control-port.md#node-health).
 inline constexpr std::string_view recoveryFeature = "recovery";
-inline constexpr std::array<std::string_view, 17> wireFeatures{
-	"lifecycle",   "counters",        companionsFeature, nodeTextFeature,         reshapeFeature, nodeSetFeature,
-	dryRunFeature, typesFeature,      "status",          actionsFeature,          liveFeature,    gesturesFeature,
-	metersFeature, soundCardsFeature, logsFeature,       graphDiagnosticsFeature, recoveryFeature};
+/// A node's title and its ports' labels: the Graph node's and node.added's "title" and "labels", node.updated's, node.add's,
+/// node.setTitle and node.setLabel (docs/control-port.md#titles-and-labels).
+inline constexpr std::string_view namingFeature = "naming";
+inline constexpr std::array<std::string_view, 18> wireFeatures{
+	"lifecycle",   "counters",        companionsFeature, nodeTextFeature,         reshapeFeature,  nodeSetFeature,
+	dryRunFeature, typesFeature,      "status",          actionsFeature,          liveFeature,     gesturesFeature,
+	metersFeature, soundCardsFeature, logsFeature,       graphDiagnosticsFeature, recoveryFeature, namingFeature};
 /// Control thread. Named params only, decoded with graph_json. Unknown method: methodNotFound;
 /// a missing, extra or mistyped key: invalidParams whose message is the JsonError
 /// ("/from/port: missing") and whose data is {"pointer"} (the JSON pointer it names). graphFile.get and
 /// graphFile.subscribe (params absent or {}) are GetGraphFile; graphFile.set is SetGraphFile (text and version, each a
 /// required string); node.setText is SetNodeText (name, text and version); node.addText is AddNodeText (text and
 /// version); node.start, node.stop, node.restart, node.disable and node.enable take {"name"}; node.invoke is
-/// InvokeNode ({"name", "action", "args"?}: action a non-empty string, args an object). The
+/// InvokeNode ({"name", "action", "args"?}: action a non-empty string, args an object); node.setTitle is SetTitle
+/// ({"name", "title"}: title a string or null) and node.setLabel SetLabel ({"name", "port", "label"}: port a non-empty
+/// string, label a string or null). The
 /// graph file keeper runs every command (requests.hpp).
 std::expected<Command, RpcError> decodeCommand(std::string_view method, const nlohmann::json& params);
 /// Control thread. GraphView -> encodeGraph; success -> {}; CommandError ->

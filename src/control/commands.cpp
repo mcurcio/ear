@@ -130,6 +130,40 @@ std::expected<Command, RpcError> decodeAddNodeText(const json& params, const Jso
 	return AddNodeText{std::move(*text), std::move(*version)};
 }
 
+/// A member that is a string or null, required: null is std::nullopt (node.setTitle's title, node.setLabel's label).
+std::expected<std::optional<std::string>, JsonError> requireTextOrNull(const json& object, const JsonPointer& at,
+                                                                       const std::string& key) {
+	auto value = requireMember(object, at, key);
+	if (!value) return std::unexpected(value.error());
+	if ((*value)->is_null()) return std::optional<std::string>{};
+	if (!(*value)->is_string())
+		return std::unexpected(
+			JsonError{(at / key).to_string() + ": must be a string or null", (at / key).to_string()});
+	return std::optional<std::string>((*value)->get<std::string>());
+}
+
+/// node.setTitle: {"name", "title"}; any string is a title (docs/control-port.md#titles-and-labels).
+std::expected<Command, RpcError> decodeSetTitle(const json& params, const JsonPointer& at) {
+	if (auto checked = requireObject(params, at, {"name", "title"}); !checked) return refuse(checked.error());
+	auto name = requireName(params, at, "name");
+	if (!name) return refuse(name.error());
+	auto title = requireTextOrNull(params, at, "title");
+	if (!title) return refuse(title.error());
+	return SetTitle{std::move(*name), std::move(*title)};
+}
+
+/// node.setLabel: {"name", "port", "label"}.
+std::expected<Command, RpcError> decodeSetLabel(const json& params, const JsonPointer& at) {
+	if (auto checked = requireObject(params, at, {"name", "port", "label"}); !checked) return refuse(checked.error());
+	auto name = requireName(params, at, "name");
+	if (!name) return refuse(name.error());
+	auto port = requireName(params, at, "port");
+	if (!port) return refuse(port.error());
+	auto label = requireTextOrNull(params, at, "label");
+	if (!label) return refuse(label.error());
+	return SetLabel{std::move(*name), std::move(*port), std::move(*label)};
+}
+
 /// node.invoke: {"name", "action", "args"?}; the args pass through unchecked but for being an object: the action's
 /// table judges them (docs/control-port.md#actions).
 std::expected<Command, RpcError> decodeInvokeNode(const json& params, const JsonPointer& at) {
@@ -215,6 +249,8 @@ constexpr Method methods[] = {
 	{"node.setText", decodeSetNodeText},
 	{"node.addText", decodeAddNodeText},
 	{"node.invoke", decodeInvokeNode},
+	{"node.setTitle", decodeSetTitle},
+	{"node.setLabel", decodeSetLabel},
 };
 
 RpcError encodeControlRefusal(const ControlRefusal& refusal) {

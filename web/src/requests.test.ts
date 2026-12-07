@@ -1,5 +1,5 @@
 // The requests in flight and their ghosts (docs/editor.md#requests-in-flight), on a fake monotonic clock, replaying
-// the errors and lifecycle fixtures' requests.
+// the errors, lifecycle and naming fixtures' requests.
 import { describe, expect, it } from "vitest";
 import { edgeId } from "./connect";
 import type { Methods, RouteEnds } from "./protocol";
@@ -10,6 +10,7 @@ import {
   ghostNode,
   ghostWires,
   isAsking,
+  isLabelling,
   lifecycleAsked,
   Requests,
   type Asked,
@@ -30,6 +31,8 @@ const tracked = new Set<string>([
   "node.restart",
   "node.disable",
   "node.enable",
+  "node.setTitle",
+  "node.setLabel",
   "graphFile.set",
 ]);
 
@@ -58,14 +61,22 @@ const route = (from: string, to: string): RouteEnds => {
 
 describe("what asked for a request", () => {
   it("keeps a route's ends, a node's name, or nothing, for every tracked request the fixtures send", () => {
-    const requests = [...trackedRequests(fixtures.errors.requests), ...trackedRequests(fixtures.lifecycle.requests)];
+    const requests = [
+      ...trackedRequests(fixtures.errors.requests),
+      ...trackedRequests(fixtures.lifecycle.requests),
+      ...trackedRequests(fixtures.naming.requests),
+    ];
     expect(requests.length).toBeGreaterThan(20);
+    expect(requests.some(({ method }) => method === "node.setLabel")).toBe(true);
     for (const { method, params } of requests) {
       const asked = askedOf(method, params);
       expect(asked.method).toBe(method);
       if (method === "route.add" || method === "route.remove") {
         const { from, to } = params as RouteEnds;
         expect(asked).toStrictEqual({ method, ends: { from, to } });
+      } else if (method === "node.setLabel") {
+        const { name, port } = params as { name: string; port: string };
+        expect(asked).toStrictEqual({ method, node: name, port });
       } else {
         expect(asked).toStrictEqual({ method, node: (params as { name: string }).name });
       }
@@ -95,6 +106,8 @@ describe("what asked for a request", () => {
       [{ method: "node.remove", node: "ghost" }, "remove ghost"],
       [{ method: "node.update", node: "porch" }, "porch's settings"],
       [{ method: "node.setText", node: "rec" }, "save rec's text"],
+      [{ method: "node.setTitle", node: "rec" }, "rec's title"],
+      [{ method: "node.setLabel", node: "rec", port: "record.left" }, "rec's label for record.left"],
       [{ method: "node.start", node: "porch" }, "Start porch"],
       [{ method: "node.stop", node: "tape" }, "Stop tape"],
       [{ method: "node.restart", node: "desk" }, "Restart desk"],
@@ -174,6 +187,17 @@ describe("the requests in flight", () => {
     expect(isAsking(view, "node.addText")).toBe(true);
     expect(isAsking(view, "graphFile.set")).toBe(false);
     expect(isAsking(view, "node.start", "desk")).toBe(false);
+  });
+
+  it("tells which port's label is in flight, so only that field says so", () => {
+    const requests = new Requests(() => 0);
+    requests.begin({ method: "node.setLabel", node: "rec", port: "record.left" });
+    requests.begin({ method: "node.setTitle", node: "rec" });
+    const view = requests.get();
+    expect(isLabelling(view, "rec", "record.left")).toBe(true);
+    expect(isLabelling(view, "rec", "record.right")).toBe(false);
+    expect(isLabelling(view, "tape", "record.left")).toBe(false);
+    expect(isAsking(view, "node.setTitle", "rec")).toBe(true);
   });
 });
 

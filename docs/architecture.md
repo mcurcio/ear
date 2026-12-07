@@ -758,7 +758,9 @@ refuse a disabled node (`node-disabled`): enable it first.
 `node.restart` tears the configuration down and makes a new one behind the same block, returning
 to the wanted state (a stopped node is configured again and rests stopped). Every change of a
 node's settings does the same (cause `restarting`, then `configuring` with the changed keys).
-An update that leaves the settings as they are changes nothing, for a failed node too. A change
+An update that leaves the settings as they are changes nothing, for a failed node too, and so does
+a change of only its title or labels (no type sees them: a type's parse reads its name and settings
+alone, so the plan keeps the node's config). A change
 of a node's ports (a card's channel count) keeps the node and its block, reshaped
 ([below](#reshapes)); a change of its type replaces the node: its routes and the node are removed
 and added again. A change to a disabled node is stored for when it is enabled.
@@ -768,7 +770,10 @@ through `nodeChanged` with a `NodeChange`). It first splits the changed keys by 
 ([writing-a-node-type.md](writing-a-node-type.md#change-marks)): the **live** keys go to
 `NodeChange::retuned` and are [retuned](#retunes) beside whatever outcome the others decide; the
 outcome is then `disable`, `enable` or `stored` by its `disabled` before and after; otherwise
-`reshape` when its ports differ, `unchanged` when no key does (nothing is done or told), `retune`
+`reshape` when its ports differ, `unchanged` when no key does (nothing is done; the node's health is
+not told, but `node.updated` is, so a change of only its title or labels,
+[graph-file.md](graph-file.md#titles-and-labels), reaches the editor as `unchanged`, or `stored` on
+a disabled node), `retune`
 when only live keys do, `reconfigure` when every other changed key's row is marked in place, else
 `restart` (every other row is marked to restart, with the reason the type schema carries). A family
 member's key (`trimDb.2`) is judged by its family's mark (`NodeType::changeOf(key)`, through the

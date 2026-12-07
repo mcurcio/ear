@@ -241,6 +241,14 @@
   margin-bottom: 8px;
 }
 
+/* A node box's title (docs/editor.md#the-node-box): a third larger than NodeBox's 13 px header line and bold, so the
+   title stands out over the muted name and type under it and the port rows; both lines still fit NodeBox's 46 px
+   header. */
+.ear-node .pb-node-title {
+  font-size: calc(var(--pb-text-md) * 4 / 3);
+  font-weight: 700;
+}
+
 .ear-node-type {
   font-size: 10px;
   color: var(--pb-muted);

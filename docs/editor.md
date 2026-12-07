@@ -11,10 +11,11 @@ The page is a top bar, the canvas with an inspector on its right, and a full-wid
 along the bottom ([below](#the-shell)).
 
 - **Nodes** are patchbay's 240 px node boxes ([below](#the-node-box)): a stripe down the left edge and a pill (a
-  dot and the word) in the state's colour, the type under the name, the line that says why the node is silent or
+  dot and the word) in the state's colour, the node's title (its name when it has none) with its name and type
+  under it ([below](#titles-and-labels)), the line that says why the node is silent or
   what it waits for ([below](#a-nodes-health)), and beside the pill a warning mark while the node lost cycles in the
   last minute ([below](#counters)). Then one row per port, the inputs' with their handles on the left and then the
-  outputs' with theirs on the right, each with a live level meter ([below](#meters)), then a row per type meter (a
+  outputs' with theirs on the right, each its label and id and a live level meter ([below](#meters)), then a row per type meter (a
   gain reduction's bar, a gate's lamp: [below](#type-meters)), and in the footer a badge per companion
   ([below](#companions)).
 - **Routes** are wires coloured by status (`linked`, `pending`, `refused`) and drawn by their
@@ -230,7 +231,8 @@ Toasts sit at its bottom right ([below](#toasts)), and a route request on its wa
 AppShell's inspector, on the right, 320 px at first (`sizes.ts`), resized between 280 and 560 px by the splitter on
 its left edge (dragged, or focused and moved by the arrow keys, Home and End; its keys, drag and 36 px touch hit area
 are patchbay's). On a wide window it is always open. AppShell draws its one header row from the subject's title
-(`InspectorTitle`: "Graph", the node's name with its type, "Route", or the count, `selection.ts`'s `subjectTitle`),
+(`InspectorTitle`: "Graph", the node's title with the line its box has under it, "Route", or the count,
+`selection.ts`'s `subjectTitle`; [titles and labels](#titles-and-labels)),
 as patchbay's `Panel`, which pads and scrolls the body, inside the shell's region named "Inspector"; the body is
 `Inspector.tsx`'s `Inspector`. *Why:* one header row in the docked panel and the narrow sheet alike, the subject's
 title beside the sheet's close button rather than a row of its own under it (maintainer, 2026-11-26). It shows one
@@ -241,18 +243,21 @@ subject, chosen by the selection (`selection.ts`, `selection.test.ts`):
   ([below](#ears-log-and-diagnostics)), each its own area (`InspectorArea.tsx`: a region named by its title,
   patchbay's `SectionTitle`, set apart from the next by a rule and space). *Why:* the owner, on the add-node form
   running into the diagnostics and the log around it: the inspector's widgets want structured areas of their own;
-- one node: **Node**: its name and type, its state pill as the box draws it, its line, the
+- one node: **Node**: with the `naming` feature its **Title** field first ([titles and labels](#titles-and-labels)),
+  its state pill as the box draws it, its line, the
   how long it has been in its phase (patchbay's `RelativeTime` of its `since`: "for 3 minutes", the time itself its
   tooltip), with feature `recovery` its newest failure once it is past it ("last failed: `start-failed` cannot open
   nope/u.wav, 3 minutes ago", from `lastFailure`; while failed or recovering, its line says it), the lifecycle bar (patchbay's `ButtonGroup`: the buttons joined in one row, one Tab stop with the arrow
   keys between them; a refusal shown under it as well as in a toast), its type's
   actions ([below](#actions)), its settings form ([below](#the-settings-form)) or, by the Form/Text
-  choice, its knobly box (or JSON settings), its status, its ports with a "Connect to" choice each
-  ([below](#connecting-from-the-keyboard)), its counters, its companions, its diagnostics and activity
+  choice, its knobly box (or JSON settings), its status, its ports with a "Connect to" choice each (and with `naming`
+  a **Label** field each) ([below](#connecting-from-the-keyboard)), its counters, its companions, its diagnostics and activity
   ([below](#status-events-and-diagnostics)) and Delete;
-- one route: **Route**: from and to as `node:port`, each patchbay's `EntityLink` that selects that node, its status in
+- one route: **Route**: from and to as `node:port` (a title or label in their place, the ids after them:
+  [titles and labels](#titles-and-labels)), each patchbay's `EntityLink` that selects that node, its status in
   words, its level meter (a `KeyValue` too) and Remove;
-- several: a count ("3 nodes, 2 routes") and Delete for them all.
+- several: a count ("3 nodes, 2 routes"), the nodes (a titled one by its title with its name after it) and the
+  routes as `node:port`, and Delete for them all.
 
 A name or route the graph does not hold is ignored, so the inspector shows only what ear announced.
 Delete asks `node.remove` for each node and `route.remove` only for routes between kept nodes, as
@@ -265,8 +270,10 @@ settings ([status, events and diagnostics](#status-events-and-diagnostics)).
 #### Connecting from the keyboard
 
 The Node subject lists the node's ports under "Ports", its inputs then its outputs, each a patchbay `Select` named
-"Connect input `<port>` to" or "Connect output `<port>` to" (`components/PortConnect.tsx`). Its choices are the
-ports a wire from that port could be dropped on, as `node:port` in the graph's order: `connect.ts`'s `portTargets`
+"Connect input `<port>` to" or "Connect output `<port>` to" (`components/PortConnect.tsx`; a labelled port as
+"`<label> (<port>)`"), after its Label field with the `naming` feature ([titles and labels](#titles-and-labels)). Its
+choices are the ports a wire from that port could be dropped on, as `node:port` in the graph's order (a title or label
+in their place with the ids after them, `names.ts`'s `portRefText`): `connect.ts`'s `portTargets`
 asks patchbay's `connectTargets`
 ([its docs](https://github.com/mcurcio/patchbay/blob/v0.16.0/docs/graph.md#connecttargets)) with the canvas's own
 rule, `connectRule`, so the list never offers what a drag would refuse: it is the rule's accepted list alone, and the
@@ -472,7 +479,8 @@ macOS) or the top bar's button opens it, centred near the top of the window. Its
 With nothing typed, the selection's commands come first (each selected node's lifecycle calls and Remove, then each
 selected route's Remove), then Go to, Add, `ear.conf`'s, the view's, and every other node's and route's, each under
 its group's heading. An option shows its hint (a lifecycle command's why) as a quieter second line and, where it has
-one, its key. Its one word of ear's own is the field's placeholder, "Type a command or a node's name" (for
+one, its key. A titled node is named by its title with its name after it, so typing either finds it
+([titles and labels](#titles-and-labels)). Its one word of ear's own is the field's placeholder, "Type a command or a node's name" (for
 quick add, "Add a node of type…"), given through the palette's `labels`; every other word is patchbay's default.
 
 - **patchbay's palette.** Matching, ranking, the marked letters, the keys (the arrows, Page Up and Page Down, Home and
@@ -1042,13 +1050,17 @@ may not change).
   alone. A failed box (`failed`) has an `--pb-err` border and its header on `--pb-err-soft`, its line in `--pb-err`. A
   disabled one (`disabled`) has a dashed border, a hatched stripe and muted words. `configuring` pulses the dot only,
   never the text, and not at all under reduced motion (the Pill's `pulse`).
-- **The name and the type.** The name is the box's title, cut with an ellipsis and whole in its tooltip; the type is
-  its subtitle, the type's word as sent, in `--pb-muted`. Nothing in `web/` names a node type, so there are no
-  per-type icons or colours.
+- **The title, the name and the type.** The node's title is the box's title, cut with an ellipsis and whole in its
+  tooltip, a third larger than NodeBox's 13 px header line and bold (`editor.css`'s `.ear-node .pb-node-title`, from
+  `--pb-text-md`; both header lines still fit NodeBox's 46 px header); a node with no title has its name there. The subtitle under
+  it, in `--pb-muted` and smaller, is the name and the type (`FamilyRoom · mix`) when titled, else the type's word as
+  sent ([titles and labels](#titles-and-labels)). Nothing in `web/` names a node type, so there are no per-type icons
+  or colours.
 - **The line** under the header is `health.ts`'s ([below](#a-nodes-health)), then the type's box status fields
   after it ([below](#status-events-and-diagnostics)), and the box has none while there is nothing to say.
 - **The ports are stacked:** the inputs' rows, their handles on the left edge, then the outputs', theirs on the right,
-  each row the box's width with the port's name toward its handle and its meter ([below](#meters)) in PortRow's
+  each row the box's width with the port's label toward its handle, its id after it in PortRow's muted code face
+  (or the id alone when it has no label: [titles and labels](#titles-and-labels)), and its meter ([below](#meters)) in PortRow's
   trailing slot. Side by side, a name and a meter (at least 48 px) do not fit in half the box. The type meters' rows
   come after the last output row ([below](#type-meters)).
 - **Its size is patchbay's.** The box is NodeBox's default width, `NODE_WIDTH` (240 px); `layout.ts`'s `nodeSize` is
@@ -1084,6 +1096,33 @@ may not change).
   not a new one: the box keeps its place, NodeBox has React Flow measure its handles again, a surviving handle keeps
   its wires (the routes were never removed, so they never go `pending`), a new handle comes unwired, and the counters
   and marks go on.
+
+### Titles and labels
+
+With the `naming` feature a node may have a title and each of its ports a label, free text kept in `ear.conf`
+([graph-file.md](graph-file.md#titles-and-labels)) and carried by the graph's nodes and `node.updated`
+([control-port.md](control-port.md#titles-and-labels)). `web/src/names.ts` (`names.test.ts`) is the one home of the
+words a person reads for them; the ids stay what requests, handle ids and routes name, and stay in sight beside a
+title or label.
+
+- **Where they show.** The node box's header line and the inspector's heading show the title, the name and type
+  under it, smaller and muted ([the node box](#the-node-box)); a port row shows the label with its id after it in
+  the muted code face. The inspector's Connect choices and a route's ends read the same
+  words, and where nodes are listed (the palette, the several subject's list) a titled node is its title with its
+  name after it (`Family Room (FamilyRoom)`), so a repeated title is told apart and typing either finds it
+  ([the palette](#the-palette)). A title or label is a pure label: it may repeat, and ear sets no rules on it. One
+  that is absent, empty or only spaces shows the id in its place. A label on a port the node lacks now shows nowhere.
+- **Editing.** The Node subject's **Title** field (patchbay's `Field` and `TextInput`, its placeholder the node's
+  name) and a **Label** field per port in its Ports list (placeholder the port's id, `components/NameInput.tsx`)
+  show what ear holds (empty, the placeholder in sight, when it is only spaces). Enter, leaving the field or the
+  field going away with the panel (another node chosen from the palette, say) sends `node.setTitle` or `node.setLabel` when the text differs from
+  ear's: trimmed, and empty sends `null`, which clears it (`names.ts`'s `editedText`). Escape puts back ear's text.
+  While the request is on its way the field says `Saving…` under it ([requests in flight](#requests-in-flight)); a
+  refusal is a toast ([where a refusal lands](#where-a-refusal-lands)). The field shows ear's text again once
+  `node.updated` brings it, unless the person is typing something else in it then. The node's text in the knobly box edits both as text too
+  ([the node panel's text](#the-node-panels-text)). Without `naming` there are no fields.
+- **Not yet.** Editing on the box itself is deferred. The larger title is ear's own rule on NodeBox's title, as
+  patchbay has no title size of its own yet ([what patchbay draws](#what-patchbay-draws)).
 
 ### Wires
 

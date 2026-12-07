@@ -56,7 +56,7 @@ std::expected<std::string, JsonError> requireName(const json& object, const Json
 }
 
 std::expected<NodeSpec, JsonError> decodeNodeSpec(const json& value, const JsonPointer& at) {
-	if (auto checked = requireObject(value, at, {"name", "type", "settings", "disabled"}); !checked)
+	if (auto checked = requireObject(value, at, {"name", "type", "settings", "disabled", "title", "labels"}); !checked)
 		return std::unexpected(checked.error());
 	auto name = requireName(value, at, "name");
 	if (!name) return std::unexpected(name.error());
@@ -68,7 +68,36 @@ std::expected<NodeSpec, JsonError> decodeNodeSpec(const json& value, const JsonP
 		if (!flag->is_boolean()) return fail(at / "disabled", "must be a boolean");
 		disabled = flag->get<bool>();
 	}
-	return NodeSpec{std::move(*name), std::move(*type), settings == value.end() ? json::object() : *settings, disabled};
+	auto display = decodeDisplay(value, at);
+	if (!display) return std::unexpected(display.error());
+	return NodeSpec{std::move(*name), std::move(*type), settings == value.end() ? json::object() : *settings, disabled,
+	                std::move(*display)};
+}
+
+std::expected<NodeDisplay, JsonError> decodeDisplay(const json& value, const JsonPointer& at) {
+	NodeDisplay display;
+	if (const auto title = value.find("title"); title != value.end()) {
+		if (!title->is_string()) return fail(at / "title", "must be a string");
+		display.title = title->get<std::string>();
+	}
+	if (const auto labels = value.find("labels"); labels != value.end()) {
+		if (!labels->is_object()) return fail(at / "labels", "must be an object");
+		for (const auto& [port, label] : labels->items()) {
+			if (port.empty()) return fail(at / "labels" / port, "must name a port");
+			if (!label.is_string()) return fail(at / "labels" / port, "must be a string");
+			display.labels.emplace(port, label.get<std::string>());
+		}
+	}
+	return display;
+}
+
+void addDisplay(json& into, const NodeDisplay& display) {
+	if (display.title) into["title"] = *display.title;
+	if (!display.labels.empty()) {
+		json labels = json::object();
+		for (const auto& [port, label] : display.labels) labels[port] = label;
+		into["labels"] = std::move(labels);
+	}
 }
 
 std::expected<Route, JsonError> decodeRoute(const json& value, const JsonPointer& at) {

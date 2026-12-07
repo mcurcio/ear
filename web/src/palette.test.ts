@@ -209,4 +209,18 @@ describe("patchbay's palette", () => {
     expect(rankCommands(items, "go rec")[0]!.items[0]!.command.label).toBe("Go to rec");
     expect(rankCommands(items, "xyzzy")).toStrictEqual([]);
   });
+  it("names a titled node by its title with its name after it, so either finds it (the naming fixture)", () => {
+    const named = fixtures.naming.graph;
+    const commands = commandsOf(context(named, { selection: { nodes: ["rec"], routes: [] } }));
+    const go = commands.find((command) => command.id === "go:rec")!;
+    expect(go.label).toBe("Go to The take (rec)");
+    expect(go.action).toStrictEqual({ kind: "go", node: "rec" });
+    expect(commands.find((command) => command.id === "remove:rec")!.label).toBe("Remove The take (rec)");
+    expect(commands.find((command) => command.id === "go:noise")!.label).toBe("Go to noise");
+    const items = paletteItems(commands, () => {});
+    const byName = rankCommands(items, "go rec").flatMap((group) => group.items);
+    expect(byName[0]!.command.id).toBe("go:rec");
+    const byTitle = rankCommands(items, "go the take").flatMap((group) => group.items);
+    expect(byTitle[0]!.command.id).toBe("go:rec");
+  });
 });

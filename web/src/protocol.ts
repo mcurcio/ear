@@ -216,6 +216,16 @@ export interface NodeSpec {
 }
 
 /**
+ * A node's title and its ports' labels (feature naming, docs/control-port.md#titles-and-labels): free text a person
+ * reads, kept in ear.conf; ids (the node's name, its ports') stay what routes and requests name. Each absent when none.
+ */
+export interface NodeNaming {
+  title?: string;
+  /** By port id; a label may name a port the node lacks now (kept, shown nowhere). */
+  labels?: { [port: string]: string };
+}
+
+/**
  * The diagnostics counters (feature counters, docs/control-port.md#counters): running totals that never step back, a
  * JSON number each. The names are an open set: one this editor does not know is kept, and shown by its name and number.
  */
@@ -341,8 +351,11 @@ export interface LogsResult {
   lines: LogLine[];
 }
 
-/** A node as snapshots and node.added carry it: its spec, its public ports, its health, its counters and companions. */
-export interface GraphNode extends NodeHealth {
+/**
+ * A node as snapshots and node.added carry it: its spec, its public ports, its health, its counters and companions, and
+ * its title and labels (feature naming).
+ */
+export interface GraphNode extends NodeHealth, NodeNaming {
   name: string;
   type: string;
   settings: JsonObject;
@@ -661,7 +674,7 @@ export interface Methods {
   /** Feature logs: the ring's lines at minLevel or above (info by default), then logs notifications. */
   "logs.subscribe": { params: { minLevel?: LogLevel }; result: LogsResult };
   /** disabled (feature lifecycle): written as `disabled true;` in the node's braces. */
-  "node.add": { params: NodeSpec & { disabled?: boolean }; result: Record<string, never> };
+  "node.add": { params: NodeSpec & NodeNaming & { disabled?: boolean }; result: Record<string, never> };
   /** dropRoutes (feature reshape): the routes its new ports strand are removed in the same edit. */
   "node.update": {
     params: { name: string; settings: JsonObject; dropRoutes?: boolean };
@@ -695,6 +708,13 @@ export interface Methods {
     params: { name: string; settings: JsonObject; dryRun?: boolean; dropRoutes?: boolean };
     result: SetResult;
   };
+  /**
+   * Feature naming: the node's title, any string; null clears it. {} once the graph has it; a change of only a title
+   * or label is node.updated's applied unchanged (stored when disabled).
+   */
+  "node.setTitle": { params: { name: string; title: string | null }; result: Record<string, never> };
+  /** Feature naming: one port's label, by its id (a port the node has now); null clears it. */
+  "node.setLabel": { params: { name: string; port: string; label: string | null }; result: Record<string, never> };
   /** The lifecycle (feature lifecycle). Start, stop and restart edit nothing; disable and enable edit ear.conf. */
   "node.start": { params: { name: string }; result: { applied: Applied } };
   "node.stop": { params: { name: string }; result: { applied: Applied } };
@@ -728,9 +748,10 @@ export interface Notifications {
   "node.added": GraphNode;
   /**
    * applied: what the change asks of the node; disabled only when true. Feature reshape: when its ports changed, the
-   * ports added and removed and its new inputs and outputs, and on a reshape whether it is taken in place.
+   * ports added and removed and its new inputs and outputs, and on a reshape whether it is taken in place. Feature
+   * naming: its title and labels whole, as its settings are (absent: none now).
    */
-  "node.updated": {
+  "node.updated": NodeNaming & {
     name: string;
     settings: JsonObject;
     applied?: Applied;
@@ -977,6 +998,8 @@ const methodSet: { [M in MethodName]: true } = {
   "node.set": true,
   "node.setText": true,
   "node.addText": true,
+  "node.setTitle": true,
+  "node.setLabel": true,
   "node.invoke": true,
   "gesture.begin": true,
   "gesture.change": true,
@@ -1084,6 +1107,7 @@ export const metersFeature = "meters";
 export const soundCardsFeature = "sound-cards";
 export const logsFeature = "logs";
 export const graphDiagnosticsFeature = "graph-diagnostics";
+export const namingFeature = "naming";
 
 // ----- The conformance fixtures (test/protocol/*.json) -----
 

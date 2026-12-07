@@ -2,6 +2,7 @@
 // catalogue of test node types: the errors a plan returns, the events a commit sends and their
 // order, and the catalogue's own boot-time check (docs/architecture.md#how-a-change-moves: adding, removing and
 // updating, the name rule, observers first, close()). The old control calls' cases are kept as plans.
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -373,6 +374,19 @@ TEST_CASE("New settings with the same ports update the node, which records the n
 		REQUIRE(again.has_value());
 		CHECK(again->empty());
 	}
+	SECTION("a new title, labels or disabled alone keeps the node's config: the type never parses them") {
+		NodeSpec titled{"rec", "sink", {{"level", 1}}};
+		titled.display.title = "The take";
+		titled.display.labels["record.left"] = "Left in";
+		apply(f.graph, {titled}, {});
+		REQUIRE(f.recorder.updates.size() == 1);
+		CHECK(f.recorder.updates[0].first == titled);
+		titled.disabled = true;
+		apply(f.graph, {titled}, {});
+		REQUIRE(f.recorder.updates.size() == 2);
+		CHECK(f.recorder.updates[0].second == f.recorder.nodes.at(0).second); // the same config
+		CHECK(f.recorder.updates[1].second == f.recorder.nodes.at(0).second);
+	}
 }
 
 TEST_CASE("A node name is 1-64 characters of letters, digits, '_' and '-'", "[desired_graph]") {
@@ -683,6 +697,39 @@ TEST_CASE("A changed disabled is a disable, an enable or stored, told by nodeCha
 		CHECK(recorder.log == Log{"routeRemoved noise:noise.mono -> rec:record.left", "nodeRemoved noise",
 		                          "nodeChanged rec disable disabled", "nodeAdded hiss",
 		                          "routeAdded hiss:noise.mono -> rec:record.left"});
+	}
+}
+
+TEST_CASE("A change of a node's title or labels alone is unchanged (stored when disabled), with no key",
+          "[desired_graph]") {
+	NodeCatalogue catalogue{testTypes()};
+	DesiredGraph graph{catalogue};
+	ChangeRecorder recorder;
+	graph.subscribe(static_cast<DesiredNodeListener&>(recorder));
+	graph.subscribe(static_cast<DesiredRouteListener&>(recorder));
+	apply(graph, {noiseSpec, recSpec, disabledSpec(deskSpec(2))}, {noiseToFl});
+	recorder.log.clear();
+
+	NodeSpec rec = recSpec;
+	rec.display.title = "The take";
+	rec.display.labels["record.left"] = "Left in";
+	NodeSpec desk = disabledSpec(deskSpec(2));
+	desk.display.labels["play.9"] = "a port the node lacks now"; // kept, never judged
+	auto plan = graph.plan(std::vector<NodeSpec>{noiseSpec, rec, desk}, std::vector<Route>{noiseToFl});
+	REQUIRE(plan.has_value());
+	CHECK(plan->outcomes() == Outcomes{{"desk", NodeOutcome::stored}, {"rec", NodeOutcome::unchanged}});
+	REQUIRE(graph.commit(std::move(*plan)).has_value());
+	CHECK(recorder.log == Log{"nodeChanged desk stored disabled", "nodeChanged rec unchanged"});
+	const auto nodes = graph.nodes();
+	const auto held = std::ranges::find(nodes, NodeName("rec"), [](const WantedNode& n) { return n.spec.name; });
+	REQUIRE(held != nodes.end());
+	CHECK(held->spec.display == rec.display);
+	CHECK(graph.routes() == std::vector<Route>{noiseToFl});
+
+	SECTION("the same display again is no change") {
+		auto again = graph.plan(std::vector<NodeSpec>{noiseSpec, rec, desk}, std::vector<Route>{noiseToFl});
+		REQUIRE(again.has_value());
+		CHECK(again->empty());
 	}
 }
 

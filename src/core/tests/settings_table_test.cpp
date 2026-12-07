@@ -464,14 +464,14 @@ constexpr auto countRow = setting::defaulted("count", setting::number(1, 8, "cha
 constexpr auto sizeRow =
 	setting::optional("size", setting::text<isSize>(R"("small" or "large")", {.values = sizes, .maxLength = 5}))
 		.inPlace();
-constexpr auto labelRow = setting::optional("label", setting::text<isSize>("a label", {.pattern = "^[a-z]+$"}))
-                              .defaultFrom(setting::DefaultFrom::nodeName)
-                              .inPlace()
-                              .shapesPorts();
+constexpr auto tagRow = setting::optional("tag", setting::text<isSize>("a tag", {.pattern = "^[a-z]+$"}))
+                            .defaultFrom(setting::DefaultFrom::nodeName)
+                            .inPlace()
+                            .shapesPorts();
 constexpr auto in = ear::bank::input<"in">;
 constexpr auto inside = ear::bank::insideOutput<"inside">;
 constexpr ear::TypeSpec schemaSpec{
-	.settings = ear::SettingsTable<countRow, sizeRow, labelRow>{"schemed"},
+	.settings = ear::SettingsTable<countRow, sizeRow, tagRow>{"schemed"},
 	.banks = ear::Banks<in, inside>{},
 	.lifecycle = {.reconfigureDeadline = std::chrono::seconds(3), .recovery = ear::recovery::attempts(4)}};
 struct Schemed {
@@ -494,16 +494,16 @@ TEST_CASE("The marks for the type schema keep each other and the row's own", "[s
 	STATIC_REQUIRE(countRow.row().byDefault == ear::SettingValue(2u));
 	STATIC_REQUIRE_FALSE(countRow.row().defaultFrom.has_value());
 	STATIC_REQUIRE_FALSE(sizeRow.row().shapesPorts);
-	STATIC_REQUIRE(labelRow.row().defaultFrom == setting::DefaultFrom::nodeName);
-	STATIC_REQUIRE(labelRow.row().change == setting::Change::inPlace);
+	STATIC_REQUIRE(tagRow.row().defaultFrom == setting::DefaultFrom::nodeName);
+	STATIC_REQUIRE(tagRow.row().change == setting::Change::inPlace);
 	STATIC_REQUIRE(countRow.row().restartReason == "a test type restarts on it");
-	STATIC_REQUIRE(labelRow.row().shapesPorts);
+	STATIC_REQUIRE(tagRow.row().shapesPorts);
 	constexpr const auto& hints = std::get<ear::TextRule>(sizeRow.row().rule).hints;
 	STATIC_REQUIRE(hints.values.size() == 2);
 	STATIC_REQUIRE(hints.values[1] == "large");
 	STATIC_REQUIRE(hints.maxLength == 5);
 	STATIC_REQUIRE(hints.pattern.empty());
-	STATIC_REQUIRE(std::get<ear::TextRule>(labelRow.row().rule).hints.pattern == "^[a-z]+$");
+	STATIC_REQUIRE(std::get<ear::TextRule>(tagRow.row().rule).hints.pattern == "^[a-z]+$");
 	STATIC_REQUIRE(std::get<ear::TextRule>(nameRow.row().rule).hints.values.empty()); // no hints: none given
 	STATIC_REQUIRE_FALSE(hints.valuesFrom.has_value());
 }
@@ -515,7 +515,7 @@ TEST_CASE("A type's schema is its table's rows, its spec's banks and its deadlin
 	CHECK(schema.name == "schemed");
 	REQUIRE(schema.settings.size() == 3);
 	CHECK(schema.settings[0] == &countRow.row());
-	CHECK(schema.settings[2]->key == "label");
+	CHECK(schema.settings[2]->key == "tag");
 	REQUIRE(schema.banks.size() == 2);
 	CHECK(schema.banks[0].name == "in");
 	CHECK(schema.banks[0].direction == ear::Direction::input);

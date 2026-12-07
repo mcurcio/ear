@@ -81,7 +81,7 @@ snapshots include every edit the batch made.
 
 ## Protocol and features
 
-`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics", "recovery"]`. An absent `protocol` is 0 (the
+`graph.get` says `"protocol": 1` and `"features": ["lifecycle", "counters", "companions", "node-text", "reshape", "node.set", "dryRun", "types", "status", "actions", "live", "gestures", "meters", "sound-cards", "logs", "graph-diagnostics", "recovery", "naming"]`. An absent `protocol` is 0 (the
 wire before the lifecycle). The number moves only on a breaking change: removing or renaming a
 method, notification, member or code, changing a member's type, or changing an order guarantee.
 Additive growth is a new **feature** name.
@@ -116,7 +116,9 @@ Additive growth is a new **feature** name.
   kind `recovery` with its `attempt` ([below](#node-health)), each type schema's `recovery`
   ([below](#type-schemas)), and the node diagnostics `ear.recovery-attempt`, `ear.readiness-missed` and
   `ear.health-flapping` ([below](#node-diagnostics)). The phase and state `recovering` come without it: a client that
-  does not know them draws them as any value it does not know.
+  does not know them draws them as any value it does not know. `naming` adds `title` and `labels` on each node of a
+  snapshot, `node.added` and `node.updated`, `node.add`'s `title` and `labels`, and `node.setTitle` and
+  `node.setLabel` ([below](#titles-and-labels)).
 - **Every enum is open.** `state`, `phase`, `cause.kind`, `waitingFor`'s `kind`, a route's `status`,
   `reason.code`, `applied`, `severity`, a log line's `level` and `source`, a companion's `kind`, a setting row's `kind`, `change`, `defaultFrom` and `valuesFrom`, a
   meter's `kind`, and
@@ -162,7 +164,7 @@ Additive growth is a new **feature** name.
 | `realtime`, `scheduling` | Whether the audio thread is realtime, and its policy (`SCHED_FIFO 88`, `SCHED_OTHER`) |
 | `types` | The node types ear knows |
 | `typeSchemaHash` | The hash of their schemas (feature `types`), opaque; `types.get` answers the schemas ([below](#type-schemas)) |
-| `nodes[]` | Each node: `name`, `type`, `settings` (as in `ear.conf`), `inputs` and `outputs` (public ports only; inside banks are never routed: only a companion names one), its [health](#node-health), `disabled: true` when `ear.conf` disables it, its `counters` ([below](#counters)), its `companions` ([below](#companions)), its `status` ([below](#status)) and its `diagnostics` ([below](#node-diagnostics)) |
+| `nodes[]` | Each node: `name`, `type`, `settings` (as in `ear.conf`), `inputs` and `outputs` (public ports only; inside banks are never routed: only a companion names one), its [health](#node-health), `disabled: true` when `ear.conf` disables it, its `counters` ([below](#counters)), its `companions` ([below](#companions)), its `status` ([below](#status)) and its `diagnostics` ([below](#node-diagnostics)), and its `title` and `labels` when it has any ([below](#titles-and-labels)) |
 | `counters` | The graph's counters ([below](#counters)) |
 | `diagnostics` | ear's own diagnostics that no held node carries, each with its code's `severity` (feature `graph-diagnostics`, [below](#graph-diagnostics)); `[]` when there are none |
 | `routes[]` | Each route: `from` and `to` (`{node, port}`), `status` (`pending`: an end is not live yet; `linked`; `refused`), `detail` when refused |
@@ -207,7 +209,7 @@ three or four `node.state`s within milliseconds.
 | `types.get` | `{"ifNoneMatch"?}` (feature `types`) | `{"protocol", "hash", "typeSchemas"}`, or `{"protocol", "hash", "notModified": true}` when `ifNoneMatch` is the hash ([below](#type-schemas)) | none |
 | `soundCards.get` | none (feature `sound-cards`) | `{"alsa", "cards"}`: the sound cards the kernel lists, read afresh ([below](#sound-cards)) | `sound-cards-timeout` |
 | `logs.subscribe` | `{"minLevel"?}` (feature `logs`): `debug`, `info` (the default), `warn` or `error` | `{"epoch", "lines"}`: the ring's lines at `minLevel` or above; then `logs` notifications ([below](#logs)) | none (an unknown level or member is -32602 with its pointer) |
-| `node.add` | `{"name", "type", "settings"?, "disabled"?}` | `{}` | `invalid-name`, `unknown-node-type`, `invalid-settings`, `duplicate-node`, `file-invalid`, `invalid-text`, `stopping` |
+| `node.add` | `{"name", "type", "settings"?, "disabled"?, "title"?, "labels"?}` (`title` and `labels`, feature `naming`) | `{}` | `invalid-name`, `unknown-node-type`, `invalid-settings`, `duplicate-node`, `file-invalid`, `invalid-text`, `stopping` |
 | `node.update` | `{"name", "settings", "dropRoutes"?}`: the node's whole new settings; `dropRoutes` (feature `reshape`) removes the routes its new ports strand ([below](#changes-of-ports)) | `{}` | `unknown-node`, `invalid-settings`, `shared-definition`, `file-invalid`, `invalid-text`, `ports-in-use`, `stopping` |
 | `node.set` | `{"name", "settings", "dryRun"?, "dropRoutes"?}` (feature `node.set`; `dryRun`, feature `dryRun`): `settings` merged into the node's ([below](#nodeset-and-dry-runs)) | `{"applied"}`, `retuned` and `alsoChanged` (feature `live`: [below](#retunes)), and when its ports change `inPlace` (a reshape's), `ports` and `routesDropped` (a dry run: `routes`) | `unknown-node`, `invalid-settings`, `shared-definition`, `file-invalid`, `invalid-text`, `ports-in-use`, the graph's codes, `stopping` |
 | `node.remove` | `{"name"}` | `{}` | `unknown-node`, `shared-definition`, `file-invalid`, `invalid-text`, `stopping` |
@@ -219,6 +221,8 @@ three or four `node.state`s within milliseconds.
 | `node.disable` | `{"name"}` | `{"applied"}`: `disable` or `unchanged` (already disabled; nothing written) | `unknown-node`, `shared-definition`, `file-invalid`, `stopping` |
 | `node.enable` | `{"name"}` | `{"applied"}`: `enable` or `unchanged` | `unknown-node`, `shared-definition`, `file-invalid`, `stopping` |
 | `node.invoke` | `{"name", "action", "args"?}` (feature `actions`): one of the node's type actions, `args` an object ([below](#actions)) | `{}`: a trigger once handed to the code, a call once its handler did it | `unknown-node`, `unknown-action`, `invalid-args`, `not-running`, `restarted`, `action-failed`, `action-timeout`, `stopping` |
+| `node.setTitle` | `{"name", "title"}` (feature `naming`): `title` a string, or `null` to clear it ([below](#titles-and-labels)) | `{}` once the graph has it | `unknown-node`, `shared-definition`, `file-invalid`, `invalid-text`, `stopping` |
+| `node.setLabel` | `{"name", "port", "label"}` (feature `naming`): `port` a port id, `label` a string or `null` | `{}` once the graph has it | `unknown-node`, `unknown-port`, `shared-definition`, `file-invalid`, `invalid-text`, `stopping` |
 | `gesture.begin`, `gesture.change`, `gesture.end`, `gesture.cancel` | feature `gestures`: [below](#gestures) | | |
 | `graphFile.get` | none | GraphFile | none |
 | `graphFile.subscribe` | none | GraphFile; then every `graphFile.changed` | none |
@@ -227,10 +231,10 @@ three or four `node.state`s within milliseconds.
 | `node.addText` | `{"text", "version"}`: a new node's whole statement in knobly | `{}` once the graph runs it | `file-changed`, `file-invalid`, `invalid-text`, any code the graph refuses it with (`duplicate-node`, `unknown-node-type`, `invalid-settings`), `stopping` |
 
 **Edits** (`node.add`, `node.update`, `node.set`, `node.remove`, `route.*`, `node.disable`, `node.enable`,
-`node.setText`, `node.addText`, `graphFile.set`) are edits of `ear.conf` made at the source, judged before they are kept, and written
+`node.setTitle`, `node.setLabel`, `node.setText`, `node.addText`, `graphFile.set`) are edits of `ear.conf` made at the source, judged before they are kept, and written
 behind ([graph-file.md](graph-file.md#edits-at-the-source)). A node whose ports change (a card's
-channel count) stays the same node: `node.updated` says its new ports ([below](#changes-of-ports)). An update with the same settings changes nothing. `disabled` is not a
-setting: a `disabled` key inside `settings` is `invalid-settings`.
+channel count) stays the same node: `node.updated` says its new ports ([below](#changes-of-ports)). An update with the same settings changes nothing. `disabled`, `title` and `label` are not
+settings: one of those keys inside `settings` is `invalid-settings`.
 
 **`node.start`, `node.stop` and `node.restart` edit nothing.** They ride with the other requests
 in the keeper's order, reach the node framework on the main loop and are answered in the turn that
@@ -250,7 +254,7 @@ edit. Their effect shows as `node.updated` (`applied` and `disabled`) and the he
 | Notification | Params | When |
 |---|---|---|
 | `node.added` | the node as in the Graph, with its health (`phase` `added`, or `disabled` for a node added disabled), its `counters` (zero) and `"companions": []` | A node was added |
-| `node.updated` | `{"name", "settings", "applied", "disabled"?, "retuned"}` (`retuned`, feature `live`: the live keys the change moved, `[]` for none: [below](#retunes)), and when its ports changed (feature `reshape`) `"ports": {"added", "removed"}` with its new `inputs` and `outputs`, and on a reshape `inPlace` ([below](#changes-of-ports)); `applied`: `restart`, `reconfigure` (every changed key's row that is not live is marked in place: [architecture.md](architecture.md#restarts-and-changes-of-settings)), `retune` (only live keys changed), `reshape` (its ports changed), `disable`, `enable` or `stored` (a change to a node that stays disabled). It is the plan's outcome, never rewritten by what the node then does: a node that cannot take it in place restarts, which `node.state` shows | A node's settings or `disabled` changed |
+| `node.updated` | `{"name", "settings", "applied", "disabled"?, "title"?, "labels"?, "retuned"}` (`title` and `labels`, feature `naming`: whole, as `settings` is, absent when none) (`retuned`, feature `live`: the live keys the change moved, `[]` for none: [below](#retunes)), and when its ports changed (feature `reshape`) `"ports": {"added", "removed"}` with its new `inputs` and `outputs`, and on a reshape `inPlace` ([below](#changes-of-ports)); `applied`: `restart`, `reconfigure` (every changed key's row that is not live is marked in place: [architecture.md](architecture.md#restarts-and-changes-of-settings)), `retune` (only live keys changed), `reshape` (its ports changed), `disable`, `enable`, `stored` (a change to a node that stays disabled) or `unchanged` (only its title or labels changed). It is the plan's outcome, never rewritten by what the node then does: a node that cannot take it in place restarts, which `node.state` shows | A node's settings, `disabled`, title or labels changed |
 | `node.removed` | `{"name"}` | A node was removed (after `route.removed` for its routes). The client drops the node now |
 | `node.state` | `{"name"}` and every health member | Any health member changed |
 | `node.stopped` | `{"name", "droppedFrames"}` | Deprecated (removed at protocol 2): everything the node made is gone |
@@ -424,6 +428,32 @@ node's statement, through the feature `node-text` (`test/protocol/node-text.json
 - **The editor keeps a draft** across changes elsewhere in the file: while the node's own text in
   each new GraphFile is the one its draft started from, the draft moves onto that version
   ([editor.md](editor.md#the-node-panels-text)).
+
+## Titles and labels
+
+With the feature `naming` (`test/protocol/naming.json`), a node carries what a person reads for it
+and its ports, kept in `ear.conf` as its `title` and `label` lines
+([graph-file.md](graph-file.md#titles-and-labels)):
+
+```json
+{"name": "FamilyRoom", "type": "mix", "title": "Family Room", "labels": {"in1.1": "TV left", "in1.2": "TV right"}, ...}
+```
+
+- **Display only.** `title` and `labels` (by port id) are any strings, absent when the node has
+  none (never `null` or `{}`). Ids stay what everything names: routes, requests and handles name
+  the node by `name` and a port by its id. A label may name a port the node does not have now; a
+  client shows it nowhere.
+- **`node.setTitle {"name", "title"}`** sets the node's title, `null` clearing it;
+  **`node.setLabel {"name", "port", "label"}`** sets one port's label, on a port the node has now
+  (`unknown-port` otherwise; clearing a label kept for a port gone is allowed). Each is an edit at
+  the source like any other, answered `{}` once the graph has it, after `graphFile.changed` (cause
+  `edit`) and `node.updated`. The same value again is `{}` and changes nothing. The one text
+  refused is one `ear.conf` cannot hold (a control character other than newline, tab and carriage
+  return): `invalid-text` with `ear/unwritable-edit`.
+- **A change of only these** restarts and retunes nothing: `node.updated` says it with `applied`
+  `unchanged` (`stored` on a disabled node), its `title` and `labels` whole, and no `node.state`
+  follows. The same holds for a hand edit of a `title` or `label` line.
+- `node.add` takes `title` and `labels`, so a node as `graph.get` shows it can be added back.
 
 ## Error codes
 
@@ -1174,6 +1204,7 @@ breaking change moves `protocol`; anything else is a new feature name
 | `graph-file.json` | `graphFile.*`, edits at the source, hand edits, refusals; also its `requests` and final `file` |
 | `node-set.json` | `node.set`: a merge answered `reconfigure`, `unchanged` again, `null` removing a key, a required key removed refused, a dry run of each outcome (`reconfigure`, `unchanged`, `restart`, `stored` with its ports, `reshape` naming its routes) changing nothing, a reshape refused `ports-in-use`, then with `dropRoutes` (`routesDropped`); retunes of `gain` nodes: a dry run and the edit of a `gainDb` two nodes share by one `@set` (each `node.updated` `retune` with `retuned`, no `node.state`, the answer naming the other in `alsoChanged`), a reshape in place with a trim retuned beside it (`reconfiguring` naming `channels` alone), a disabled node's `mute` stored with `retuned` |
 | `node-text.json` | `nodeTexts` (a comment owned, a snippet's node shared); `node.setText`: success, `file-changed`, `invalid-text` placed in the text, `ear/node-renamed`, `shared-definition`, `ear/not-one-node`; `node.addText`: success, `file-changed`, knobly's error placed in the text, `ear/not-one-node`, `duplicate-node`; the system tests send its requests to the real ear and expect its replies |
+| `naming.json` | Titles and labels: a snapshot with a title and a label (absent where none); `node.setTitle` putting a title first in its block, `node.setLabel` appending one, clearing one with the comment it owns, clearing a title with the block it leaves empty, a disabled node's title `stored`, the same title again changing nothing; `unknown-port`, `unknown-node`, a control character `invalid-text`, `title` among `node.set`'s settings `invalid-settings`; `node.add` with a title and labels; also its `requests` and final `file` |
 | `errors.json` | Every refusal code and envelope error, `invalid-settings` with its `key` and `detail` |
 | `rows.json` | Schemas of test types, not the real ear's: the row vocabulary no built-in type has yet (decimal rows of each taper, typed defaults, indexed families, choices, live rows) and a meter of each kind, as `src/control/tests/type_schemas_test.cpp` encodes its test specs and the editor's form tests draw them. Not a wire fixture: `{"description", "typeSchemas"}` |
 | `types.json` | `types.get` with no hash, a stale hash and the current one, and with an unknown member; every built-in type's schema (each row's `change`, `restartReason`, `shapes`, `defaultFrom` and hints, the `card` row's `valuesFrom` among them) and its hash; the system tests send its requests to the real ear and expect its replies |

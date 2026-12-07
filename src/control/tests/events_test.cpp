@@ -85,6 +85,27 @@ TEST_CASE("counters.changed and a change of ports' node.updated encode as counte
 	      json::object()); // no node moved: the graph's alone
 }
 
+TEST_CASE("A node's title and labels are carried whole by node.added and node.updated, and absent when none",
+          "[events][naming]") {
+	ear::NodeSpec room{"FamilyRoom", "white", json::object()};
+	room.display = {"Family Room", {{"noise.mono", "Hiss"}}};
+	const json added = encoded(NodeAdded{room, ear::Ports{}, ear::healthFromSpec(room), {}})["params"];
+	CHECK(added["title"] == "Family Room");
+	CHECK(added["labels"] == json{{"noise.mono", "Hiss"}});
+	NodeUpdated updated{"FamilyRoom", json::object(), false, ear::NodeOutcome::unchanged};
+	updated.display = room.display;
+	CHECK(encoded(updated)["params"] ==
+	      json::parse(R"({"name":"FamilyRoom","settings":{},"applied":"unchanged","retuned":[],"title":"Family Room",
+	                      "labels":{"noise.mono":"Hiss"}})"));
+	updated.display = {};
+	CHECK(encoded(updated)["params"] ==
+	      json::parse(R"({"name":"FamilyRoom","settings":{},"applied":"unchanged","retuned":[]})"));
+	ear::NodeSpec plain{"n", "white", json::object()};
+	const json bare = encoded(NodeAdded{plain, ear::Ports{}, ear::healthFromSpec(plain), {}})["params"];
+	CHECK_FALSE(bare.contains("title"));
+	CHECK_FALSE(bare.contains("labels"));
+}
+
 TEST_CASE("node.updated says disabled only when true, and each outcome by its name", "[events][lifecycle]") {
 	const json disabled = encoded(NodeUpdated{"porch", json::object(), true, ear::NodeOutcome::disable});
 	CHECK(disabled["params"] ==

@@ -145,6 +145,30 @@ describe("the graph reducer", () => {
     expect("disabled" in enabled!.nodes.find((node) => node.name === "porch")!).toBe(false);
   });
 
+  it("takes node.updated's title and labels whole, and drops each an update leaves out (naming.json)", () => {
+    const start = replay(messagesOf(fixtures.naming.messages).slice(0, 2));
+    const rec = (state: GraphState) => state!.nodes.find((node) => node.name === "rec")!;
+    expect(rec(start).labels).toStrictEqual({ "record.left": "Left in" });
+    const titled = replay(
+      [
+        {
+          jsonrpc: "2.0",
+          method: "node.updated",
+          params: { name: "rec", settings: { path: "take1.wav" }, applied: "unchanged", title: "The take", labels: { "record.right": "R" } },
+        },
+      ],
+      start,
+    );
+    expect(rec(titled).title).toBe("The take");
+    expect(rec(titled).labels).toStrictEqual({ "record.right": "R" });
+    const cleared = replay(
+      [{ jsonrpc: "2.0", method: "node.updated", params: { name: "rec", settings: { path: "take1.wav" }, applied: "unchanged" } }],
+      titled,
+    );
+    expect("title" in rec(cleared)).toBe(false);
+    expect("labels" in rec(cleared)).toBe(false);
+  });
+
   it("keeps a recovering node's attempt, wait and failure, and only its last failure once it runs (lifecycle.json)", () => {
     const messages = messagesOf(fixtures.lifecycle.messages);
     const recovering = messages.findIndex((message) => {

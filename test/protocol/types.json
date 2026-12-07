@@ -36,7 +36,8 @@
           "sound-cards",
           "logs",
           "graph-diagnostics",
-          "recovery"
+          "recovery",
+          "naming"
         ],
         "graphFrequency": 48000,
         "nodes": [],
@@ -4026,7 +4027,8 @@
       "sound-cards",
       "logs",
       "graph-diagnostics",
-      "recovery"
+      "recovery",
+      "naming"
     ],
     "graphFrequency": 48000,
     "nodes": [],

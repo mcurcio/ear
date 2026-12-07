@@ -58,6 +58,7 @@ struct NodeUpdated {
 	NodeOutcome applied;
 	std::optional<NodeReshaped> reshaped{}; // its ports changed
 	std::vector<std::string> retuned{};     // its live keys moved, key order (docs/control-port.md#retunes)
+	NodeDisplay display{};                  // its title and labels now (feature naming), whole
 };
 struct NodeRemoved {
 	NodeName node;

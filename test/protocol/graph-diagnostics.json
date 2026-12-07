@@ -27,7 +27,8 @@
           "sound-cards",
           "logs",
           "graph-diagnostics",
-          "recovery"
+          "recovery",
+          "naming"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -259,7 +260,8 @@
           "sound-cards",
           "logs",
           "graph-diagnostics",
-          "recovery"
+          "recovery",
+          "naming"
         ],
         "graphFrequency": 48000,
         "blockSize": 256,
@@ -424,7 +426,8 @@
       "sound-cards",
       "logs",
       "graph-diagnostics",
-      "recovery"
+      "recovery",
+      "naming"
     ],
     "graphFrequency": 48000,
     "blockSize": 256,

@@ -1,13 +1,15 @@
 // A node box (docs/editor.md#the-node-box): patchbay's NodeBox, its stripe and its state pill in the state's tone
 // (health.ts's stateTone), with the counters' mark after the pill while a loss counter of its own rose in the last
-// minute (counters.ts, docs/editor.md#counters); its name with its type under it, as sent; the line that says why it is
-// silent or what it waits for (health.ts, docs/editor.md#a-nodes-health), its box status fields after it, and the
-// callout row while a callout field is not at its initial value (a pairing code, with patchbay's copy button: activity.ts,
+// minute (counters.ts, docs/editor.md#counters); its title (its name when it has none) with its name and type under it
+// (names.ts, docs/editor.md#titles-and-labels); the line that says why it is silent or what it waits for (health.ts,
+// docs/editor.md#a-nodes-health), its box status fields after it, and the callout row while a callout field is not at
+// its initial value (a pairing code, with patchbay's copy button: activity.ts,
 // docs/editor.md#status-events-and-diagnostics); then its ports stacked (layout.ts's nodePorts), the inputs' rows with
-// their handles on the left and then the outputs' on the right, each a PortRow with its handle (connect.ts's handle id)
-// and its level meter in the trailing slot, in every phase; with feature meters a MeterRow per meter its type declares,
-// its reading patchbay's ReductionMeter or Lamp (TypeMeter.tsx, docs/editor.md#type-meters); with feature gestures
-// NodeBox's controls row, a Knob for each live ramped decimal outside a family when the type has one or two
+// their handles on the left and then the outputs' on the right, each a PortRow with its handle (connect.ts's handle
+// id), its label with its id after it in the muted code face (or its id alone), and its level meter in the trailing
+// slot, in every phase; with feature meters a MeterRow per meter its type declares, its reading patchbay's
+// ReductionMeter or Lamp (TypeMeter.tsx, docs/editor.md#type-meters); with feature gestures NodeBox's controls row, a
+// Knob for each live ramped decimal outside a family when the type has one or two
 // (docs/editor.md#live-numbers-faders-and-knobs); and in the footer its active diagnostics' badges and the strip of its
 // companions' badges (companions.ts, docs/editor.md#companions), outside every handle. While a wire is drawn each
 // PortRow takes its hint from the canvas's ConnectHints (patchbay's useConnectHints over connect.ts's connectRule, the
@@ -19,6 +21,7 @@ import { boxCallout, boxLine, boxStatus, diagnosticBadges, type DiagnosticBadge 
 import { handleId, type Direction } from "../connect";
 import { describeHealth, stateTone } from "../health";
 import { boxKnobs, boxMeters, nodePorts } from "../layout";
+import { nodeSubtitle, nodeTitle, portText, portWords } from "../names";
 import type { GraphNode } from "../protocol";
 import { CompanionStrip } from "./CompanionStrip";
 import { NodeCounterMark } from "./Counters";
@@ -34,10 +37,12 @@ export type EarFlowNode = Node<EarNodeData, "ear">;
 function ports(node: GraphNode, direction: Direction): PortSpec[] {
   return (direction === "in" ? node.inputs : node.outputs).map((port) => {
     const id = handleId(direction, port);
+    const words = portWords(node, port);
     return {
       id,
-      label: port,
-      trailing: <PortMeter node={node.name} port={port} label={`${port} level`} />,
+      label: words.label,
+      ...(words.id !== undefined ? { typeLabel: words.id } : {}),
+      trailing: <PortMeter node={node.name} port={port} label={`${portText(node, port)} level`} />,
     };
   });
 }
@@ -85,8 +90,9 @@ export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
   // again, so a surviving port's wires stay on it and a new port's handle takes wires.
   return (
     <NodeBox
-      title={node.name}
-      subtitle={node.type}
+      className="ear-node"
+      title={nodeTitle(node)}
+      subtitle={nodeSubtitle(node)}
       tone={stateTone(node)}
       disabled={node.state === "disabled"}
       failed={node.state === "failed"}

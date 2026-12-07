@@ -127,7 +127,8 @@ inline constexpr auto portRow = setting::optional("port", setting::number(1, 655
 - `.help("<one line>")` is what a control shows beside the row: what an absent optional row means
   when it has neither a default nor `defaultFrom` (`sendspin`'s `server`: "absent: ear listens on port
   for the server to dial it"), which the all-type tests require, or anything `mustBe` does not say.
-- Each key once; `disabled` (the framework's key) cannot be declared; a table's name must be its
+- Each key once; `disabled`, `title` and `label` (the framework's keys,
+  [graph-file.md](graph-file.md#titles-and-labels)) cannot be declared; a table's name must be its
   folder's. Each is a compile error. A plain row spelt as a family's member (`trimDb.2` beside the
   family `trimDb`) does not compile either.
 - The table is `SettingsTable<row1, row2, ...>{"<type>"}` (`SettingsTable<>{"white"}` for none).

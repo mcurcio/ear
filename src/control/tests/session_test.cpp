@@ -108,6 +108,10 @@ std::string describe(const Command& command) {
 				return "setNode " + c.node + " " + c.settings.dump() + (c.dryRun ? " dryRun" : "") +
 			           (c.dropRoutes ? " dropRoutes" : "");
 			else if constexpr (std::is_same_v<C, CommitGesture>) return "commitGesture " + c.ending.gesture;
+			else if constexpr (std::is_same_v<C, SetTitle>)
+				return "setTitle " + c.node + " " + c.title.value_or("null");
+			else if constexpr (std::is_same_v<C, SetLabel>)
+				return "setLabel " + c.node + " " + c.port + " " + c.label.value_or("null");
 			else {
 				static_assert(std::is_same_v<C, SetGraphFile>);
 				return "setGraphFile " + c.version;

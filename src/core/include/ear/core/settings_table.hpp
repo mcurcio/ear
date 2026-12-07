@@ -372,10 +372,13 @@ private:
 	              std::optional<SettingValue> byDefault = std::nullopt)
 		: row_{key, required, rule, byDefault} {
 		if (key.empty()) throw "a setting's key is empty";
-		// The framework's key on every node (docs/architecture.md#the-node-lifecycle): never a type's, nor an indexed
-		// family's base.
-		if (key == "disabled" || key.starts_with("disabled."))
-			throw "disabled is the framework's key: no type may declare it";
+		// The framework's keys on every node (graph_spec.hpp): never a type's, nor an indexed family's base.
+		const auto reserved = [key](std::string_view framework) {
+			return key == framework || (key.starts_with(framework) && key.substr(framework.size()).starts_with('.'));
+		};
+		if (reserved(disabledKey)) throw "disabled is the framework's key: no type may declare it";
+		if (reserved(titleKey)) throw "title is the framework's key: no type may declare it";
+		if (reserved(labelKey)) throw "label is the framework's key: no type may declare it";
 	}
 	template <class V> friend consteval Row<V, true> required(std::string_view key, Rule<V> rule);
 	template <class V> friend consteval Row<V, false> optional(std::string_view key, Rule<V> rule);

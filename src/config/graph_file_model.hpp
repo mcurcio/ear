@@ -82,12 +82,13 @@ public:
 	/// Each changed value's definition is set (every node using it changes too); an added key is
 	/// appended in the node's own block (one is written when it has none); a removed key's statement
 	/// is removed. SharedDefinition when an added or removed key's statement makes more than one
-	/// rendered directive. The node's `disabled` line is never touched; a `disabled` key in `settings` is
-	/// InvalidSettings before any edit.
+	/// rendered directive. The node's `disabled`, `title` and `label` lines are never touched; one of those keys in
+	/// `settings` is InvalidSettings before any edit.
 	EditOutcome updateNode(const NodeName& node, const NodeSettings& settings) const;
-	/// Appends `node <type> <name>;` or `node <type> <name> { <key> <value>; ... }` (keys in JSON order),
-	/// `disabled true;` first in the block when the node is disabled. A `disabled` key in its settings is
-	/// InvalidSettings.
+	/// Appends `node <type> <name>;` or `node <type> <name> { <key> <value>; ... }` (keys in JSON order): first its
+	/// `title` line, then `disabled true;` when the node is disabled, the settings, and its `label` lines in port order.
+	/// A `disabled`, `title` or `label` key in its settings is InvalidSettings; a title or label knobly cannot write,
+	/// InvalidText as setTitle's.
 	EditOutcome addNode(const NodeSpec& node) const;
 	/// node.disable (docs/architecture.md#phases-states-and-what-is-wanted): edits only the node's own `disabled` line,
 	/// setting its value to true (a variable it named is left as it is); with no such line, puts `disabled true;` first
@@ -98,6 +99,17 @@ public:
 	/// comment (`node white noise { disabled true; }` comes back as `node white noise;`). SharedDefinition when that
 	/// line makes more than one rendered directive. Nothing when the node is not disabled.
 	EditOutcome enableNode(const NodeName& node) const;
+	/// node.setTitle (docs/graph-file.md#titles-and-labels): sets the node's own `title` line's value to `title`, quoted
+	/// (a variable it named is left as it is); with no such line, puts `title <text>;` first in its block (making one
+	/// for a node with none). std::nullopt removes the line, and a block it leaves with nothing in it. Any text is a
+	/// title but one knobly cannot write (a control character other than newline, tab and carriage return), which is
+	/// InvalidText with one error unwritableEditCode. UnknownNode; SharedDefinition as for disableNode. Nothing when the
+	/// node's title is already `title`.
+	EditOutcome setTitle(const NodeName& node, const std::optional<std::string>& title) const;
+	/// node.setLabel: as setTitle, for the node's own `label <port>` line, a new one appended last in its block.
+	/// UnknownPort when setting a label on a port the node does not have now (clearing a label kept for a port gone is
+	/// allowed).
+	EditOutcome setLabel(const NodeName& node, const PortName& port, const std::optional<std::string>& label) const;
 	/// Removes its statement and every route statement naming it; SharedDefinition when any of them
 	/// makes more than one rendered directive, and then nothing is removed.
 	EditOutcome removeNode(const NodeName& node) const;
@@ -133,6 +145,11 @@ public:
 	EditOutcome addNodeText(const std::string& text) const;
 
 private:
+	/// setTitle's and setLabel's edit, the text checked: `values` (knobly text) become the values of the node's own `key`
+	/// line (with `port`, the one naming it), or a `<key> <values>;` line put in its block (first, or last); none
+	/// removes that line.
+	EditOutcome setDisplayLine(const NodeName& node, std::string_view key, const std::optional<PortName>& port,
+	                           const std::optional<std::string>& values, bool first) const;
 	struct Impl;
 	std::unique_ptr<Impl> impl_;
 	explicit GraphFileModel(std::unique_ptr<Impl> impl) noexcept;

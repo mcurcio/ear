@@ -332,6 +332,23 @@ TEST_CASE("node.added carries the spec's health and a disabled node's disabled, 
 	      json::parse(R"({"name":"q","settings":{"k":2},"applied":"enable","retuned":[]})"));
 }
 
+TEST_CASE("node.updated carries the spec's title and labels, a change of them alone unchanged", "[gateway][naming]") {
+	Fixture f;
+	f.gateway.watch(f.sink);
+	f.loops.main.runAll();
+	f.loops.running = &f.loops.main;
+	ear::NodeSpec room{"room", "white", json::object()};
+	room.display = {"Family Room", {{"noise.mono", "Hiss"}}};
+	f.gateway.nodeChanged(room, std::make_shared<Config>(ear::Ports{}),
+	                      ear::NodeChange{ear::NodeOutcome::unchanged, {}});
+	f.loops.running = nullptr;
+	f.loops.control.runAll();
+	REQUIRE(f.sink.seen.size() == 1);
+	CHECK(json::parse(f.sink.seen[0])["params"] ==
+	      json::parse(R"({"name":"room","settings":{},"applied":"unchanged","retuned":[],"title":"Family Room",
+	                      "labels":{"noise.mono":"Hiss"}})"));
+}
+
 TEST_CASE("A snapshot's since is stamped when the graph is read: the one its phase had then, whatever follows",
           "[gateway]") {
 	Fixture f;

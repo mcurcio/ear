@@ -22,8 +22,14 @@ std::expected<const nlohmann::json*, JsonError> requireMember(const nlohmann::js
                                                               const std::string& key); // "<at>/<key>: missing"
 std::expected<std::string, JsonError> requireName(const nlohmann::json& object, const JsonPointer& at,
                                                   const std::string& key); // a non-empty string
-/// {"name", "type", "settings"?, "disabled"?}; settings defaults to {}, disabled (a boolean) to false.
+/// {"name", "type", "settings"?, "disabled"?, "title"?, "labels"?}; settings defaults to {}, disabled (a boolean) to
+/// false, and the display members as decodeDisplay reads them.
 std::expected<NodeSpec, JsonError> decodeNodeSpec(const nlohmann::json& value, const JsonPointer& at);
+/// A node's "title"? (a string) and "labels"? ({"<port>": string}) among `value`'s members, each absent when none
+/// (docs/control-port.md#titles-and-labels).
+std::expected<NodeDisplay, JsonError> decodeDisplay(const nlohmann::json& value, const JsonPointer& at);
+/// Adds "title" and "labels" to `into`, each only when the node has one: never null, never {}.
+void addDisplay(nlohmann::json& into, const NodeDisplay& display);
 /// {"from": {"node", "port"}, "to": {"node", "port"}}.
 std::expected<Route, JsonError> decodeRoute(const nlohmann::json& value, const JsonPointer& at);
 nlohmann::json encodePortRef(const PortRef& port); // {"node", "port"}

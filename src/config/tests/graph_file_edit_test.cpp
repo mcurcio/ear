@@ -246,8 +246,8 @@ TEST_CASE("Unknown items and values that cannot be written are refused", "[graph
 	      "invalid-settings n3: hue: cannot be written");
 
 	SECTION("an undeclared string key is written and read back") {
-		const auto edited = candidate(model.updateNode("rec", {{"path", "take1.wav"}, {"label", "front"}}));
-		CHECK(nodeIn(edited, "rec").settings == json{{"path", "take1.wav"}, {"label", "front"}});
+		const auto edited = candidate(model.updateNode("rec", {{"path", "take1.wav"}, {"tag", "front"}}));
+		CHECK(nodeIn(edited, "rec").settings == json{{"path", "take1.wav"}, {"tag", "front"}});
 		const auto pink = candidate(model.addNode({"n3", "pink", {{"hue", "red"}, {"depth", 3}}}));
 		CHECK(nodeIn(pink, "n3").settings == json{{"depth", "3"}, {"hue", "red"}}); // read back as text: undeclared
 	}
@@ -267,8 +267,8 @@ TEST_CASE("A text with a control character knobly cannot write is refused as the
 	                                   {{"path", "a\x01"
 	                                             "b"}}})) ==
 	      "invalid-settings rec2: path: holds a control character ear.conf cannot hold");
-	CHECK(commandDetail(model.addNode({"n3", "pink", {{"label", "a\x7f"}}})) ==
-	      "invalid-settings n3: label: holds a control character "
+	CHECK(commandDetail(model.addNode({"n3", "pink", {{"tag", "a\x7f"}}})) ==
+	      "invalid-settings n3: tag: holds a control character "
 	      "ear.conf cannot hold"); // undeclared: text too
 	CHECK(commandCode(model.addNode({"a\x02", "white", json::object()})) == "invalid-name");
 	CHECK(commandCode(model.addNode({"n4", "wh\x1fite", json::object()})) == "unknown-node-type");

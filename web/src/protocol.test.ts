@@ -9,10 +9,11 @@ import {
   fileErrorCodes,
   metersFeature,
   methodNames,
+  namingFeature,
   notificationNames,
   rpcErrorCodes,
 } from "./protocol";
-import type { MeterSchema, Notifications, TypesResult } from "./protocol";
+import type { Graph, MeterSchema, Notifications, TypesResult } from "./protocol";
 import rowsFixture from "../../test/protocol/rows.json";
 import { fixtures, messagesOf } from "./testFixtures";
 
@@ -100,6 +101,26 @@ describe("the protocol fixtures", () => {
         : [],
     ))
       expect(schema.meters, schema.name).toBeDefined();
+  });
+
+  it("carry the naming feature: titles and labels in a snapshot, node.updated and node.added, absent when none", () => {
+    expect(fixtures.naming.graph.features).toContain(namingFeature);
+    const snapshot = fixtures.naming.messages[1] as unknown as { result: Graph };
+    expect(snapshot.result.nodes.map((node) => [node.name, node.title, node.labels])).toEqual([
+      ["noise", "Hiss", undefined],
+      ["quiet", undefined, undefined],
+      ["rec", undefined, { "record.left": "Left in" }],
+    ]);
+    const updated = messagesOf(fixtures.naming.messages).flatMap((message) =>
+      "method" in message && message.method === "node.updated" ? [message.params as Notifications["node.updated"]] : [],
+    );
+    expect(updated.map((one) => [one.name, one.applied, one.title ?? null])).toEqual([
+      ["rec", "unchanged", "The take"],
+      ["rec", "unchanged", "The take"],
+      ["rec", "unchanged", "The take"],
+      ["noise", "unchanged", null],
+      ["quiet", "stored", "Quiet one"],
+    ]);
   });
 
   it("receive every command error code, every file error code and every JSON-RPC error code", () => {

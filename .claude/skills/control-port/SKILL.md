@@ -1,6 +1,6 @@
 ---
 name: control-port
-description: How to talk to EAR's control port (7777, HTTP for the graph editor plus JSON-RPC 2.0 over WebSocket at /rpc), its flags, the Host and Origin rules, protocol 1 and its features (lifecycle, counters, companions and node.companionsChanged, status with node.statusChanged, node.eventRaised and node.diagnostic, actions with node.invoke, logs with logs.subscribe, the Graph's ear-wide diagnostics with graph.diagnostic, and recovery with a recovering node's attempt, retryInMs and lastFailure and a failed node's waitsForStart), the lifecycle requests (node.start, node.stop, node.restart, node.disable, node.enable), node health and node.gone, the graphFile.* calls that read and replace ear.conf, rpc-call.mjs --until and --follow, write-behind and hand edits, how it runs on its own thread and reaches the graph through the graph file keeper and the gateway, per-client queues, levels, stopping, and the traps found while building it. Use when calling ear from a script, test or browser, when a request gets 403, file-changed, file-invalid or shared-definition, a socket closes with 1008 or a reset, levels never arrive, an edit is lost or not written, stop hangs, or when changing src/server/, src/control/ (rpc, commands, events, gateway, session), src/config/ or web/src/rpc.ts.
+description: How to talk to EAR's control port (7777, HTTP for the graph editor plus JSON-RPC 2.0 over WebSocket at /rpc), its flags, the Host and Origin rules, protocol 1 and its features (naming with node.setTitle and node.setLabel, lifecycle, counters, companions and node.companionsChanged, status with node.statusChanged, node.eventRaised and node.diagnostic, actions with node.invoke, logs with logs.subscribe, the Graph's ear-wide diagnostics with graph.diagnostic, and recovery with a recovering node's attempt, retryInMs and lastFailure and a failed node's waitsForStart), the lifecycle requests (node.start, node.stop, node.restart, node.disable, node.enable), node health and node.gone, the graphFile.* calls that read and replace ear.conf, rpc-call.mjs --until and --follow, write-behind and hand edits, how it runs on its own thread and reaches the graph through the graph file keeper and the gateway, per-client queues, levels, stopping, and the traps found while building it. Use when calling ear from a script, test or browser, when a request gets 403, file-changed, file-invalid or shared-definition, a socket closes with 1008 or a reset, levels never arrive, an edit is lost or not written, stop hangs, or when changing src/server/, src/control/ (rpc, commands, events, gateway, session), src/config/ or web/src/rpc.ts.
 ---
 
 # EAR's control port
@@ -82,6 +82,12 @@ use`).
   (`disable`, `enable`; `stored` for a change to a disabled node) and `disabled: true` when
   disabled, then the health. No `action` record: the `graph-file` record says it.
   `node.add` takes `"disabled": true`.
+- **`node.setTitle {"name", "title"}`, `node.setLabel {"name", "port", "label"}`** (feature `naming`) edit the node's
+  own `title` and `label <port>` lines; `null` clears. Any string is a title or label (they may repeat or be empty;
+  only a control character ear.conf cannot hold is `invalid-text`); a label goes only on a port the node has now
+  (`unknown-port`). Answered `{}` after `node.updated` with `applied` `unchanged` (`stored` when disabled) and the
+  whole `title` and `labels`; no restart, no `node.state`. Nodes carry `title` and `labels` only when set; routes
+  and requests keep naming the ids (`docs/control-port.md#titles-and-labels`).
 - **`node.set`** (feature `node.set`) merges the settings it names into the node's (`null` removes a key) and answers
   `{"applied"}` at the commit; `dryRun: true` (feature `dryRun`) answers the same and changes nothing. A change of a
   node's ports (feature `reshape`) is `node.updated` with `ports`, `inputs` and `outputs`, never a replace; one that
@@ -312,7 +318,8 @@ record, status 0) says the stop is done; a script waiting on ear's exit judges t
   `127.0.0.1:0`, a thread-backed fake main loop and a fake gateway: files, Host and Origin,
   round trips, two clients, the 1008 bound, a client that resets mid-write, stop with 1001.
 - `ear_control_tests`: the envelope, commands, events, gateway and sessions, all pure, against
-  `test/protocol` (`graph-file.json` for the graph file, `node-text.json` for `node.setText`).
+  `test/protocol` (`graph-file.json` for the graph file, `node-text.json` for `node.setText`, `naming.json` for titles
+  and labels).
 - `ear_config_tests`: the keeper stepped by hand on one thread over a real folder, both
   hand-edit collisions included; its thread with inotify.
 - `ear_system_tests` (`test/system/control_port_test.cpp`, `graph_file_test.cpp`): the real

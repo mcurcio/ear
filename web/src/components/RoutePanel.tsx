@@ -1,28 +1,41 @@
-// The inspector's Route subject (docs/editor.md#the-inspector): its two ends as patchbay's EntityLinks, node:port, that
-// select their node, its status in words (wires.ts's wireStatusWords, its colour editor.css's over the state tokens, the word
-// always shown), its from port's level meter, and Remove, which is a request to ear.
+// The inspector's Route subject (docs/editor.md#the-inspector): its two ends as patchbay's EntityLinks, node:port (in
+// names.ts's words, the ids after a title or label), that select their node, its status in words (wires.ts's
+// wireStatusWords, its colour editor.css's over the state tokens, the word always shown), its from port's level meter,
+// and Remove, which is a request to ear.
 import { Button, EntityLink, KeyValue } from "@mcurcio/patchbay/primitives";
 import { wirePort } from "../levels";
-import type { GraphRoute, PortRef, RouteEnds } from "../protocol";
+import { nodeTitle, portRefText } from "../names";
+import type { Graph, GraphRoute, PortRef, RouteEnds } from "../protocol";
 import type { Selection } from "../selection";
 import { wireStatusClass, wireStatusWords } from "../wires";
 import { PortMeter } from "./Meter";
 
 export function RoutePanel({
+  graph,
   route,
   onSelect,
   onRemove,
 }: {
+  graph: Graph;
   route: GraphRoute;
   onSelect: (selection: Selection) => void;
   onRemove: (route: RouteEnds) => void;
 }) {
   const level = wirePort(route);
-  const end = (port: PortRef) => (
-    <EntityLink font="code" title={`Select ${port.node}`} onSelect={() => onSelect({ nodes: [port.node], routes: [] })}>
-      {port.node}:{port.port}
-    </EntityLink>
-  );
+  const end = (port: PortRef) => {
+    const words = portRefText(graph, port);
+    const node = graph.nodes.find((n) => n.name === port.node);
+    const ids = words === `${port.node}:${port.port}`;
+    return (
+      <EntityLink
+        font={ids ? "code" : "ui"}
+        title={`Select ${node !== undefined ? nodeTitle(node) : port.node}`}
+        onSelect={() => onSelect({ nodes: [port.node], routes: [] })}
+      >
+        {words}
+      </EntityLink>
+    );
+  };
   return (
     <section className="inspector-section">
       <KeyValue
