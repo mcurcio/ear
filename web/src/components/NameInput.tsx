@@ -1,8 +1,8 @@
 // A title or label field (feature naming, docs/editor.md#titles-and-labels): patchbay's Field around its TextInput,
-// showing what ear holds as it is written (a text of only spaces too, so emptying the field clears it), its
-// placeholder the id that stands in when there is none. Enter, leaving the field or the field going away (the panel
-// unmounting, which fires no blur) sends what was typed when it differs (names.ts's editedText: trimmed, empty
-// clears); Escape puts back what ear holds. The field follows ear: when ear's text changes it shows the new one, unless the person is typing
+// showing what ear holds as it is written (a text of only spaces too, so emptying the field clears it), its placeholder
+// the id that stands in when there is none. Enter, leaving the field or the field going away (the panel unmounting,
+// which fires no blur) sends what was typed when it differs (names.ts's editedText: trimmed, empty clears); Escape puts
+// back what ear holds. The field follows ear: when ear's text changes it shows the new one, unless the person is typing
 // something else there. The request, its spinner word and a refusal's toast are the caller's, through the editor
 // (docs/editor.md#where-a-refusal-lands).
 import { Field, TextInput } from "@mcurcio/patchbay/primitives";
