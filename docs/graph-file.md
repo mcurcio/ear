@@ -188,8 +188,8 @@ route tv:out.1 FamilyRoom:in1.1;  # routes still name the port by its id
 - A change of a title or label alone is no change for the node: it is not restarted or retuned
   ([architecture.md](architecture.md#restarts-and-changes-of-settings)).
 - `title;`, `title Family Room;` (two values) or a block is `ear/bad-directive` ("title takes one
-  text: write title "Family Room";"), and a `label` line without exactly a port and a text is
-  `ear/bad-directive` ("label takes a port and a text: write label in1.1 "TV";"); a second `title`
+  text: write title "Family Room";"), and a `label` line without exactly a port and a text (an
+  empty port, `label "" x;`, is none) is `ear/bad-directive` ("label takes a port and a text: write label in1.1 "TV";"); a second `title`
   ("title is given twice") or a second label for one port ("label in1.1 is given twice") is too.
 - No node type may declare a setting named `disabled`, `title` or `label`
   ([writing-a-node-type.md](writing-a-node-type.md#settings-one-table-of-typed-rows)).

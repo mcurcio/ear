@@ -458,8 +458,10 @@ private:
 		return true;
 	}
 
-	/// One `label <port> <text>` line: two values read as text, no block, at most once per port in a block. The port is
-	/// not checked against the node's ports: a label on a port the node lacks now is kept. False when refused.
+	/// One `label <port> <text>` line: two values read as text, the port not empty, no block, at most once per port in a
+	/// block. The port is not checked against the node's ports: a label on a port the node lacks now is kept. An empty
+	/// port is refused, as the control port refuses one, so every label read is one `node.add` takes back
+	/// (docs/graph-file.md#titles-and-labels). False when refused.
 	bool readLabel(const vr::directive& setting, NodeDisplay& display) {
 		if (setting.values().size() != 2 || setting.block()) {
 			report(setting.error(std::string(labelShape), vl::program_code(badDirectiveCode)));
@@ -468,6 +470,10 @@ private:
 		const auto port = attempt([&] { return setting.values().at(0).string(); });
 		const auto text = attempt([&] { return setting.values().at(1).string(); });
 		if (!port || !text) return false;
+		if (port->empty()) {
+			report(setting.error(std::string(labelShape), vl::program_code(badDirectiveCode)));
+			return false;
+		}
 		if (!display.labels.emplace(*port, *text).second) {
 			report(setting.error(std::format("{} {} is given twice", labelKey, *port),
 			                     vl::program_code(badDirectiveCode)));
@@ -1190,14 +1196,14 @@ EditOutcome GraphFileModel::addNode(const NodeSpec& node) const {
 		std::vector<std::string> lines;
 		if (node.display.title) lines.push_back(frameworkLine(titleKey, titleValues(*node.display.title)));
 		if (node.disabled) lines.push_back(frameworkLine(disabledKey, "true"));
-		if (!settings->empty()) lines.push_back(std::move(*settings));
+		if (!settings->empty()) lines.push_back(*settings);
 		for (const auto& [port, text] : node.display.labels)
 			lines.push_back(frameworkLine(labelKey, labelValues(port, text)));
-		settings->clear();
-		for (const std::string& line : lines) *settings += (settings->empty() ? "" : " ") + line;
+		std::string block;
+		for (const std::string& line : lines) block += (block.empty() ? "" : " ") + line;
 		const Editing editing(impl_->text);
 		const std::string head = std::format("node {} {}", wordText(node.type), wordText(node.name));
-		editing.append(settings->empty() ? head + ";" : std::format("{} {{ {} }}", head, *settings));
+		editing.append(block.empty() ? head + ";" : std::format("{} {{ {} }}", head, block));
 		return finish(editing, *impl_->catalogue);
 	});
 }

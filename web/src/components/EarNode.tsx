@@ -90,7 +90,6 @@ export function EarNode({ data: { node }, selected }: NodeProps<EarFlowNode>) {
   // again, so a surviving port's wires stay on it and a new port's handle takes wires.
   return (
     <NodeBox
-      className="ear-node"
       title={nodeTitle(node)}
       subtitle={nodeSubtitle(node)}
       tone={stateTone(node)}

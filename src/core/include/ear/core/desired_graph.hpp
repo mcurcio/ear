@@ -63,8 +63,8 @@ public:
 	virtual void nodeAdded(const NodeSpec& node, std::shared_ptr<const NodeConfig> config) = 0;
 	/// New settings recorded. Told by nodeChanged's default.
 	virtual void nodeUpdated(const NodeSpec& node, std::shared_ptr<const NodeConfig> config) = 0;
-	/// A node kept with the same type whose spec changed (its settings, its `disabled`, or both; its ports with them),
-	/// with what the change asks of it. The default tells nodeUpdated, so a listener that tells no outcome apart needs
+	/// A node kept with the same type whose spec changed (its settings, its `disabled`, its display, or more than one;
+	/// its ports with them), with what the change asks of it. The default tells nodeUpdated, so a listener that tells no outcome apart needs
 	/// nothing.
 	virtual void nodeChanged(const NodeSpec& node, std::shared_ptr<const NodeConfig> config, const NodeChange& change) {
 		static_cast<void>(change);
@@ -144,9 +144,10 @@ public:
 	/// it holds. Errors (the first found; nodes in the given order, then routes in the given order):
 	/// InvalidName, UnknownNodeType, InvalidSettings, DuplicateNode (two given nodes share a name);
 	/// UnknownNode, UnknownPort, WrongDirection (a route); Stopping after close(). Identical routes
-	/// are one route. A node equal to a held one is no change. The same type with other settings or another
-	/// `disabled` is a change, told by nodeChanged with its NodeChange (other ports, which its type's parse decides, a
-	/// reshape: its routes still wanted are kept). Another type is a replacement: the node is removed and added under
+	/// are one route. A node equal to a held one is no change. The same type with other settings, another
+	/// `disabled` or another display (title, labels) is a change, told by nodeChanged with its NodeChange (other ports, which its type's parse decides, a
+	/// reshape: its routes still wanted are kept; a change of the display alone is `unchanged`, or `stored` on a disabled
+	/// node, and the held config is reused whenever type and settings are equal: docs/architecture.md#restarts-and-changes-of-settings). Another type is a replacement: the node is removed and added under
 	/// the same name, and its held routes that are still wanted are removed and added again.
 	std::expected<Plan, CommandError> plan(std::span<const NodeSpec> nodes, std::span<const Route> routes) const;
 	/// Main thread. Applies `plan` in one go, each event to observers then subscribers, in this order:

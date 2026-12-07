@@ -157,6 +157,13 @@ TEST_CASE("A malformed or repeated title or label is ear/bad-directive at its li
 	CHECK(placed(model.read()) == std::vector<Placed>{{bad, 7, 5}});
 	CHECK(messages(model.read()) == std::vector<std::string>{"label noise.mono is given twice"});
 	CHECK_FALSE(model.read().wanted.has_value());
+
+	// An empty port is no port: node.add and node.setLabel refuse one, so the file does too.
+	model = read("    label \"\" x;\n");
+	CHECK(placed(model.read()) == std::vector<Placed>{{bad, 6, 5}});
+	CHECK(messages(model.read()) ==
+	      std::vector<std::string>{"label takes a port and a text: write label in1.1 \"TV\";"});
+	CHECK_FALSE(model.read().wanted.has_value());
 }
 
 TEST_CASE("node.setTitle sets the node's own line, puts one first in its block, and clears it with an empty block",
@@ -293,7 +300,13 @@ TEST_CASE("A title or label edit relates to no setting's reach", "[graph_file_na
 	REQUIRE(model.reachIndex() != nullptr);
 	REQUIRE(titled.reachIndex() != nullptr);
 	CHECK(relationOf(*model.reachIndex(), *titled.reachIndex(), {{"f", "gainDb"}, {"f", "mute"}}) == Relation::none);
-	const auto labelled = candidate(f.load(formatLines + "node fader f;\n").setTitle("f", "Fader"));
-	CHECK(relationOf(*f.load(formatLines + "node fader f;\n").reachIndex(), *labelled.reachIndex(),
-	                 {{"f", "gainDb"}}) == Relation::none);
+	const auto strip = f.load(formatLines + "node strip s { gainDb -6; }\n");
+	const auto labelled = candidate(strip.setLabel("s", "in.1", "Left"));
+	REQUIRE(strip.reachIndex() != nullptr);
+	REQUIRE(labelled.reachIndex() != nullptr);
+	CHECK(relationOf(*strip.reachIndex(), *labelled.reachIndex(), {{"s", "gainDb"}, {"s", "freqHz"}}) ==
+	      Relation::none);
+	const auto cleared = candidate(labelled.setLabel("s", "in.1", std::nullopt));
+	REQUIRE(cleared.reachIndex() != nullptr);
+	CHECK(relationOf(*labelled.reachIndex(), *cleared.reachIndex(), {{"s", "gainDb"}}) == Relation::none);
 }
