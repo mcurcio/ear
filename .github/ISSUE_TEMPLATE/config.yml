@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/mcurcio/ear/security/advisories/new
+    about: Report it privately, never in a public issue (SECURITY.md).
+  - name: Read the docs
+    url: https://github.com/mcurcio/ear/blob/master/docs/README.md
+    about: Every node type's settings, the graph file, the control port and the engine.

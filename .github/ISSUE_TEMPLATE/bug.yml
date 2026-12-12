@@ -1,0 +1,44 @@
+name: Bug report
+description: ear did something its docs say it should not, or failed to do what they say.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Replace your own host names and addresses with placeholders
+        (`example.com`, `192.0.2.x`) before posting. A security problem goes through
+        [private reporting](https://github.com/mcurcio/ear/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The image tag (`ghcr.io/mcurcio/ear:<tag>`) or commit you ran.
+      placeholder: "5.11.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: Say which page in docs/ describes what you expected, if you know.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: ear.conf
+      description: The graph file that shows it, cut down as far as it still fails.
+      render: conf
+    validations:
+      required: true
+  - type: textarea
+    id: records
+    attributes:
+      label: Output records
+      description: The JSON lines ear printed on standard output around the failure.
+      render: json
+  - type: textarea
+    id: environment
+    attributes:
+      label: Where it runs
+      description: Host OS or Kubernetes distribution, how the image is run, and the sound card or sender involved.
