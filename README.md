@@ -109,7 +109,12 @@ The toolchain, every make target and the pinned dependencies are in [AGENTS.md](
 ## Contributing
 
 Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test
-and send a change.
+and send a change, and everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+ear has no login: anyone who can reach port 7777, or a network source's port, can change the audio.
+Run it on a trusted network. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
 ## Licence
 

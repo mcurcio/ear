@@ -4,14 +4,17 @@ Thanks for helping. Bug reports, node types, docs fixes and questions are all we
 
 ## Reporting a bug
 
-Open an issue with:
+Open an issue with the bug report form. It asks for:
 
 - the image tag or commit you ran;
 - the `ear.conf` that shows it, cut down as far as it still fails;
 - the JSON records ear printed around the failure.
 
 Replace your own host names and addresses with placeholders (`example.com`, `192.0.2.x`) before
-posting.
+posting. A security problem is reported privately instead, as [SECURITY.md](SECURITY.md) says.
+
+To propose a feature or a node type, use the feature form: say what would change in `ear.conf`,
+the control port and the output records before any code is written.
 
 ## Building and testing
 
@@ -49,6 +52,10 @@ test on every pull request.
 A node type is one folder under `src/nodes/<type>/` and nothing else names it.
 [docs/writing-a-node-type.md](docs/writing-a-node-type.md) walks through the contract, the test
 harness and the docs a new type needs.
+
+## Conduct
+
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 

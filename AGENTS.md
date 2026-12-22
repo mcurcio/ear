@@ -216,6 +216,13 @@ appears in a public header.
   nqptp image to `ghcr.io/mcurcio/ear-nqptp` under the same tags.
   A newer push cancels a pull request's run, never a `master` run. The workflow's comments give
   the reasons for each step and cache.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly, grouped updates for `web/`'s and the root's
+  npm packages, the Dockerfile's base images and the workflow's actions, with `build(deps)`,
+  `build(deps-dev)` or `ci` titles so they release as the rules above say; the file's header names
+  the pins it leaves to their own bump scripts.
+- **Community files**: `SECURITY.md` (private reporting, and what ear trusts), `CODE_OF_CONDUCT.md`,
+  the issue forms in `.github/ISSUE_TEMPLATE/` and `.github/pull_request_template.md`. A change to
+  what CONTRIBUTING.md asks of a change updates the PR template's checklist with it.
 - **The images.** `docker/Dockerfile` has four targets, `dev` (the build and test image),
   `build` (`make release` and the editor's build), `run` (what ships) and `run-nqptp` (nqptp alone,
   AirPlay 2's timing service, which the operator runs beside ear and which ships beside `run` at the

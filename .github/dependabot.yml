@@ -1,0 +1,49 @@
+# Weekly version updates. Security updates are separate and run whenever an advisory lands.
+# Commit messages follow .releaserc.json: "build(deps)" makes a patch release, as a dependency that
+# ships in the image should, and "build(deps-dev)" makes none. Not covered here, each bumped by the
+# way AGENTS.md says: Boost, knobly (a GitHub Release tarball, cmake/knobly.json), the sendspin and
+# mdns pins in cmake/, shairport-sync and nqptp, and the test venvs under test/ (hashed for two
+# architectures with uv, and the sendspin server pinned to the version Music Assistant uses).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      prefix-development: build
+      include: scope
+    groups:
+      web-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      prefix-development: build
+      include: scope
+    groups:
+      release-tooling:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      base-images:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
