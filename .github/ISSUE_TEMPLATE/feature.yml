@@ -1,0 +1,31 @@
+name: Feature or node type
+description: Propose a change to ear's behaviour, a new setting, or a new node type.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ear is designed before it is built: a proposal that says what the graph file and the
+        control port would look like is the fastest to agree on.
+        A new node type follows [docs/writing-a-node-type.md](https://github.com/mcurcio/ear/blob/master/docs/writing-a-node-type.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The proposal
+      description: |
+        What would change, as the user sees it: the ear.conf syntax, settings and ports, the
+        control-port calls, the output records, and what happens on failure.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you considered, including doing it outside ear.
