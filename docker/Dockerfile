@@ -19,7 +19,7 @@
 
 # Node.js 24 LTS from the official image (also built on trixie, so its binary runs on dev's
 # glibc). Only node and npm are copied out of it (dev, below).
-FROM node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446 AS node
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 
 # shairport-sync, the AirPlay receiver every airplay node runs (docs/node-types.md#airplay), built from source: its
 # "metadata" mDNS backend, which hands its listing to ear instead of advertising it, is first in 5.6.3, which no
