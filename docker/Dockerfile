@@ -19,7 +19,7 @@
 
 # Node.js 24 LTS from the official image (also built on trixie, so its binary runs on dev's
 # glibc). Only node and npm are copied out of it (dev, below).
-FROM node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446 AS node
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 
 # shairport-sync, the AirPlay receiver every airplay node runs (docs/node-types.md#airplay), built from source: its
 # "metadata" mDNS backend, which hands its listing to ear instead of advertising it, is first in 5.6.3, which no
@@ -32,7 +32,7 @@ FROM node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2
 #   and upstream's recommendation: the other two decoders are deprecated "for security reasons").
 # - libplist-dev, libplist-utils, libsodium-dev, libgcrypt20-dev, uuid-dev, xxd: AirPlay 2 (--with-airplay-2): its
 #   property lists, its pairing crypto, its device's UUID, and the plist its build embeds.
-FROM debian:trixie@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1 AS shairport-sync
+FROM debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS shairport-sync
 # The pin's one home: tag 5.6.3 (2026-11-10). Bump it by replacing the commit with a newer tag's
 # ("git ls-remote https://github.com/mikebrady/shairport-sync refs/tags/<tag>"); scripts/dev.sh rebuilds the images.
 ARG SHAIRPORT_SYNC_COMMIT=7ce90d89529dd760488f20592a7cbff626672f6c
@@ -83,7 +83,7 @@ RUN git init --quiet . \
 # images go together.
 # - autoconf, automake, g++, make: its autotools build.
 # - git, ca-certificates: the clone over HTTPS.
-FROM debian:trixie@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1 AS nqptp
+FROM debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS nqptp
 # The pin's one home: tag 1.2.9, shared-memory version 11. Bump it with shairport-sync's, to a tag whose shared-memory
 # version that shairport-sync reads ("git ls-remote https://github.com/mikebrady/nqptp refs/tags/<tag>").
 ARG NQPTP_COMMIT=ab8fb67483411640fd7f1e193889482f2421c37c
@@ -107,7 +107,7 @@ RUN git init --quiet . \
 	&& make -j"$(nproc)" \
 	&& ./nqptp -V | tee /dev/stderr | grep -q smi11
 
-FROM debian:trixie@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1 AS dev
+FROM debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS dev
 
 # - g++ and make: the compiler and the build tool; cmake (trixie: 3.31) runs the build.
 # - ccache: compiler cache; scripts/dev.sh points CCACHE_DIR at the checkout's .cache/ccache.
@@ -213,7 +213,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # effective ("=ep") since nqptp never raises one itself: it starts wherever the container keeps NET_BIND_SERVICE in its
 # bounding set (Docker's default and Kubernetes' do; a container that drops ALL adds it back) and fails with EPERM
 # where it does not. setcap's package is installed and purged in this one step, so it is in no layer.
-FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS run-nqptp
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS run-nqptp
 COPY --from=nqptp /src/nqptp/nqptp /usr/local/bin/nqptp
 COPY --from=nqptp /src/nqptp/LICENSE /opt/ear/licenses/nqptp/LICENSE
 RUN apt-get update \
@@ -226,7 +226,7 @@ USER 10001:10001
 EXPOSE 319/udp 320/udp
 ENTRYPOINT ["/usr/local/bin/nqptp"]
 
-FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS run
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS run
 
 # What ear loads at run time, and nothing to build with:
 # - libpipewire-0.3-0t64, libpipewire-0.3-modules, libspa-0.2-modules: the in-process engine,
